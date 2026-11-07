@@ -1,0 +1,198 @@
+"""Exception hierarchy shared by the data API, the DB-API and the dialect.
+
+The classes follow PEP 249 so SQLAlchemy can wrap them in its own
+``sqlalchemy.exc.DBAPIError`` subclasses. :func:`translate_error` maps the
+``google.api_core`` exceptions raised by the Spanner client onto this hierarchy,
+keeping the original exception as ``__cause__``.
+"""
+
+from __future__ import annotations
+
+import random
+from typing import Any
+
+from google.api_core import exceptions as gexc
+
+__all__ = [
+    "ConfigurationError",
+    "DataError",
+    "DatabaseError",
+    "Error",
+    "IntegrityError",
+    "InterfaceError",
+    "InternalError",
+    "InvalidVectorQueryError",
+    "NotSupportedError",
+    "OperationalError",
+    "ProgrammingError",
+    "TransactionAbortedError",
+    "Warning",
+    "retry_delay_for",
+    "translate_error",
+]
+
+
+class Warning(Exception):
+    """Important warnings, such as data truncation (PEP 249)."""
+
+
+class Error(Exception):
+    """Base class of every aiospanner database error (PEP 249)."""
+
+
+class InterfaceError(Error):
+    """Misuse of the database interface rather than a database failure."""
+
+
+class DatabaseError(Error):
+    """Error reported by Spanner."""
+
+
+class DataError(DatabaseError):
+    """A value is out of range or cannot be converted to the column type."""
+
+
+class OperationalError(DatabaseError):
+    """Transient or environmental failure: unavailable, deadline, quota or abort."""
+
+
+class IntegrityError(DatabaseError):
+    """A constraint was violated: duplicate key, foreign key or check constraint."""
+
+
+class InternalError(DatabaseError):
+    """Spanner reported an internal error."""
+
+
+class ProgrammingError(DatabaseError):
+    """Invalid SQL, unknown table or column, or an invalid operation for the state."""
+
+
+class NotSupportedError(DatabaseError):
+    """The operation is not supported by Spanner or by aiospanner."""
+
+
+class TransactionAbortedError(OperationalError):
+    """Spanner aborted the read-write transaction; the whole unit of work can be retried.
+
+    Attributes:
+        retry_delay: Seconds Spanner asked the client to wait before retrying,
+            or ``None`` when the error carried no ``RetryInfo``.
+    """
+
+    def __init__(self, message: str, *, retry_delay: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_delay = retry_delay
+
+
+class ConfigurationError(ValueError):
+    """Invalid configuration: bad database path, unknown backend or option."""
+
+
+class InvalidVectorQueryError(ValueError):
+    """A vector search query violates the rules Spanner enforces for it."""
+
+
+_INTEGRITY_HINTS = ("already exists", "foreign key", "check constraint", "unique", "duplicate")
+
+
+def translate_error(exc: BaseException) -> Error:
+    """Map an exception raised by the Spanner client to the PEP 249 hierarchy.
+
+    Args:
+        exc: The exception raised by ``google-cloud-spanner`` or ``google-api-core``.
+
+    Returns:
+        A new :class:`Error` instance. The caller raises it ``from exc`` so the
+        original exception stays available as ``__cause__``.
+    """
+    if isinstance(exc, Error):
+        return exc
+    message = str(exc)
+    if isinstance(exc, gexc.Aborted):
+        return TransactionAbortedError(message, retry_delay=retry_delay_for(exc))
+    if isinstance(exc, gexc.AlreadyExists):
+        return IntegrityError(message)
+    if isinstance(exc, gexc.FailedPrecondition):
+        lowered = message.lower()
+        if any(hint in lowered for hint in _INTEGRITY_HINTS):
+            return IntegrityError(message)
+        return ProgrammingError(message)
+    if isinstance(exc, gexc.OutOfRange):
+        return DataError(message)
+    if isinstance(exc, gexc.InvalidArgument | gexc.NotFound):
+        return ProgrammingError(message)
+    if isinstance(exc, gexc.MethodNotImplemented):
+        return NotSupportedError(message)
+    if isinstance(exc, gexc.InternalServerError):
+        return InternalError(message)
+    if isinstance(
+        exc,
+        gexc.ServiceUnavailable
+        | gexc.DeadlineExceeded
+        | gexc.ResourceExhausted
+        | gexc.Cancelled
+        | gexc.PermissionDenied
+        | gexc.Unauthenticated
+        | TimeoutError,
+    ):
+        return OperationalError(message)
+    if isinstance(exc, gexc.GoogleAPICallError):
+        return DatabaseError(message)
+    if isinstance(exc, ValueError | TypeError):
+        return ProgrammingError(message)
+    return InterfaceError(message)
+
+
+def retry_delay_for(exc: BaseException) -> float | None:
+    """Return the retry delay Spanner attached to an aborted transaction.
+
+    Spanner sends a ``google.rpc.RetryInfo`` message in the trailing metadata of
+    an ``ABORTED`` status. ``google-api-core`` keeps the gRPC call in
+    ``errors``/``response`` and may also parse it into ``details``.
+
+    Args:
+        exc: The exception to inspect.
+
+    Returns:
+        The delay in seconds, or ``None`` when the exception carries no ``RetryInfo``.
+    """
+    for detail in getattr(exc, "details", None) or ():
+        delay = getattr(detail, "retry_delay", None)
+        if delay is not None:
+            return _duration_seconds(delay)
+    candidates: list[Any] = [*(getattr(exc, "errors", None) or ()), getattr(exc, "response", None)]
+    for call in candidates:
+        trailing = getattr(call, "trailing_metadata", None)
+        if not callable(trailing):
+            continue
+        try:
+            metadata = dict(trailing() or ())
+        except (TypeError, ValueError):  # metadata shape varies across grpc versions
+            continue
+        raw = metadata.get("google.rpc.retryinfo-bin")
+        if raw:
+            from google.rpc.error_details_pb2 import RetryInfo
+
+            info = RetryInfo()
+            info.ParseFromString(raw)
+            return _duration_seconds(info.retry_delay)
+    return None
+
+
+def backoff_delay(attempt: int, *, base: float = 0.05, cap: float = 5.0) -> float:
+    """Exponential backoff with full jitter, used when Spanner gives no delay.
+
+    Args:
+        attempt: Zero-based attempt number that just failed.
+        base: Delay of the first retry, in seconds.
+        cap: Upper bound for the delay, in seconds.
+
+    Returns:
+        A random delay between 0 and ``min(cap, base * 2**attempt)`` seconds.
+    """
+    return random.uniform(0, min(cap, base * (2**attempt)))
+
+
+def _duration_seconds(duration: Any) -> float:
+    return float(getattr(duration, "seconds", 0)) + float(getattr(duration, "nanos", 0)) / 1e9

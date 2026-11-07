@@ -1,0 +1,481 @@
+"""The data API: queries, transactions, mutations, partitioned DML and DDL.
+
+:class:`Database` is the entry point for work that does not need an ORM, and
+for the bulk operations that SQL is a poor fit for: blind writes with
+mutations, ``BatchWrite``, partitioned DML and schema changes.
+
+Example:
+    ```python
+    from aiospanner import Database
+
+    async with Database.from_path("projects/p/instances/i/databases/d") as db:
+        await db.insert_or_update("singers", ["id", "name"], [(1, "Ada"), (2, "Grace")])
+        rows = await db.execute("SELECT id, name FROM singers WHERE id > @min", {"min": 0})
+        print(rows.mappings())
+    ```
+"""
+
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from dataclasses import dataclass, field
+from types import TracebackType
+from typing import Any, Self, TypeVar
+
+from google.cloud.spanner_v1.types import Type
+
+from aiospanner.backends import create_backend
+from aiospanner.backends.base import (
+    Backend,
+    BatchWriteResult,
+    CommitResult,
+    Mutation,
+    MutationKind,
+    ReadOnlyTransaction,
+    ReadOptions,
+    ReadWriteTransaction,
+    ResultSet,
+    TransactionFn,
+    TransactionOptions,
+)
+from aiospanner.config import DatabaseConfig, DatabasePath
+from aiospanner.errors import DatabaseError
+from aiospanner.limits import BatchLimits, plan_batches
+
+__all__ = ["Database", "WriteResult"]
+
+T = TypeVar("T")
+
+
+@dataclass(slots=True)
+class WriteResult:
+    """The outcome of a batched mutation write.
+
+    Attributes:
+        rows: Rows written or deleted.
+        commits: Commits used. Each commit is atomic; the write as a whole is
+            atomic only when ``commits == 1``.
+        commit_timestamps: Commit timestamp of each commit, in order.
+    """
+
+    rows: int = 0
+    commits: int = 0
+    commit_timestamps: list[dt.datetime | None] = field(default_factory=list)
+
+
+class Database:
+    """Async access to one Spanner database.
+
+    Create it with :meth:`from_path` (or wrap an existing backend), then use it
+    as an async context manager or call :meth:`open` and :meth:`close`.
+
+    Args:
+        backend: The backend to use. The :class:`Database` owns it unless
+            ``owns_backend`` is false.
+        owns_backend: Whether :meth:`close` also closes the backend. Set it to
+            false when the backend is shared, for example with a SQLAlchemy engine.
+    """
+
+    def __init__(self, backend: Backend, *, owns_backend: bool = True) -> None:
+        self._backend = backend
+        self._owns_backend = owns_backend
+
+    @classmethod
+    def from_path(
+        cls,
+        path: str | DatabasePath,
+        *,
+        backend: str = "native",
+        **options: Any,
+    ) -> Database:
+        """Build an unopened database for a resource name.
+
+        Args:
+            path: ``projects/<p>/instances/<i>/databases/<d>``.
+            backend: ``"native"`` (default) or ``"threaded"``.
+            **options: Other :class:`~aiospanner.config.DatabaseConfig` fields,
+                such as ``emulator_host``, ``credentials`` or ``database_role``.
+
+        Returns:
+            The database. Open it before use.
+        """
+        config = DatabaseConfig.from_path(path, backend=backend, **options)
+        return cls(create_backend(config))
+
+    @property
+    def backend(self) -> Backend:
+        """The backend, for sharing with the SQLAlchemy dialect."""
+        return self._backend
+
+    @property
+    def path(self) -> DatabasePath:
+        """The database resource name."""
+        return self._backend.config.path
+
+    async def open(self) -> Self:
+        """Open the backend. Idempotent.
+
+        Returns:
+            This database, for chaining.
+        """
+        await self._backend.open()
+        return self
+
+    async def close(self) -> None:
+        """Close the backend if this database owns it. Idempotent."""
+        if self._owns_backend:
+            await self._backend.close()
+
+    async def __aenter__(self) -> Self:
+        return await self.open()
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        await self.close()
+
+    async def ping(self) -> None:
+        """Run ``SELECT 1`` to check connectivity.
+
+        Raises:
+            aiospanner.errors.OperationalError: If Spanner is unreachable.
+        """
+        await self._backend.execute_query("SELECT 1")
+
+    # ------------------------------------------------------------------ reads
+    async def execute(
+        self,
+        sql: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        param_types: Mapping[str, Type] | None = None,
+        options: ReadOptions | None = None,
+    ) -> ResultSet:
+        """Run a query in a single-use read-only transaction.
+
+        Args:
+            sql: The query, with ``@name`` parameters.
+            params: Parameter values by name.
+            param_types: Explicit parameter types; others are inferred from the values.
+            options: Staleness, tag and priority.
+
+        Returns:
+            The materialized result.
+        """
+        return await self._backend.execute_query(sql, params, param_types, options)
+
+    def stream(
+        self,
+        sql: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        param_types: Mapping[str, Type] | None = None,
+        options: ReadOptions | None = None,
+    ) -> AsyncIterator[tuple[Any, ...]]:
+        """Stream the rows of a query without materializing the result.
+
+        Args:
+            sql: The query, with ``@name`` parameters.
+            params: Parameter values by name.
+            param_types: Explicit parameter types.
+            options: Staleness, tag and priority.
+
+        Returns:
+            An async iterator of row tuples.
+        """
+        return self._backend.stream_query(sql, params, param_types, options)
+
+    def snapshot(
+        self, options: ReadOptions | None = None
+    ) -> AbstractAsyncContextManager[ReadOnlyTransaction]:
+        """Open a multi-use read-only snapshot: every query sees the same timestamp.
+
+        Args:
+            options: Exact staleness or read timestamp; bounded staleness is not
+                allowed for multi-use snapshots.
+
+        Returns:
+            An async context manager yielding the snapshot.
+        """
+        return self._backend.read_only_transaction(options)
+
+    # ------------------------------------------------------------- read-write
+    async def run_in_transaction(
+        self,
+        fn: TransactionFn[T],
+        *,
+        options: TransactionOptions | None = None,
+        timeout: float | None = None,
+    ) -> T:
+        """Run ``fn`` in a read-write transaction, retrying it when Spanner aborts.
+
+        ``fn`` can run more than once, so it must not have side effects outside
+        the transaction.
+
+        Args:
+            fn: Coroutine function receiving the transaction. It must not commit.
+            options: Tag, priority, isolation and commit options.
+            timeout: Seconds before the last abort is raised. Defaults to 120.
+
+        Returns:
+            What ``fn`` returned in the attempt that committed.
+        """
+        return await self._backend.run_in_transaction(fn, options, timeout=timeout)
+
+    def transaction(
+        self, options: TransactionOptions | None = None
+    ) -> AbstractAsyncContextManager[ReadWriteTransaction]:
+        """Open a read-write transaction that commits on exit and rolls back on error.
+
+        Unlike :meth:`run_in_transaction`, an abort is not retried: it is raised
+        as :class:`~aiospanner.errors.TransactionAbortedError`.
+
+        Args:
+            options: Tag, priority, isolation and commit options.
+
+        Returns:
+            An async context manager yielding the transaction.
+        """
+        return self._transaction(options)
+
+    @asynccontextmanager
+    async def _transaction(
+        self, options: TransactionOptions | None
+    ) -> AsyncIterator[ReadWriteTransaction]:
+        txn = await self._backend.begin(options)
+        try:
+            yield txn
+        except BaseException:
+            await txn.rollback()
+            raise
+        await txn.commit()
+
+    # -------------------------------------------------------------- mutations
+    async def apply(
+        self, mutations: Sequence[Mutation], *, options: TransactionOptions | None = None
+    ) -> CommitResult:
+        """Apply mutations atomically in one commit.
+
+        Args:
+            mutations: The mutations; together they must fit in one commit.
+            options: Tag, priority and commit options.
+
+        Returns:
+            The commit result.
+        """
+        return await self._backend.commit_mutations(mutations, options)
+
+    async def insert(
+        self,
+        table: str,
+        columns: Sequence[str],
+        rows: Sequence[Sequence[Any]],
+        **kwargs: Any,
+    ) -> WriteResult:
+        """Insert rows with mutations; see :meth:`write` for the options."""
+        return await self.write("insert", table, columns, rows, **kwargs)
+
+    async def update(
+        self,
+        table: str,
+        columns: Sequence[str],
+        rows: Sequence[Sequence[Any]],
+        **kwargs: Any,
+    ) -> WriteResult:
+        """Update existing rows with mutations; see :meth:`write` for the options."""
+        return await self.write("update", table, columns, rows, **kwargs)
+
+    async def insert_or_update(
+        self,
+        table: str,
+        columns: Sequence[str],
+        rows: Sequence[Sequence[Any]],
+        **kwargs: Any,
+    ) -> WriteResult:
+        """Upsert rows with mutations; see :meth:`write` for the options."""
+        return await self.write("insert_or_update", table, columns, rows, **kwargs)
+
+    async def replace(
+        self,
+        table: str,
+        columns: Sequence[str],
+        rows: Sequence[Sequence[Any]],
+        **kwargs: Any,
+    ) -> WriteResult:
+        """Replace rows with mutations; see :meth:`write` for the options."""
+        return await self.write("replace", table, columns, rows, **kwargs)
+
+    async def write(
+        self,
+        kind: MutationKind,
+        table: str,
+        columns: Sequence[str],
+        rows: Sequence[Sequence[Any]],
+        *,
+        atomic: bool = False,
+        limits: BatchLimits | None = None,
+        concurrency: int = 1,
+        options: TransactionOptions | None = None,
+    ) -> WriteResult:
+        """Write rows with mutations, split into commits that fit Spanner's limits.
+
+        Args:
+            kind: ``insert``, ``update``, ``insert_or_update`` or ``replace``.
+            table: Table name.
+            columns: Column names, in the order of each row's values.
+            rows: Row values.
+            atomic: Require a single commit. Raises instead of splitting when
+                the rows do not fit.
+            limits: Batch limits; declare ``index_mutations_per_row`` when the
+                table has secondary indexes.
+            concurrency: Commits in flight at once.
+            options: Tag, priority and commit options for every commit.
+
+        Returns:
+            Rows written, commits used and their timestamps.
+
+        Raises:
+            ValueError: If ``atomic`` is true and the rows need more than one commit.
+        """
+        if kind == "delete":
+            raise ValueError("use delete() to delete rows")
+        if not rows:
+            return WriteResult()
+        batches = list(plan_batches(rows, len(columns), limits))
+        if atomic and len(batches) > 1:
+            raise ValueError(
+                f"{len(rows)} rows need {len(batches)} commits; atomic=True allows only one"
+            )
+        mutations = [Mutation(kind, table, tuple(columns), batch) for batch in batches]
+        return await self._commit_each(mutations, [len(b) for b in batches], concurrency, options)
+
+    async def delete(
+        self,
+        table: str,
+        keys: Sequence[Sequence[Any]],
+        *,
+        limits: BatchLimits | None = None,
+        concurrency: int = 1,
+        options: TransactionOptions | None = None,
+    ) -> WriteResult:
+        """Delete rows by primary key with mutations.
+
+        Args:
+            table: Table name.
+            keys: Primary keys, each a sequence of key column values.
+            limits: Batch limits.
+            concurrency: Commits in flight at once.
+            options: Tag, priority and commit options for every commit.
+
+        Returns:
+            Keys deleted, commits used and their timestamps.
+        """
+        if not keys:
+            return WriteResult()
+        batches = list(plan_batches(keys, 1, limits))
+        mutations = [Mutation.delete(table, batch) for batch in batches]
+        return await self._commit_each(mutations, [len(b) for b in batches], concurrency, options)
+
+    async def delete_all(self, table: str, *, options: TransactionOptions | None = None) -> None:
+        """Delete every row of a table in one commit.
+
+        For large tables, prefer ``execute_partitioned_dml("DELETE FROM t WHERE TRUE")``,
+        which is not bound by the mutation limit.
+
+        Args:
+            table: Table name.
+            options: Tag, priority and commit options.
+        """
+        await self._backend.commit_mutations([Mutation.delete(table, all_keys=True)], options)
+
+    async def _commit_each(
+        self,
+        mutations: Sequence[Mutation],
+        sizes: Sequence[int],
+        concurrency: int,
+        options: TransactionOptions | None,
+    ) -> WriteResult:
+        if concurrency < 1:
+            raise ValueError("concurrency must be at least 1")
+        semaphore = asyncio.Semaphore(concurrency)
+
+        async def _commit(mutation: Mutation) -> CommitResult:
+            async with semaphore:
+                return await self._backend.commit_mutations([mutation], options)
+
+        results = await asyncio.gather(*(_commit(m) for m in mutations))
+        return WriteResult(
+            rows=sum(sizes),
+            commits=len(results),
+            commit_timestamps=[r.commit_timestamp for r in results],
+        )
+
+    async def batch_write(
+        self,
+        groups: Sequence[Sequence[Mutation]],
+        *,
+        options: TransactionOptions | None = None,
+        raise_on_error: bool = True,
+    ) -> list[BatchWriteResult]:
+        """Apply independent mutation groups with ``BatchWrite``.
+
+        Each group is atomic on its own, but groups can commit in any order and
+        some may fail while others succeed. Use it for high-throughput loads of
+        unrelated rows.
+
+        Args:
+            groups: Mutation groups.
+            options: Priority and change-stream options.
+            raise_on_error: Raise when any group failed.
+
+        Returns:
+            One result per response; each covers one or more groups.
+
+        Raises:
+            DatabaseError: If ``raise_on_error`` and a group failed. The message
+                lists the failed group indexes.
+        """
+        results = await self._backend.batch_write(groups, options)
+        failed = [r for r in results if not r.ok]
+        if failed and raise_on_error:
+            indexes = sorted(i for r in failed for i in r.indexes)
+            raise DatabaseError(f"BatchWrite failed for groups {indexes}: {failed[0].message}")
+        return results
+
+    # -------------------------------------------------------------- bulk DML
+    async def execute_partitioned_dml(
+        self,
+        sql: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        param_types: Mapping[str, Type] | None = None,
+    ) -> int:
+        """Run partitioned DML: an ``UPDATE`` or ``DELETE`` applied partition by partition.
+
+        It is not atomic and may apply more than once to a row, so the statement
+        must be idempotent. It is not bound by the mutation limit.
+
+        Args:
+            sql: An ``UPDATE`` or ``DELETE`` statement.
+            params: Parameter values by name.
+            param_types: Explicit parameter types.
+
+        Returns:
+            A lower bound of the rows modified.
+        """
+        return await self._backend.execute_partitioned_dml(sql, params, param_types)
+
+    async def update_ddl(self, statements: Sequence[str]) -> None:
+        """Apply schema statements in one operation and wait for it.
+
+        Args:
+            statements: DDL statements. Spanner applies them in order; a failure
+                leaves the earlier ones applied.
+        """
+        await self._backend.update_ddl(statements)

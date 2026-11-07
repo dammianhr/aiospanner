@@ -32,6 +32,10 @@ numpy = [
 otel = [
     { name = "opentelemetry-api" },
 ]
+testing = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -67,9 +71,11 @@ requires-dist = [
     { name = "numpy", marker = "extra == 'numpy'", specifier = ">=2.0" },
     { name = "opentelemetry-api", marker = "extra == 'otel'", specifier = ">=1.45" },
     { name = "pydantic-settings", marker = "extra == 'fastapi'", specifier = ">=2.16,<3" },
+    { name = "pytest", marker = "extra == 'testing'", specifier = ">=9.2" },
+    { name = "pytest-asyncio", marker = "extra == 'testing'", specifier = ">=1.4.1" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.8,<2.2" },
 ]
-provides-extras = ["fastapi", "alembic", "numpy", "otel"]
+provides-extras = ["fastapi", "alembic", "numpy", "otel", "testing"]
 
 [package.metadata.requires-dev]
 dev = [
