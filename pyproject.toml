@@ -1,0 +1,130 @@
+[build-system]
+requires = ["hatchling>=1.33"]
+build-backend = "hatchling.build"
+
+[project]
+name = "aiospanner"
+version = "0.1.0.dev0"
+description = "Async Cloud Spanner toolkit: SQLAlchemy 2 asyncio dialect, vector search, Alembic migrations and FastAPI integration."
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "aiospanner contributors" }]
+keywords = ["spanner", "cloud-spanner", "sqlalchemy", "asyncio", "fastapi", "alembic", "vector-search"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: AsyncIO",
+    "Framework :: FastAPI",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Database",
+    "Topic :: Database :: Front-Ends",
+    "Typing :: Typed",
+]
+dependencies = [
+    "google-cloud-spanner>=3.71,<4",
+    "sqlalchemy[asyncio]>=2.1.8,<2.2",
+]
+
+[project.optional-dependencies]
+fastapi = ["fastapi>=0.162,<1", "pydantic-settings>=2.16,<3"]
+alembic = ["alembic>=1.20.1,<2"]
+numpy = ["numpy>=2.0"]
+otel = ["opentelemetry-api>=1.45"]
+
+[project.entry-points."sqlalchemy.dialects"]
+"spanner.aiospanner" = "aiospanner.sqlalchemy.dialect:SpannerDialect"
+
+[dependency-groups]
+test = [
+    "pytest>=9.2",
+    "pytest-asyncio>=1.4.1",
+    "pytest-cov>=7.0",
+    "httpx>=0.28.1",
+]
+lint = [
+    "ruff>=0.17.4",
+    "mypy>=2.4.1",
+]
+docs = [
+    "mkdocs-material>=9.8",
+    "mkdocstrings[python]>=1.0.8",
+]
+dev = [
+    { include-group = "test" },
+    { include-group = "lint" },
+    { include-group = "docs" },
+]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aiospanner"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/aiospanner", "tests", "README.md", "CHANGELOG.md"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "ASYNC", "BLE", "PT", "D", "C4", "PIE", "RET"]
+ignore = [
+    "D105",  # magic methods document themselves through the protocol they implement
+    "D107",  # __init__ arguments are documented on the class
+    "RET505",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "PLR2004"]
+"examples/**" = ["D"]
+"docs/**" = ["D"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unreachable = true
+files = ["src/aiospanner"]
+
+[[tool.mypy.overrides]]
+module = ["google.cloud.spanner_v1.*", "google.api_core.*", "google.auth.*", "numpy.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+markers = [
+    "integration: needs the Spanner emulator (SPANNER_EMULATOR_HOST)",
+    "cloud: needs a real Spanner instance; opt-in with --run-cloud",
+]
+filterwarnings = [
+    "error::sqlalchemy.exc.SAWarning",
+]
+
+[tool.coverage.run]
+source = ["aiospanner"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "@overload",
+]
