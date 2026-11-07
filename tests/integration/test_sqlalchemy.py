@@ -1,0 +1,368 @@
+import asyncio
+import datetime as dt
+import decimal
+import uuid
+from collections.abc import AsyncIterator
+
+import pytest
+import pytest_asyncio
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    LargeBinary,
+    MetaData,
+    Numeric,
+    Sequence,
+    String,
+    Table,
+    Text,
+    Uuid,
+    delete,
+    exc,
+    func,
+    insert,
+    inspect,
+    select,
+    text,
+    update,
+)
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, selectinload
+
+from aiospanner import TransactionAbortedError
+from aiospanner.sqlalchemy import ARRAY, Vector, force_index, run_transaction, statement_hint
+
+pytestmark = pytest.mark.integration
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    name: Mapped[str] = mapped_column(String(50), unique=True)
+    active: Mapped[bool | None] = mapped_column(Boolean)
+    balance: Mapped[decimal.Decimal | None] = mapped_column(Numeric)
+    meta: Mapped[dict | None] = mapped_column(JSON)
+    tags: Mapped[list[str] | None] = mapped_column(ARRAY(String))
+    uid: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    data: Mapped[bytes | None] = mapped_column(LargeBinary)
+    created: Mapped[dt.datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    seen: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(3))
+    posts: Mapped[list["Post"]] = relationship(back_populates="user", cascade="all, delete")
+
+    __table_args__ = (CheckConstraint("balance >= 0", name="ck_users_balance"),)
+
+
+class Post(Base):
+    __tablename__ = "posts"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str | None] = mapped_column(Text)
+    user: Mapped[User] = relationship(back_populates="posts")
+
+    __table_args__ = (Index("ix_posts_title", "title", spanner_storing=["body"]),)
+
+
+counters = Table(
+    "counters",
+    Base.metadata,
+    Column("name", String(20), primary_key=True),
+    Column("value", BigInteger, nullable=False),
+)
+
+ticket_seq = Sequence("ticket_seq")
+tickets = Table(
+    "tickets",
+    Base.metadata,
+    Column("id", Integer, ticket_seq, primary_key=True),
+    Column("note", String(20)),
+)
+
+events = Table(
+    "events",
+    Base.metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=False),
+    Column("event_id", BigInteger, primary_key=True, autoincrement=False),
+    Column("at", DateTime(timezone=True), nullable=False),
+    spanner_interleave_in="users",
+    spanner_interleave_on_delete_cascade=True,
+    spanner_row_deletion_policy=("at", 30),
+)
+
+
+@pytest_asyncio.fixture(params=["native", "threaded"])
+async def engine(
+    request: pytest.FixtureRequest, spanner_database_path
+) -> AsyncIterator[AsyncEngine]:
+    url = f"spanner+aiospanner:///{spanner_database_path}?backend={request.param}"
+    engine = create_async_engine(url)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    yield engine
+    await engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def sessions(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    return async_sessionmaker(engine, expire_on_commit=False)
+
+
+async def test_orm_round_trip(sessions: async_sessionmaker[AsyncSession]) -> None:
+    async with sessions() as session, session.begin():
+        ada = User(
+            name="ada",
+            active=True,
+            balance=decimal.Decimal("10.50"),
+            meta={"k": [1, 2]},
+            tags=["a", "b"],
+            uid=uuid.UUID(int=7),
+            data=b"\x00\xff",
+            seen=dt.datetime(2026, 1, 2, 3, 4, 5),
+            embedding=[1.0, 0.0, 0.0],
+        )
+        ada.posts = [Post(title="hello", body="x"), Post(title="world")]
+        session.add(ada)
+        await session.flush()
+        assert ada.id is not None  # identity value returned with THEN RETURN
+        assert all(post.id is not None for post in ada.posts)
+
+    async with sessions() as session:
+        loaded = await session.scalar(
+            select(User).options(selectinload(User.posts)).where(User.name == "ada")
+        )
+        assert loaded is not None
+        assert loaded.balance == decimal.Decimal("10.50")
+        assert loaded.meta == {"k": [1, 2]}
+        assert loaded.tags == ["a", "b"]
+        assert loaded.uid == uuid.UUID(int=7)
+        assert loaded.data == b"\x00\xff"
+        assert loaded.seen == dt.datetime(2026, 1, 2, 3, 4, 5)
+        assert loaded.created is not None
+        assert loaded.created.tzinfo is not None
+        assert loaded.embedding == [1.0, 0.0, 0.0]
+        assert sorted(p.title for p in loaded.posts) == ["hello", "world"]
+
+    async with sessions() as session, session.begin():
+        user = await session.scalar(select(User).where(User.name == "ada"))
+        user.active = False
+        await session.delete(user)
+    async with sessions() as session:
+        assert await session.scalar(select(func.count()).select_from(Post)) == 0
+
+
+async def test_core_expressions(engine: AsyncEngine) -> None:
+    async with engine.begin() as conn:
+        result = await conn.execute(
+            insert(User).returning(User.id, User.name),
+            [{"name": f"u{i}", "balance": decimal.Decimal(i)} for i in range(6)],
+        )
+        assert len(result.all()) == 6
+        rows = await conn.execute(
+            select(User.name)
+            .where(
+                User.name.ilike("U%"),
+                User.name.regexp_match("^u[0-3]$"),
+                User.balance.between(1, 5),
+                (User.balance % 2) == 1,
+                User.name.in_(["u1", "u3", "zz"]),
+                User.active.is_distinct_from(True),
+            )
+            .order_by(User.name)
+        )
+        assert rows.scalars().all() == ["u1", "u3"]
+        assert (await conn.execute(select(User.id).where(User.name.in_([])))).all() == []
+        offset_only = await conn.execute(select(User.name).order_by(User.name).offset(4))
+        assert offset_only.scalars().all() == ["u4", "u5"]
+        assert await conn.scalar(select(func.count()).select_from(User)) == 6
+        assert await conn.scalar(select(7 // 2)) == 3
+        updated = await conn.execute(update(User).where(User.name == "u0").values(active=True))
+        assert updated.rowcount == 1
+        deleted = await conn.execute(delete(Post))  # rendered with WHERE TRUE
+        assert deleted.rowcount == 0
+
+
+async def test_executemany_and_text(engine: AsyncEngine) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(insert(counters), [{"name": f"c{i}", "value": i} for i in range(700)])
+        total = await conn.scalar(
+            text("SELECT SUM(value) FROM counters WHERE value >= :low"), {"low": 0}
+        )
+        assert total == sum(range(700))
+        await conn.exec_driver_sql("UPDATE counters SET value = 0 WHERE name = 'c1'")
+        assert await conn.scalar(select(counters.c.value).where(counters.c.name == "c1")) == 0
+
+
+async def test_rollback_and_unique_constraint(sessions: async_sessionmaker[AsyncSession]) -> None:
+    async with sessions() as session:
+        session.add(User(name="temp"))
+        await session.flush()
+        await session.rollback()
+    async with sessions() as session, session.begin():
+        assert await session.scalar(select(func.count()).select_from(User)) == 0
+        session.add(User(name="dup"))
+    with pytest.raises(exc.IntegrityError):
+        async with sessions() as session, session.begin():
+            session.add(User(name="dup"))
+
+
+async def test_run_transaction_retries_aborts(engine: AsyncEngine) -> None:
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    async with engine.begin() as conn:
+        await conn.execute(insert(counters).values(name="hits", value=0))
+    attempts = 0
+
+    async def increment(session: AsyncSession) -> None:
+        nonlocal attempts
+        attempts += 1
+        current = await session.scalar(select(counters.c.value).where(counters.c.name == "hits"))
+        await asyncio.sleep(0.01)
+        await session.execute(
+            update(counters).where(counters.c.name == "hits").values(value=current + 1)
+        )
+
+    await asyncio.gather(*(run_transaction(sessions, increment) for _ in range(4)))
+    async with engine.connect() as conn:
+        assert await conn.scalar(select(counters.c.value)) == 4
+    assert attempts > 4
+
+    async def touch(conn) -> int:
+        return (await conn.execute(update(counters).values(value=0))).rowcount
+
+    assert await run_transaction(engine, touch) == 1
+
+
+async def test_abort_without_retry_is_reported(engine: AsyncEngine) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(insert(counters).values(name="x", value=0))
+    errors: list[exc.OperationalError] = []
+    async with engine.connect() as first, engine.connect() as second:
+        await first.execute(update(counters).values(value=1))
+        try:
+            await second.execute(update(counters).values(value=2))
+            await second.commit()
+        except exc.OperationalError as error:
+            errors.append(error)
+            await second.rollback()
+        try:
+            await first.commit()
+        except exc.OperationalError as error:
+            errors.append(error)
+            await first.rollback()
+    assert errors  # the emulator aborts one of two concurrent writers
+    assert all(isinstance(error.orig, TransactionAbortedError) for error in errors)
+
+
+async def test_read_only_and_autocommit(engine: AsyncEngine) -> None:
+    async with engine.connect() as conn:
+        ro = await conn.execution_options(read_only=True)
+        assert await ro.scalar(select(func.count()).select_from(User)) == 0
+        with pytest.raises(exc.ProgrammingError, match="read-only"):
+            await ro.execute(insert(counters).values(name="no", value=1))
+        await ro.rollback()
+    async with engine.connect() as conn:
+        auto = await conn.execution_options(isolation_level="AUTOCOMMIT")
+        await auto.execute(insert(counters).values(name="auto", value=1))
+    async with engine.connect() as conn:
+        assert await conn.scalar(select(counters.c.value).where(counters.c.name == "auto")) == 1
+    async with engine.connect() as conn:
+        stale = await conn.execution_options(
+            read_only=True, staleness={"exact_staleness": dt.timedelta(seconds=0)}
+        )
+        assert await stale.scalar(select(func.count()).select_from(counters)) == 1
+
+
+async def test_ddl_rules(engine: AsyncEngine) -> None:
+    extra = MetaData()
+    Table("extra", extra, Column("id", BigInteger, primary_key=True, autoincrement=False))
+    async with engine.begin() as conn:
+        await conn.run_sync(extra.create_all)
+        await conn.execute(text("INSERT INTO extra (id) VALUES (1)"))
+    with pytest.raises(exc.ProgrammingError, match="DDL and DML"):
+        async with engine.begin() as conn:
+            await conn.execute(text("INSERT INTO extra (id) VALUES (2)"))
+            await conn.execute(text("CREATE INDEX ix_extra ON extra (id)"))
+            await conn.execute(select(1))
+    async with engine.connect() as conn:
+        assert await conn.scalar(text("SELECT COUNT(*) FROM extra")) == 1
+
+
+async def test_sequences_and_hints(engine: AsyncEngine) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(insert(tickets).values(note="a"))
+        await conn.execute(insert(tickets).values(note="b"))
+        ids = (await conn.execute(select(tickets.c.id))).scalars().all()
+        assert len(set(ids)) == 2
+        await conn.execute(insert(Post.__table__.metadata.tables["users"]).values(name="h"))
+        hinted = force_index(select(Post.title), Post.__table__, "ix_posts_title")
+        hinted = statement_hint(hinted, "USE_ADDITIONAL_PARALLELISM=TRUE")
+        assert (await conn.execute(hinted)).all() == []
+
+
+async def test_reflection(engine: AsyncEngine) -> None:
+    def reflect(sync_conn):
+        insp = inspect(sync_conn)
+        return {
+            "tables": sorted(insp.get_table_names()),
+            "columns": {c["name"]: c for c in insp.get_columns("users")},
+            "pk": insp.get_pk_constraint("users"),
+            "fks": insp.get_foreign_keys("posts"),
+            "indexes": insp.get_indexes("posts"),
+            "uniques": insp.get_unique_constraints("users"),
+            "user_indexes": insp.get_indexes("users"),
+            "checks": insp.get_check_constraints("users"),
+            "options": insp.get_table_options("events"),
+            "sequences": insp.get_sequence_names(),
+        }
+
+    async with engine.connect() as conn:
+        info = await conn.run_sync(reflect)
+        reflected = MetaData()
+        await conn.run_sync(lambda c: reflected.reflect(c))
+
+    assert info["tables"] == ["counters", "events", "posts", "tickets", "users"]
+    assert info["pk"] == {"name": "PK_users", "constrained_columns": ["id"]}
+    columns = info["columns"]
+    assert columns["id"]["autoincrement"] is True
+    assert "identity" in columns["id"]
+    assert columns["name"]["type"].length == 50
+    assert isinstance(columns["embedding"]["type"], Vector)
+    assert columns["embedding"]["type"].dimensions == 3
+    assert isinstance(columns["tags"]["type"], ARRAY)
+    (fk,) = info["fks"]
+    assert fk["referred_table"] == "users"
+    assert fk["constrained_columns"] == ["user_id"]
+    assert fk["options"] == {"ondelete": "CASCADE"}
+    (index,) = info["indexes"]
+    assert index["name"] == "ix_posts_title"
+    assert index["dialect_options"] == {"spanner_storing": ["body"]}
+    assert [u["column_names"] for u in info["uniques"]] == [["name"]]
+    assert info["user_indexes"][0]["duplicates_constraint"] == info["uniques"][0]["name"]
+    assert [c["name"] for c in info["checks"]] == ["ck_users_balance"]
+    assert info["options"] == {
+        "spanner_interleave_in": "users",
+        "spanner_interleave_on_delete_cascade": True,
+        "spanner_row_deletion_policy": ("at", 30),
+    }
+    assert info["sequences"] == ["ticket_seq"]
+    assert set(reflected.tables) == {"counters", "events", "posts", "tickets", "users"}
