@@ -22,6 +22,7 @@ Example:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import Awaitable, Callable
 from typing import Any, TypeVar, overload
 
@@ -84,9 +85,14 @@ async def run_transaction(
     ``fn`` may run more than once: it must not have side effects outside the
     database, and it must not commit.
 
+    Each retry tells Spanner which transaction it replaces. Spanner then raises
+    the lock priority of the retry, so a unit of work that lost a conflict is
+    less likely to lose the next one.
+
     Args:
-        target: An ``async_sessionmaker`` (``fn`` receives an ``AsyncSession``)
-            or an ``AsyncEngine`` (``fn`` receives an ``AsyncConnection``).
+        target: A session factory such as an ``async_sessionmaker`` (``fn``
+            receives a new ``AsyncSession`` on each attempt) or an
+            ``AsyncEngine`` (``fn`` receives a new ``AsyncConnection``).
         fn: The unit of work.
         timeout: Seconds after which the last abort is raised instead of retried.
         max_attempts: Optional cap on attempts.
@@ -101,13 +107,19 @@ async def run_transaction(
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
     attempt = 0
+    retry_of: bytes | None = None
     while True:
         attempt += 1
         try:
             if isinstance(target, AsyncEngine):
-                async with target.begin() as connection:
-                    return await fn(connection)
+                async with target.connect() as connection:
+                    if retry_of is not None:
+                        await connection.execution_options(retry_of=retry_of)
+                    async with connection.begin():
+                        return await fn(connection)
             async with target() as session, session.begin():
+                if retry_of is not None:
+                    await _link_retry(session, retry_of)
                 return await fn(session)
         except Exception as error:
             aborted = is_aborted(error)
@@ -121,3 +133,15 @@ async def run_transaction(
             if loop.time() + delay > deadline:
                 raise
             await asyncio.sleep(delay)
+            retry_of = aborted.transaction_id
+
+
+async def _link_retry(session: AsyncSession, retry_of: bytes) -> None:
+    """Make the transaction the session is about to start a retry of ``retry_of``.
+
+    The option has to be on the connection before its transaction begins, so
+    this takes the session's connection first. A session that routes to several
+    engines has no single connection to take, and its retry stays unlinked.
+    """
+    with contextlib.suppress(exc.UnboundExecutionError):
+        await session.connection(execution_options={"retry_of": retry_of})

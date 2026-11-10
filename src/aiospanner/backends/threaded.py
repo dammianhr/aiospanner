@@ -202,7 +202,12 @@ class ThreadedBackend(Backend):
         finally:
             await self._run(checkout.__exit__, None, None, None)
 
-    async def begin(self, options: TransactionOptions | None = None) -> ReadWriteTransaction:
+    async def begin(
+        self,
+        options: TransactionOptions | None = None,
+        *,
+        retry_of: bytes | None = None,
+    ) -> ReadWriteTransaction:
         """Start an interactive read-write transaction on a client-managed session."""
         from google.cloud.spanner_v1.database_sessions_manager import TransactionType
 
@@ -210,6 +215,7 @@ class ThreadedBackend(Backend):
         session = await self._run(manager.get_session, TransactionType.READ_WRITE)
         txn = session.transaction()
         _common.configure_transaction(txn, options)
+        _common.mark_retry(session, txn, retry_of)
         return _ThreadedReadWrite(
             self, txn, options, lambda: self._run(manager.put_session, session)
         )

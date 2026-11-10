@@ -344,6 +344,15 @@ class ReadWriteTransaction(ABC):
     def has_writes(self) -> bool:
         """Whether the transaction ran DML or buffered mutations."""
 
+    @property
+    @abstractmethod
+    def transaction_id(self) -> bytes | None:
+        """The id Spanner gave the transaction, or ``None`` before its first statement.
+
+        After an abort, pass it as ``retry_of`` to :meth:`Backend.begin` for the
+        transaction that retries the work.
+        """
+
 
 TransactionFn = Callable[[ReadWriteTransaction], Awaitable[T]]
 
@@ -389,8 +398,21 @@ class Backend(ABC):
         """Open a multi-use read-only snapshot."""
 
     @abstractmethod
-    async def begin(self, options: TransactionOptions | None = None) -> ReadWriteTransaction:
-        """Start an interactive read-write transaction."""
+    async def begin(
+        self,
+        options: TransactionOptions | None = None,
+        *,
+        retry_of: bytes | None = None,
+    ) -> ReadWriteTransaction:
+        """Start an interactive read-write transaction.
+
+        Args:
+            options: Tag, priority, isolation and commit options.
+            retry_of: The :attr:`ReadWriteTransaction.transaction_id` of an
+                aborted transaction that this one retries. Spanner raises the
+                lock priority of a retry that names the transaction it replaces,
+                which keeps a contended unit of work from being aborted forever.
+        """
 
     @abstractmethod
     async def run_in_transaction(

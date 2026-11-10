@@ -1,6 +1,6 @@
 # Architecture
 
-aiospanner is a set of layers over the official `google-cloud-spanner` client. Each layer talks only to the one below it, and exactly one layer talks to the client. This document says where things live and which rules hold across the code. [ADR-0001](docs/decisions/0001-architecture.md) records why it is built this way.
+aiospanner is a set of layers over the official `google-cloud-spanner` client. Each layer talks only to the one below it, and exactly one layer talks to the client. This document says where things live and which rules hold across the code. [ADR-0001](docs/decisions/0001-architecture.md) records why it is built this way, and [ADR-0002](docs/decisions/0002-retry-priority.md) how retries keep their lock priority.
 
 ## Layers
 
@@ -72,7 +72,7 @@ These hold everywhere. The code cannot show them by itself, because several are 
 - **Sessions.** The client manages sessions and uses multiplexed sessions, so aiospanner has no session pool. The SQLAlchemy pool holds lightweight connection objects over the shared backend.
 - **Errors.** `errors.translate_error` maps `google.api_core` exceptions to a PEP 249 hierarchy, keeping the original as `__cause__`. Spanner reports constraint violations with generic status codes, so some mappings read the message.
 - **Type conversion.** Results resolve the conversion of each column once per result set. Reading a Spanner type object is far slower than converting a value, so nothing inspects a type per value.
-- **Private parts of the client.** A few places reach into the client where it offers no public way: closing the gRPC transport, stopping session maintenance on the threaded backend, and the `TransactionType` that the native backend imports from the client's private asyncio package. They are the first places to check when upgrading `google-cloud-spanner`.
+- **Private parts of the client.** A few places reach into the client where it offers no public way: closing the gRPC transport, stopping session maintenance on the threaded backend, the `TransactionType` that the native backend imports from the client's private asyncio package, and the two transaction attributes that link a retry to the transaction it replaces ([ADR-0002](docs/decisions/0002-retry-priority.md)). They are the first places to check when upgrading `google-cloud-spanner`.
 
 ## Glossary
 

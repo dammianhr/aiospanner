@@ -73,6 +73,15 @@ class AsyncConnection:
         """Isolation of the next read-write transaction (``None`` is Spanner's default)."""
         self.autocommit_dml_mode: AutocommitDmlMode = "transactional"
         """How autocommit DML runs: one transaction each, or partitioned DML."""
+        self.retry_of: bytes | None = None
+        """Id of an aborted transaction that the next read-write transaction retries.
+
+        Set it to :attr:`~aiospanner.TransactionAbortedError.transaction_id`
+        before running the unit of work again, so Spanner raises the lock
+        priority of the retry. Set it after rolling back the aborted
+        transaction: it is used by the next read-write transaction, and
+        cleared when the next commit or rollback ends the unit of work.
+        """
         self._txn: ReadWriteTransaction | None = None
         self._snapshot_cm: AbstractAsyncContextManager[ReadOnlyTransaction] | None = None
         self._snapshot: ReadOnlyTransaction | None = None
@@ -158,7 +167,8 @@ class AsyncConnection:
         if self._aborted is not None:
             raise self._aborted
         if self._txn is None:
-            self._txn = await self._backend.begin(self._transaction_options())
+            retry_of, self.retry_of = self.retry_of, None
+            self._txn = await self._backend.begin(self._transaction_options(), retry_of=retry_of)
         return self._txn
 
     async def _read_only_snapshot(self) -> ReadOnlyTransaction:
@@ -172,6 +182,8 @@ class AsyncConnection:
         try:
             return await operation
         except TransactionAbortedError as exc:
+            if self._txn is not None:
+                exc.transaction_id = self._txn.transaction_id
             self._aborted = exc
             raise
 
@@ -209,7 +221,11 @@ class AsyncConnection:
             await self.flush_ddl()
             if self._txn is not None:
                 txn, self._txn = self._txn, None
-                await txn.commit()
+                try:
+                    await txn.commit()
+                except TransactionAbortedError as exc:
+                    exc.transaction_id = txn.transaction_id
+                    raise
         finally:
             await self._end()
 
@@ -222,6 +238,7 @@ class AsyncConnection:
 
     async def _end(self) -> None:
         self._aborted = None
+        self.retry_of = None  # unused by this unit of work: later ones are unrelated
         txn, self._txn = self._txn, None
         cm, self._snapshot_cm = self._snapshot_cm, None
         self._snapshot = None

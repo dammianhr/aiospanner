@@ -20,6 +20,9 @@ Connection execution options, reset when the connection returns to the pool:
   fields, for read-only transactions and autocommit reads.
 - ``request_priority``: ``"low"``, ``"medium"`` or ``"high"``.
 - ``transaction_tag``: tag for the read-write transactions of the connection.
+- ``retry_of``: the ``transaction_id`` of an aborted transaction that the next
+  read-write transaction of the connection retries.
+  :func:`aiospanner.sqlalchemy.run_transaction` sets it for you.
 
 Statement execution options: ``request_tag``, and ``single_use_read`` to run a
 query in its own strong read-only transaction even inside a read-write
@@ -118,6 +121,7 @@ class AsyncAdaptSpannerConnection(AsyncAdapt_terminate, AsyncAdapt_dbapi_connect
     staleness = _attr("staleness")
     request_priority = _attr("request_priority")
     transaction_tag = _attr("transaction_tag")
+    retry_of = _attr("retry_of")
     isolation_level = _attr("isolation_level")
     autocommit_dml_mode = _attr("autocommit_dml_mode")
     del _attr
@@ -297,6 +301,7 @@ class SpannerDialect(SpannerReflectionMixin, default.DefaultDialect):
             "staleness": _ConnectionAttribute("staleness", None),
             "request_priority": _ConnectionAttribute("request_priority", None),
             "transaction_tag": _ConnectionAttribute("transaction_tag", None),
+            "retry_of": _ConnectionAttribute("retry_of", None),
             "autocommit_dml_mode": _ConnectionAttribute("autocommit_dml_mode", "transactional"),
         }
     )

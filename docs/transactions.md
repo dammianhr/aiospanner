@@ -121,21 +121,31 @@ Rules for the function you pass:
 
 Pass an engine instead of a session factory and the function receives an `AsyncConnection`. Retries stop after `timeout` seconds (120 by default) or `max_attempts`, and the last abort is raised.
 
-To recognize an abort yourself, use `is_aborted`:
+Each retry tells Spanner which transaction it replaces, and Spanner raises the lock priority of the retry, so a unit of work that lost a conflict is less likely to lose the next one. A session that routes to several engines is the exception: its retries work, without the added priority.
+
+### Write the retry yourself
+
+`is_aborted` returns the abort behind an exception, or `None`. Pass the id of the aborted transaction to the next attempt with the `retry_of` execution option, before its transaction begins:
 
 ```python
 from aiospanner.sqlalchemy import is_aborted
 
-try:
-    await session.commit()
-except Exception as error:
-    if is_aborted(error) is None:
-        raise
-    await session.rollback()
+retry_of = None
+while True:
+    try:
+        async with engine.connect() as connection:
+            await connection.execution_options(retry_of=retry_of)
+            async with connection.begin():
+                await connection.execute(update(Singer).values(name=func.upper(Singer.name)))
+        break
+    except Exception as error:
+        aborted = is_aborted(error)
+        if aborted is None:
+            raise
+        retry_of = aborted.transaction_id
 ```
 
-!!! note "Lock priority under heavy contention"
-    Spanner gives a retried transaction a higher lock priority when the retry identifies the transaction it replaces. `run_transaction` starts each attempt as an unrelated transaction, so it does not get that priority. If many transactions fight over the same rows, use [`Database.run_in_transaction`](data-api.md#change-data-in-a-transaction) on the native backend, which keeps it.
+This loop has no deadline and no wait between attempts; `run_transaction` has both.
 
 ## Change the schema
 

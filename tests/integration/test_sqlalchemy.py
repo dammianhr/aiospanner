@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import datetime as dt
 import decimal
 import uuid
@@ -42,7 +43,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, selectinload
 
-from aiospanner import TransactionAbortedError
+from aiospanner import ReadWriteTransaction, TransactionAbortedError
 from aiospanner.sqlalchemy import ARRAY, Vector, force_index, run_transaction, statement_hint
 
 pytestmark = pytest.mark.integration
@@ -476,3 +477,90 @@ async def test_vector_indexes_are_reflected_apart_from_indexes(engine: AsyncEngi
         {"name": "docs_embedding", "column_names": ["embedding"], "storing": ["title"]}
     ]
     assert regular == []
+
+
+@contextlib.asynccontextmanager
+async def aborting_commits(engine: AsyncEngine, count: int = 1):
+    """Make the first ``count`` read-write transactions of the engine abort at commit.
+
+    The emulator cannot be told which of two conflicting transactions to abort,
+    so the abort is injected: the real transaction runs, is rolled back, and
+    its commit raises. Yields the ``(retry_of, transaction)`` of every begin.
+    """
+    async with engine.connect() as conn:
+        backend = (await conn.get_raw_connection()).driver_connection.backend
+    original = backend.begin
+    begun: list[tuple[bytes | None, ReadWriteTransaction]] = []
+
+    async def begin(options=None, *, retry_of=None) -> ReadWriteTransaction:
+        txn = await original(options, retry_of=retry_of)
+        begun.append((retry_of, txn))
+        if len(begun) <= count:
+
+            async def commit():
+                await txn.rollback()
+                raise TransactionAbortedError("injected abort", retry_delay=0)
+
+            txn.commit = commit
+        return txn
+
+    backend.begin = begin
+    try:
+        yield begun
+    finally:
+        del backend.begin
+
+
+async def _insert_linked(executor) -> None:  # an AsyncSession or an AsyncConnection
+    await executor.execute(insert(counters).values(name="linked", value=1))
+
+
+def _previous_transaction_id(txn: ReadWriteTransaction) -> bytes:
+    """What the client will send to Spanner as the transaction this one retries."""
+    options = txn._txn._build_transaction_options_pb()
+    return options.read_write.multiplexed_session_previous_transaction_id
+
+
+@pytest.mark.parametrize("target", ["sessionmaker", "callable", "engine"])
+async def test_run_transaction_links_the_retry_to_the_aborted_transaction(
+    engine: AsyncEngine, target: str
+) -> None:
+    targets = {
+        "sessionmaker": async_sessionmaker(engine, expire_on_commit=False),
+        "callable": lambda: AsyncSession(engine),  # any session factory works
+        "engine": engine,
+    }
+    async with aborting_commits(engine) as begun:
+        await run_transaction(targets[target], _insert_linked)
+        async with engine.begin() as conn:  # unrelated work afterwards
+            await conn.execute(update(counters).values(value=2))
+
+    (first_retry_of, first), (second_retry_of, second), (third_retry_of, _) = begun
+    assert first_retry_of is None
+    assert first.transaction_id is not None
+    assert second_retry_of == first.transaction_id
+    # Read from the options the client builds for Spanner, not from the
+    # attribute aiospanner sets: a renamed client attribute must fail here.
+    assert _previous_transaction_id(second) == first.transaction_id
+    assert third_retry_of is None  # the link does not leak into later transactions
+    async with engine.connect() as conn:
+        assert (await conn.execute(select(counters.c.name, counters.c.value))).all() == [
+            ("linked", 2)
+        ]
+
+
+async def test_run_transaction_stops_at_max_attempts(engine: AsyncEngine) -> None:
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    async with aborting_commits(engine, count=5) as begun:
+        with pytest.raises(exc.OperationalError) as raised:
+            await run_transaction(sessions, _insert_linked, max_attempts=3)
+    assert isinstance(raised.value.orig, TransactionAbortedError)
+    assert len(begun) == 3
+    assert [retry_of is not None for retry_of, _ in begun] == [False, True, True]
+
+
+async def test_run_transaction_stops_at_the_timeout(engine: AsyncEngine) -> None:
+    async with aborting_commits(engine, count=5) as begun:
+        with pytest.raises(exc.OperationalError):
+            await run_transaction(engine, _insert_linked, timeout=-1)
+    assert len(begun) == 1  # the deadline had passed: the first abort is raised

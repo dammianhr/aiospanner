@@ -59,3 +59,4 @@ nav:
   - API reference: reference.md
   - Decisions:
       - Architecture: decisions/0001-architecture.md
+      - Retry priority: decisions/0002-retry-priority.md

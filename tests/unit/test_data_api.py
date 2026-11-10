@@ -3,7 +3,14 @@ import datetime as dt
 
 import pytest
 
-from aiospanner import BatchLimits, CommitResult, Database, IntegrityError, Mutation
+from aiospanner import (
+    BatchLimits,
+    CommitResult,
+    Database,
+    IntegrityError,
+    Mutation,
+    TransactionAbortedError,
+)
 
 ONE_ROW_PER_COMMIT = BatchLimits(max_rows=1)
 ROWS = [(1,), (2,), (3,), (4,)]
@@ -118,3 +125,41 @@ async def test_backend_result_only_needs_a_commit_timestamp() -> None:
 
     result = await Database(DuckBackend()).insert("t", ["id"], ROWS, limits=ONE_ROW_PER_COMMIT)
     assert (result.rows, result.commits) == (4, 4)
+
+
+class AbortingTransaction:
+    transaction_id = b"aborted-id"
+
+    def __init__(self) -> None:
+        self.rolled_back = False
+
+    async def commit(self) -> None:
+        raise TransactionAbortedError("conflict")
+
+    async def rollback(self) -> None:
+        self.rolled_back = True
+
+
+class BeginRecorder:
+    def __init__(self) -> None:
+        self.retry_of: list[bytes | None] = []
+        self.txn = AbortingTransaction()
+
+    async def begin(self, options=None, *, retry_of=None) -> AbortingTransaction:
+        self.retry_of.append(retry_of)
+        return self.txn
+
+
+async def test_transaction_abort_carries_the_id_for_a_hand_written_retry() -> None:
+    backend = BeginRecorder()
+    db = Database(backend)
+    with pytest.raises(TransactionAbortedError) as raised:
+        async with db.transaction():
+            pass
+    assert raised.value.transaction_id == b"aborted-id"
+    assert backend.txn.rolled_back
+
+    with pytest.raises(TransactionAbortedError):
+        async with db.transaction(retry_of=raised.value.transaction_id):
+            pass
+    assert backend.retry_of == [None, b"aborted-id"]

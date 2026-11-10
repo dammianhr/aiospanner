@@ -42,7 +42,7 @@ from aiospanner.backends.base import (
     TransactionOptions,
 )
 from aiospanner.config import DatabaseConfig, DatabasePath
-from aiospanner.errors import DatabaseError, Error
+from aiospanner.errors import DatabaseError, Error, TransactionAbortedError
 from aiospanner.limits import BatchLimits, plan_batches
 
 __all__ = ["Database", "WriteResult"]
@@ -229,7 +229,10 @@ class Database:
         return await self._backend.run_in_transaction(fn, options, timeout=timeout)
 
     def transaction(
-        self, options: TransactionOptions | None = None
+        self,
+        options: TransactionOptions | None = None,
+        *,
+        retry_of: bytes | None = None,
     ) -> AbstractAsyncContextManager[ReadWriteTransaction]:
         """Open a read-write transaction that commits on exit and rolls back on error.
 
@@ -238,23 +241,30 @@ class Database:
 
         Args:
             options: Tag, priority, isolation and commit options.
+            retry_of: The ``transaction_id`` of the
+                :class:`~aiospanner.errors.TransactionAbortedError` this
+                transaction retries, so Spanner raises its lock priority.
 
         Returns:
             An async context manager yielding the transaction.
         """
-        return self._transaction(options)
+        return self._transaction(options, retry_of)
 
     @asynccontextmanager
     async def _transaction(
-        self, options: TransactionOptions | None
+        self, options: TransactionOptions | None, retry_of: bytes | None
     ) -> AsyncIterator[ReadWriteTransaction]:
-        txn = await self._backend.begin(options)
+        txn = await self._backend.begin(options, retry_of=retry_of)
         try:
-            yield txn
+            try:
+                yield txn
+                await txn.commit()
+            except TransactionAbortedError as exc:
+                exc.transaction_id = txn.transaction_id
+                raise
         except BaseException:
             await txn.rollback()
             raise
-        await txn.commit()
 
     # -------------------------------------------------------------- mutations
     async def apply(

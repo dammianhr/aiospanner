@@ -114,4 +114,5 @@ Two Spanner behaviors differ from other databases and shape how you use the dial
 - [Data API](docs/data-api.md): queries, mutations, `BatchWrite`, partitioned DML and errors without an ORM.
 - [ARCHITECTURE.md](ARCHITECTURE.md): layers, where each thing lives and the invariants.
 - [ADR-0001](docs/decisions/0001-architecture.md): why the dialect and the DB-API are our own.
+- [ADR-0002](docs/decisions/0002-retry-priority.md): how a retried transaction keeps its lock priority.
 - [CONTRIBUTING.md](CONTRIBUTING.md): development setup, tests and conventions.

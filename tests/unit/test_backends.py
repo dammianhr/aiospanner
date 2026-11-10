@@ -384,3 +384,59 @@ class TestClientKwargs:
         with pytest.raises(ProgrammingError, match="single-use"):
             async with backend.read_only_transaction(bounded):
                 pass
+
+
+class TestRetryPriority:
+    def test_retry_names_the_aborted_transaction_on_a_multiplexed_session(self) -> None:
+        txn = SimpleNamespace()
+        _common.mark_retry(SimpleNamespace(is_multiplexed=True), txn, b"aborted-id")
+        assert txn._multiplexed_session_previous_transaction_id == b"aborted-id"
+
+    @pytest.mark.parametrize(("multiplexed", "retry_of"), [(False, b"aborted-id"), (True, None)])
+    def test_first_attempts_and_regular_sessions_are_left_alone(
+        self, multiplexed: bool, retry_of: bytes | None
+    ) -> None:
+        txn = SimpleNamespace()
+        _common.mark_retry(SimpleNamespace(is_multiplexed=multiplexed), txn, retry_of)
+        assert not hasattr(txn, "_multiplexed_session_previous_transaction_id")
+
+    def test_transaction_id_comes_from_the_client_transaction(self, lifecycle: Lifecycle) -> None:
+        txn, wrapper = lifecycle.wrap()
+        assert wrapper.transaction_id is None  # nothing ran yet
+        txn._transaction_id = b"begun"
+        assert wrapper.transaction_id == b"begun"
+
+    async def test_retry_loop_passes_the_aborted_id_to_the_next_attempt(self) -> None:
+        class Attempt:
+            def __init__(self, transaction_id: bytes, abort: bool) -> None:
+                self.transaction_id = transaction_id
+                self.abort = abort
+                self.rolled_back = False
+
+            async def commit(self) -> None:
+                if self.abort:
+                    raise TransactionAbortedError("conflict", retry_delay=0)
+
+            async def rollback(self) -> None:
+                self.rolled_back = True
+
+        class Backend:
+            def __init__(self) -> None:
+                self.attempts = [
+                    Attempt(b"first", True),
+                    Attempt(b"second", True),
+                    Attempt(b"third", False),
+                ]
+                self.retry_of: list[bytes | None] = []
+
+            async def begin(self, options=None, *, retry_of=None):
+                self.retry_of.append(retry_of)
+                return self.attempts[len(self.retry_of) - 1]
+
+        async def work(txn) -> str:
+            return "done"
+
+        backend = Backend()
+        assert await _common.retry_transaction(backend, work, None, 5.0) == "done"
+        assert backend.retry_of == [None, b"first", b"second"]
+        assert [attempt.rolled_back for attempt in backend.attempts] == [True, True, False]

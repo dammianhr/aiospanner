@@ -152,7 +152,12 @@ class NativeBackend(Backend):
             async with self.database.snapshot(**kwargs) as snapshot:
                 yield _NativeReadOnly(snapshot, options)
 
-    async def begin(self, options: TransactionOptions | None = None) -> ReadWriteTransaction:
+    async def begin(
+        self,
+        options: TransactionOptions | None = None,
+        *,
+        retry_of: bytes | None = None,
+    ) -> ReadWriteTransaction:
         """Start an interactive read-write transaction on a client-managed session."""
         from google.cloud.spanner_v1._async.database_sessions_manager import TransactionType
 
@@ -161,6 +166,7 @@ class NativeBackend(Backend):
             session = await manager.get_session(TransactionType.READ_WRITE)
         txn = session.transaction()
         _common.configure_transaction(txn, options)
+        _common.mark_retry(session, txn, retry_of)
         return _NativeReadWrite(txn, options, release=lambda: manager.put_session(session))
 
     async def run_in_transaction(

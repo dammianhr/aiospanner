@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from aiospanner import DatabaseConfig, InterfaceError, dbapi
+from aiospanner import DatabaseConfig, InterfaceError, TransactionAbortedError, dbapi
 from aiospanner.dbapi import _registry
 from aiospanner.dbapi.connection import AsyncConnection
 
@@ -173,3 +173,91 @@ class TestTerminate:
         conn = AsyncConnection(backend)
         conn.terminate()
         assert backend.closed == 0
+
+
+class FakeTransaction:
+    def __init__(self, transaction_id: bytes, *, abort_on: str | None = None) -> None:
+        self.transaction_id = transaction_id
+        self.abort_on = abort_on
+        self.has_writes = False
+
+    async def execute_update(self, sql, params=None, param_types=None, *, request_tag=None) -> int:
+        if self.abort_on == "statement":
+            raise TransactionAbortedError("conflict")
+        return 1
+
+    async def commit(self) -> None:
+        if self.abort_on == "commit":
+            raise TransactionAbortedError("conflict")
+
+    async def rollback(self) -> None:
+        pass
+
+
+class TransactionalBackend:
+    """Hands out scripted transactions and records the retry_of of each begin."""
+
+    def __init__(self, *transactions: FakeTransaction) -> None:
+        self.transactions = list(transactions)
+        self.retry_of: list[bytes | None] = []
+
+    async def begin(self, options=None, *, retry_of=None) -> FakeTransaction:
+        self.retry_of.append(retry_of)
+        return self.transactions[len(self.retry_of) - 1]
+
+
+UPDATE = "UPDATE t SET a = 1 WHERE TRUE"
+
+
+class TestRetryOf:
+    @pytest.mark.parametrize("abort_on", ["statement", "commit"])
+    async def test_abort_carries_the_id_of_the_transaction(self, abort_on: str) -> None:
+        backend = TransactionalBackend(FakeTransaction(b"first", abort_on=abort_on))
+        conn = AsyncConnection(backend)
+        with pytest.raises(TransactionAbortedError) as raised:
+            await conn.cursor().execute(UPDATE)
+            await conn.commit()
+        assert raised.value.transaction_id == b"first"
+
+    async def test_retry_of_is_used_once_by_the_next_transaction(self) -> None:
+        backend = TransactionalBackend(
+            FakeTransaction(b"first", abort_on="commit"),
+            FakeTransaction(b"second"),
+            FakeTransaction(b"third"),
+        )
+        conn = AsyncConnection(backend)
+        cursor = conn.cursor()
+        await cursor.execute(UPDATE)
+        with pytest.raises(TransactionAbortedError) as raised:
+            await conn.commit()
+
+        conn.retry_of = raised.value.transaction_id
+        await cursor.execute(UPDATE)
+        await conn.commit()
+        await cursor.execute(UPDATE)  # an unrelated transaction afterwards
+        await conn.commit()
+
+        assert backend.retry_of == [None, b"first", None]
+        assert conn.retry_of is None
+
+    async def test_an_abort_is_not_linked_unless_the_caller_asks(self) -> None:
+        backend = TransactionalBackend(
+            FakeTransaction(b"first", abort_on="commit"), FakeTransaction(b"second")
+        )
+        conn = AsyncConnection(backend)
+        cursor = conn.cursor()
+        await cursor.execute(UPDATE)
+        with pytest.raises(TransactionAbortedError):
+            await conn.commit()
+        await cursor.execute(UPDATE)
+        assert backend.retry_of == [None, None]
+
+    @pytest.mark.parametrize("end", ["commit", "rollback"])
+    async def test_unused_retry_of_does_not_outlive_the_unit_of_work(self, end: str) -> None:
+        backend = TransactionalBackend(FakeTransaction(b"later"))
+        conn = AsyncConnection(backend)
+        conn.retry_of = b"aborted"
+        await getattr(conn, end)()  # a unit that never started a read-write transaction
+
+        await conn.cursor().execute(UPDATE)
+        assert backend.retry_of == [None]
