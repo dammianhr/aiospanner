@@ -5,8 +5,11 @@ URL format::
     spanner+aiospanner:///projects/<project>/instances/<instance>/databases/<database>
 
 Query string options: ``backend`` (``native`` or ``threaded``), ``emulator_host``,
-``database_role`` and ``max_workers``. Pass ``connect_args={"backend": backend}``
-to share the backend of an :class:`aiospanner.Database`.
+``database_role`` and ``max_workers``; any other key is an error. The remaining
+:class:`aiospanner.DatabaseConfig` fields go in ``connect_args``, for example
+``connect_args={"credentials": credentials}``. Pass
+``connect_args={"backend": backend}`` to share the backend of an
+:class:`aiospanner.Database` instead of configuring a new one.
 
 Connection execution options, reset when the connection returns to the pool:
 
@@ -55,6 +58,8 @@ from aiospanner.sqlalchemy.compiler import (
 from aiospanner.sqlalchemy.reflection import SpannerReflectionMixin
 
 __all__ = ["SpannerDialect"]
+
+_URL_OPTIONS = frozenset({"backend", "emulator_host", "database_role", "max_workers"})
 
 _ISOLATION_LEVELS = {
     "SERIALIZABLE": "serializable",
@@ -128,7 +133,7 @@ class AsyncAdaptSpannerConnection(AsyncAdapt_terminate, AsyncAdapt_dbapi_connect
         await self._connection.close()
 
     def _terminate_force_close(self) -> None:
-        self._connection._closed = True
+        self._connection.terminate()
 
 
 class AsyncAdaptSpannerDbapi(AsyncAdapt_dbapi_module):
@@ -317,26 +322,37 @@ class SpannerDialect(SpannerReflectionMixin, default.DefaultDialect):
                 "the URL needs a database path: "
                 "spanner+aiospanner:///projects/<p>/instances/<i>/databases/<d>"
             )
+        query: Mapping[str, Any] = url.query
+        unknown = sorted(set(query) - _URL_OPTIONS)
+        if unknown:
+            raise exc.ArgumentError(
+                f"unknown URL options {unknown}; expected any of {sorted(_URL_OPTIONS)}. "
+                "Pass other DatabaseConfig fields, such as credentials, in connect_args"
+            )
+        options: dict[str, Any] = {
+            name: query[name] for name in ("emulator_host", "database_role") if name in query
+        }
         try:
-            path = DatabasePath.parse(url.database)
+            if "max_workers" in query:
+                options["max_workers"] = int(query["max_workers"])
+            config = DatabaseConfig.from_path(
+                DatabasePath.parse(url.database),
+                backend=query.get("backend", "native"),
+                **options,
+            )
         except ValueError as error:
             raise exc.ArgumentError(str(error)) from error
-        query: Mapping[str, Any] = url.query
-        options: dict[str, Any] = {}
-        if "emulator_host" in query:
-            options["emulator_host"] = query["emulator_host"]
-        if "database_role" in query:
-            options["database_role"] = query["database_role"]
-        if "max_workers" in query:
-            options["max_workers"] = int(query["max_workers"])
-        config = DatabaseConfig.from_path(path, backend=query.get("backend", "native"), **options)
         return [], {"config": config}
 
     def connect(self, *cargs: Any, **cparams: Any) -> Any:
         """Connect, preferring a shared ``backend`` from ``connect_args``."""
-        if "backend" in cparams:
+        if "backend" in cparams and not isinstance(cparams["backend"], str):
             cparams.pop("config", None)
         return self.loaded_dbapi.connect(*cargs, **cparams)
+
+    def get_driver_connection(self, connection: Any) -> Any:
+        """Return the :class:`aiospanner.dbapi.AsyncConnection` behind an adapted connection."""
+        return connection._connection
 
     def do_set_input_sizes(self, cursor: Any, list_of_tuples: Any, context: Any) -> None:
         """Pass the Spanner type of every parameter to the cursor."""

@@ -93,7 +93,19 @@ class InvalidVectorQueryError(ValueError):
     """A vector search query violates the rules Spanner enforces for it."""
 
 
-_INTEGRITY_HINTS = ("already exists", "foreign key", "check constraint", "unique", "duplicate")
+# Spanner reports constraint violations with generic status codes, so the
+# message tells them apart: a foreign key or NOT NULL violation is
+# FAILED_PRECONDITION and a check constraint violation is OUT_OF_RANGE.
+_INTEGRITY_HINTS = (
+    "already exists",
+    "foreign key",
+    "check constraint",
+    "unique",
+    "duplicate",
+    "null value for column",
+    "not null column",
+)
+_DATA_HINTS = ("exceeds the maximum size",)
 
 
 def translate_error(exc: BaseException) -> Error:
@@ -117,8 +129,12 @@ def translate_error(exc: BaseException) -> Error:
         lowered = message.lower()
         if any(hint in lowered for hint in _INTEGRITY_HINTS):
             return IntegrityError(message)
+        if any(hint in lowered for hint in _DATA_HINTS):
+            return DataError(message)
         return ProgrammingError(message)
     if isinstance(exc, gexc.OutOfRange):
+        if "check constraint" in message.lower():
+            return IntegrityError(message)
         return DataError(message)
     if isinstance(exc, gexc.InvalidArgument | gexc.NotFound):
         return ProgrammingError(message)

@@ -14,6 +14,7 @@ be used directly::
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
 from google.cloud.spanner_v1 import TypeCode
@@ -92,7 +93,7 @@ async def connect(
     *,
     config: DatabaseConfig | None = None,
     path: str | DatabasePath | None = None,
-    backend: Backend | None = None,
+    backend: Backend | str | None = None,
     **options: Any,
 ) -> AsyncConnection:
     """Open a connection.
@@ -104,21 +105,42 @@ async def connect(
             same event loop share one backend.
         path: A database resource name; ``options`` complete the configuration.
         backend: An open backend owned by the caller, for example the one of an
-            :class:`aiospanner.Database`. The connection never closes it.
-        **options: :class:`~aiospanner.config.DatabaseConfig` fields used with ``path``.
+            :class:`aiospanner.Database`. The connection never closes it. A
+            backend name (``"native"`` or ``"threaded"``) is taken as the
+            ``backend`` option instead.
+        **options: :class:`~aiospanner.config.DatabaseConfig` fields other than
+            ``path``, such as ``credentials`` or ``client_options``. With
+            ``path`` they complete the configuration; with ``config`` they
+            replace its fields.
 
     Returns:
         The connection, in transactional (non-autocommit) mode.
 
     Raises:
-        InterfaceError: If not exactly one source is given.
+        InterfaceError: If not exactly one source is given, if an option is not
+            a :class:`~aiospanner.config.DatabaseConfig` field, or if options are
+            combined with a backend object.
+        ConfigurationError: If the path or the value of an option is invalid.
     """
+    if isinstance(backend, str):
+        options["backend"] = backend
+        backend = None
     if sum(x is not None for x in (config, path, backend)) != 1:
         raise InterfaceError("pass exactly one of config, path or backend")
     if backend is not None:
+        if options:
+            raise InterfaceError(
+                f"options {sorted(options)} cannot be combined with backend: "
+                "the backend is already configured"
+            )
         return AsyncConnection(backend)
-    if config is None:
-        assert path is not None
-        config = DatabaseConfig.from_path(path, **options)
+    try:
+        if config is None:
+            assert path is not None
+            config = DatabaseConfig.from_path(path, **options)
+        elif options:
+            config = dataclasses.replace(config, **options)
+    except TypeError as exc:
+        raise InterfaceError(f"invalid connection option: {exc}") from exc
     shared = await _registry.acquire(config)
-    return AsyncConnection(shared, release=_registry.release)
+    return AsyncConnection(shared, release=_registry.release, forget=_registry.forget)

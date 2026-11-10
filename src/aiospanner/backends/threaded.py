@@ -77,9 +77,10 @@ class ThreadedBackend(Backend):
         async with self._lock:
             if self._database is not None:
                 return
-            self._executor = ThreadPoolExecutor(
+            executor = ThreadPoolExecutor(
                 max_workers=self.config.max_workers, thread_name_prefix="aiospanner"
             )
+            self._executor = executor
 
             def _open() -> Any:
                 from google.cloud.spanner_v1 import Client
@@ -90,7 +91,13 @@ class ThreadedBackend(Backend):
                     self.config.path.database, database_role=self.config.database_role
                 )
 
-            self._database = await self._run(_open)
+            try:
+                self._database = await self._run(_open)
+            except BaseException:
+                # Do not leave worker threads behind when the client cannot be built.
+                self._executor = None
+                executor.shutdown(wait=False, cancel_futures=True)
+                raise
 
     async def close(self) -> None:
         """Release sessions and shut the thread pool down. Idempotent."""
@@ -107,6 +114,8 @@ class ThreadedBackend(Backend):
                     stop = getattr(manager, "_multiplexed_session_terminate_event", None)
                     if stop is not None:
                         stop.set()
+                    # Closing a gRPC channel does not block, so it runs inline.
+                    _common.close_transport(database)
             finally:
                 self._executor = None
                 if executor is not None:
@@ -355,7 +364,7 @@ class _ThreadedReadWrite(ReadWriteTransaction):
                 sql,
                 params=values,
                 param_types=types,
-                request_options=_common.request_options(request_tag=request_tag),
+                request_options=_common.statement_request_options(self._options, request_tag),
             )
             rows = list(streamed)
             return _common.result_set(streamed.fields, rows), getattr(streamed, "stats", None)
@@ -377,16 +386,16 @@ class _ThreadedReadWrite(ReadWriteTransaction):
         self._check_open()
         values, types = prepare_params(params, param_types)
         self._used = True
-        self._writes = True
         count = await self._backend._run(
             partial(
                 self._txn.execute_update,
                 sql,
                 params=values,
                 param_types=types,
-                request_options=_common.request_options(request_tag=request_tag),
+                request_options=_common.statement_request_options(self._options, request_tag),
             )
         )
+        self._writes = True
         return int(count)
 
     async def batch_update(self, statements: Sequence[Statement]) -> list[int]:
@@ -396,8 +405,15 @@ class _ThreadedReadWrite(ReadWriteTransaction):
             values, types = prepare_params(statement.params, statement.param_types)
             prepared.append((statement.sql, values or {}, types or {}))
         self._used = True
-        self._writes = True
-        status, counts = await self._backend._run(self._txn.batch_update, prepared)
+        status, counts = await self._backend._run(
+            partial(
+                self._txn.batch_update,
+                prepared,
+                request_options=_common.statement_request_options(self._options),
+            )
+        )
+        if counts:
+            self._writes = True
         raise_batch_status(status, len(counts))
         return [int(count) for count in counts]
 
@@ -419,7 +435,12 @@ class _ThreadedReadWrite(ReadWriteTransaction):
                 kwargs["request_options"] = req
             if self._options is not None and self._options.max_commit_delay is not None:
                 kwargs["max_commit_delay"] = self._options.max_commit_delay
-            timestamp = await self._backend._run(partial(self._txn.commit, **kwargs))
+            try:
+                timestamp = await self._backend._run(partial(self._txn.commit, **kwargs))
+            except ValueError as exc:
+                # The client reports state errors, such as a transaction whose
+                # only statement failed and never began, with ValueError.
+                raise InterfaceError(f"cannot commit: {exc}") from exc
             return CommitResult(commit_timestamp=timestamp)
         finally:
             await self._finish()

@@ -11,7 +11,9 @@ from google.cloud.spanner_v1 import param_types
 from aiospanner import (
     BatchLimits,
     Database,
+    DataError,
     IntegrityError,
+    InterfaceError,
     Mutation,
     ProgrammingError,
     ReadOptions,
@@ -39,6 +41,17 @@ SCHEMA = [
         embedding ARRAY<FLOAT32>(vector_length=>3),
     ) PRIMARY KEY (id)""",
     "CREATE TABLE counters (name STRING(64) NOT NULL, value INT64 NOT NULL) PRIMARY KEY (name)",
+    "CREATE TABLE owners (id INT64 NOT NULL) PRIMARY KEY (id)",
+    """CREATE TABLE pets (
+        id INT64 NOT NULL,
+        owner_id INT64,
+        tag STRING(8),
+        age INT64,
+        name STRING(8) NOT NULL DEFAULT ('pet'),
+        CONSTRAINT fk_owner FOREIGN KEY (owner_id) REFERENCES owners (id),
+        CONSTRAINT ck_age CHECK (age >= 0),
+    ) PRIMARY KEY (id)""",
+    "CREATE UNIQUE NULL_FILTERED INDEX uq_pets_tag ON pets (tag)",
 ]
 
 COLUMNS = [
@@ -205,15 +218,25 @@ async def test_unretried_abort_surfaces(db: Database) -> None:
     await db.insert("counters", ["name", "value"], [("x", 0)])
     first = await db.backend.begin()
     second = await db.backend.begin()
+    aborted = 0
     try:
         await first.execute_update("UPDATE counters SET value = 1 WHERE name = 'x'")
-        with pytest.raises(TransactionAbortedError):
+        # The emulator aborts one of two conflicting transactions, and picks at
+        # random between the one holding the lock and the one asking for it.
+        try:
             await second.execute_update("UPDATE counters SET value = 2 WHERE name = 'x'")
             await second.commit()
-        await first.commit()
+        except TransactionAbortedError:
+            aborted += 1
+        try:
+            await first.commit()
+        except TransactionAbortedError:
+            aborted += 1
     finally:
         await second.rollback()
         await first.rollback()
+    assert aborted == 1
+    assert (await db.execute("SELECT value FROM counters WHERE name = 'x'")).scalar() in (1, 2)
 
 
 async def test_errors_are_translated(db: Database) -> None:
@@ -239,3 +262,102 @@ async def test_batch_write_partitioned_dml_and_ddl(db: Database) -> None:
     )
     assert indexed.scalar() == 4
     await db.ping()
+
+
+async def _dml(db: Database, sql: str) -> int:
+    async def work(txn: ReadWriteTransaction) -> int:
+        return await txn.execute_update(sql)
+
+    return await db.run_in_transaction(work)
+
+
+@pytest.mark.parametrize(
+    ("columns", "row", "dml"),
+    [
+        (["id"], (1,), "INSERT INTO pets (id) VALUES (1)"),
+        (["id", "tag"], (2, "t1"), "INSERT INTO pets (id, tag) VALUES (2, 't1')"),
+        (["id", "owner_id"], (3, 99), "INSERT INTO pets (id, owner_id) VALUES (3, 99)"),
+        (["id", "age"], (4, -1), "INSERT INTO pets (id, age) VALUES (4, -1)"),
+        (["id", "name"], (5, None), "INSERT INTO pets (id, name) VALUES (5, NULL)"),
+    ],
+    ids=["primary-key", "unique-index", "foreign-key", "check", "not-null"],
+)
+async def test_constraint_violations_are_integrity_errors(
+    db: Database, columns: list[str], row: tuple, dml: str
+) -> None:
+    await db.insert("owners", ["id"], [(1,)])
+    await db.insert("pets", ["id", "owner_id", "tag", "age"], [(1, 1, "t1", 3)])
+    with pytest.raises(IntegrityError):
+        await db.insert("pets", columns, [row])
+    with pytest.raises(IntegrityError):
+        await _dml(db, dml)
+
+
+async def test_omitted_not_null_column_is_an_integrity_error(db: Database) -> None:
+    with pytest.raises(IntegrityError):
+        await db.insert("counters", ["name"], [("no value",)])
+    with pytest.raises(IntegrityError):
+        await _dml(db, "INSERT INTO counters (name) VALUES ('no value')")
+
+
+async def test_value_too_long_is_a_data_error(db: Database) -> None:
+    with pytest.raises(DataError):
+        await db.insert("pets", ["id", "name"], [(1, "longer than eight")])
+
+
+async def test_batch_update_aborts_are_retried(db: Database) -> None:
+    # The emulator reports the abort as an RPC error. Spanner reports it in the
+    # status of the response; tests/unit/test_core.py covers that path.
+    await db.insert("counters", ["name", "value"], [("batch", 0)])
+    attempts = 0
+
+    async def increment(txn: ReadWriteTransaction) -> list[int]:
+        nonlocal attempts
+        attempts += 1
+        counts = await txn.batch_update(
+            [Statement("UPDATE counters SET value = value + 1 WHERE name = 'batch'")]
+        )
+        await asyncio.sleep(0.01)  # hold the lock so the other transactions conflict
+        return counts
+
+    results = await asyncio.gather(*(db.run_in_transaction(increment) for _ in range(4)))
+    assert results == [[1]] * 4
+    assert (await db.execute("SELECT value FROM counters WHERE name = 'batch'")).scalar() == 4
+    assert attempts > 4  # the emulator aborts concurrent read-write transactions
+
+
+async def test_commit_after_the_only_statement_failed(db: Database) -> None:
+    await db.insert("things", ["id"], [(1,)])
+    txn = await db.backend.begin()
+    with pytest.raises(IntegrityError):
+        await txn.execute_update("INSERT INTO things (id) VALUES (1)")
+    assert not txn.has_writes  # a failed statement wrote nothing
+    with pytest.raises(InterfaceError, match="cannot commit"):
+        await txn.commit()
+    await txn.rollback()
+
+
+async def test_run_in_transaction_whose_only_statement_failed(db: Database) -> None:
+    await db.insert("things", ["id"], [(1,)])
+
+    async def work(txn: ReadWriteTransaction) -> None:
+        with pytest.raises(IntegrityError):
+            await txn.execute_update("INSERT INTO things (id) VALUES (1)")
+
+    with pytest.raises(InterfaceError, match="cannot commit"):
+        await db.run_in_transaction(work)
+
+
+async def test_priority_and_tag_reach_statements_and_commits(db: Database) -> None:
+    options = TransactionOptions(priority="low", transaction_tag="review")
+
+    async def work(txn: ReadWriteTransaction) -> int:
+        await txn.batch_update([Statement("INSERT INTO things (id) VALUES (1)")])
+        return await txn.execute_update("INSERT INTO things (id) VALUES (2)", request_tag="insert")
+
+    assert await db.run_in_transaction(work, options=options) == 1
+    async with db.transaction(options) as txn:
+        result = await txn.execute_sql("SELECT COUNT(*) FROM things")
+        assert result.scalar() == 2
+        await txn.execute_update("DELETE FROM things WHERE id = 2")
+    assert (await db.execute("SELECT COUNT(*) FROM things")).scalar() == 1

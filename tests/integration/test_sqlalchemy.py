@@ -366,3 +366,29 @@ async def test_reflection(engine: AsyncEngine) -> None:
     }
     assert info["sequences"] == ["ticket_seq"]
     assert set(reflected.tables) == {"counters", "events", "posts", "tickets", "users"}
+
+
+async def test_connect_args_complete_the_url(spanner_database_path) -> None:
+    engine = create_async_engine(
+        f"spanner+aiospanner:///{spanner_database_path}?backend=threaded",
+        connect_args={"max_workers": 2},
+    )
+    try:
+        async with engine.connect() as conn:
+            raw = await conn.get_raw_connection()
+            assert raw.driver_connection.backend.config.max_workers == 2
+            assert await conn.scalar(text("SELECT 1")) == 1
+    finally:
+        await engine.dispose()
+
+
+async def test_unknown_connect_arg_is_reported(spanner_database_path) -> None:
+    engine = create_async_engine(
+        f"spanner+aiospanner:///{spanner_database_path}", connect_args={"credentails": object()}
+    )
+    try:
+        with pytest.raises(exc.InterfaceError, match="invalid connection option"):
+            async with engine.connect():
+                pass
+    finally:
+        await engine.dispose()

@@ -1,5 +1,6 @@
 import datetime as dt
 import decimal
+import enum
 import re
 import uuid
 
@@ -12,6 +13,8 @@ from sqlalchemy import (
     Column,
     Computed,
     DateTime,
+    Enum,
+    Float,
     ForeignKey,
     ForeignKeyConstraint,
     Identity,
@@ -25,6 +28,7 @@ from sqlalchemy import (
     Table,
     Text,
     Time,
+    TypeDecorator,
     UniqueConstraint,
     Uuid,
     delete,
@@ -295,3 +299,94 @@ class TestStatements:
         assert split_statements("SELECT '''a;b''', \"c;\\\"d\"") == [
             "SELECT '''a;b''', \"c;\\\"d\""
         ]
+
+
+class Color(enum.Enum):
+    RED = "red"
+
+
+class JsonForSpanner(TypeDecorator):
+    """A string elsewhere, JSON on Spanner."""
+
+    impl = String
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        return dialect.type_descriptor(JSON() if dialect.name == "spanner" else String())
+
+
+typed = Table(
+    "typed",
+    MetaData(),
+    Column("id", BigInteger, primary_key=True),
+    Column("color", Enum(Color)),
+    Column("doc", JSON),
+    Column("embedding", Vector(3)),
+    Column("floats", ARRAY(FLOAT32)),
+    Column("names", ARRAY(String)),
+    Column("variant_doc", String().with_variant(JSON(), "spanner")),
+    Column("variant_vector", ARRAY(Float).with_variant(Vector(2), "spanner")),
+    Column("decorated_doc", JsonForSpanner),
+)
+
+
+class TestTypedLiterals:
+    """literal_binds must render what a bound parameter would send."""
+
+    @pytest.mark.parametrize(
+        ("values", "expected"),
+        [
+            ({"color": Color.RED}, "'RED'"),
+            ({"doc": {"a": 1}}, """JSON '{"a": 1}'"""),
+            ({"doc": [1, 2]}, "JSON '[1, 2]'"),
+            ({"doc": "x"}, """JSON '"x"'"""),
+            ({"embedding": [1.0, 0.0, 0.5]}, "ARRAY<FLOAT32>[1.0, 0.0, 0.5]"),
+            ({"floats": []}, "ARRAY<FLOAT32>[]"),
+            ({"names": ["a", None]}, "ARRAY<STRING>['a', NULL]"),
+            ({"floats": [float("nan")]}, "ARRAY<FLOAT32>[CAST('nan' AS FLOAT32)]"),
+            # The type that applies on Spanner decides, not the declared one.
+            ({"variant_doc": {"a": 1}}, """JSON '{"a": 1}'"""),
+            ({"variant_vector": [1.0, 2.0]}, "ARRAY<FLOAT32>[1.0, 2.0]"),
+            ({"decorated_doc": {"a": 1}}, """JSON '{"a": 1}'"""),
+        ],
+    )
+    def test_literal_follows_the_column_type(self, values: dict, expected: str) -> None:
+        rendered = sql(insert(typed).values(id=1, **values), compile_kwargs={"literal_binds": True})
+        assert rendered.endswith(f"VALUES (1, {expected})")
+
+    def test_vector_literal_checks_the_dimensions(self) -> None:
+        with pytest.raises(ValueError, match="3 dimensions"):
+            sql(insert(typed).values(id=1, embedding=[1.0]), compile_kwargs={"literal_binds": True})
+
+
+class TestReservedWords:
+    def test_graph_table_is_quoted(self) -> None:
+        assert dialect.identifier_preparer.quote("graph_table") == "`graph_table`"
+
+    def test_qualify_is_not_reserved(self) -> None:
+        assert dialect.identifier_preparer.quote("qualify") == "qualify"
+
+
+class TestConnectArgs:
+    URL = "spanner+aiospanner:///projects/p/instances/i/databases/d"
+
+    def test_url_options_build_the_config(self) -> None:
+        from sqlalchemy.engine import make_url
+
+        url = make_url(f"{self.URL}?backend=threaded&max_workers=3&database_role=reader")
+        _, kwargs = dialect.create_connect_args(url)
+        config = kwargs["config"]
+        assert (config.backend, config.max_workers, config.database_role) == (
+            "threaded",
+            3,
+            "reader",
+        )
+
+    @pytest.mark.parametrize(
+        "query", ["emulatorhost=localhost:9010", "max_workers=many", "backend=sync"]
+    )
+    def test_invalid_url_options_are_rejected(self, query: str) -> None:
+        from sqlalchemy.engine import make_url
+
+        with pytest.raises(exc.ArgumentError):
+            dialect.create_connect_args(make_url(f"{self.URL}?{query}"))

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from google.api_core import exceptions as gexc
-from google.cloud.spanner_v1 import JsonObject, TypeCode, param_types
+from google.cloud.spanner_v1 import JsonObject, RequestOptions, TypeCode, param_types
 
 from aiospanner import (
     ConfigurationError,
@@ -20,7 +20,9 @@ from aiospanner import (
     ProgrammingError,
     ReadOptions,
     TransactionAbortedError,
+    TransactionOptions,
 )
+from aiospanner.backends import _common
 from aiospanner.errors import backoff_delay, retry_delay_for, translate_error
 from aiospanner.limits import MAX_MUTATIONS_PER_COMMIT, BatchLimits, estimate_size, plan_batches
 from aiospanner.params import (
@@ -179,6 +181,16 @@ class TestErrors:
             (gexc.InvalidArgument("x"), ProgrammingError),
             (gexc.NotFound("x"), ProgrammingError),
             (gexc.OutOfRange("x"), DataError),
+            (gexc.OutOfRange("Check constraint `t`.`ck` is violated"), IntegrityError),
+            (
+                gexc.FailedPrecondition("Cannot specify a null value for column: t.c"),
+                IntegrityError,
+            ),
+            (
+                gexc.FailedPrecondition("does not specify a non-null value for NOT NULL column"),
+                IntegrityError,
+            ),
+            (gexc.FailedPrecondition("New value exceeds the maximum size limit"), DataError),
             (gexc.MethodNotImplemented("x"), NotSupportedError),
             (gexc.ServiceUnavailable("x"), OperationalError),
             (gexc.DeadlineExceeded("x"), OperationalError),
@@ -225,3 +237,62 @@ class TestOptions:
         assert Mutation.delete("t", all_keys=True).mutation_count == 1
         with pytest.raises(ValueError, match="keys or all_keys"):
             Mutation.delete("t")
+
+
+class TestBackendHelpers:
+    def test_batch_abort_carries_status_for_the_client_retry_loop(self) -> None:
+        from google.protobuf.any_pb2 import Any as AnyPb
+        from google.protobuf.duration_pb2 import Duration
+        from google.rpc.error_details_pb2 import RetryInfo
+
+        detail = AnyPb()
+        detail.Pack(RetryInfo(retry_delay=Duration(seconds=3)))
+        status = SimpleNamespace(code=10, message="aborted", details=[detail])
+        with pytest.raises(gexc.Aborted) as raised:
+            _common.raise_batch_status(status, 1, keep_aborted=True)
+        # google-cloud-spanner reads the trailing metadata of errors[0] of an
+        # Aborted to find the retry delay; without errors it fails with IndexError.
+        assert retry_delay_for(raised.value) == 3.0
+        assert dict(raised.value.errors[0].trailing_metadata())
+
+    def test_batch_abort_without_retry_info_has_no_delay(self) -> None:
+        with pytest.raises(gexc.Aborted) as raised:
+            _common.raise_batch_status(
+                SimpleNamespace(code=10, message="aborted"), 0, keep_aborted=True
+            )
+        assert raised.value.errors[0].trailing_metadata() == ()
+        assert retry_delay_for(raised.value) is None
+
+    def test_batch_abort_is_translated_outside_the_client_retry_loop(self) -> None:
+        with pytest.raises(TransactionAbortedError, match="statement 1 failed"):
+            _common.raise_batch_status(SimpleNamespace(code=10, message="aborted"), 1)
+
+    def test_batch_status_ok_does_not_raise(self) -> None:
+        _common.raise_batch_status(SimpleNamespace(code=0, message=""), 3)
+
+    def test_run_in_transaction_kwargs_carry_commit_priority(self) -> None:
+        kwargs = _common.run_in_transaction_kwargs(
+            TransactionOptions(priority="high", transaction_tag="tag")
+        )
+        assert kwargs["commit_request_options"].priority == RequestOptions.Priority.PRIORITY_HIGH
+        assert kwargs["transaction_tag"] == "tag"
+        assert "commit_request_options" not in _common.run_in_transaction_kwargs(
+            TransactionOptions(transaction_tag="tag")
+        )
+
+    def test_statement_request_options_carry_priority_and_tag(self) -> None:
+        options = _common.statement_request_options(TransactionOptions(priority="low"), "tag")
+        assert options.priority == RequestOptions.Priority.PRIORITY_LOW
+        assert options.request_tag == "tag"
+        assert _common.statement_request_options(None) is None
+        assert _common.statement_request_options(TransactionOptions()) is None
+
+    def test_close_transport_closes_an_existing_transport(self) -> None:
+        closed: list[bool] = []
+        transport = SimpleNamespace(close=lambda: closed.append(True))
+        database = SimpleNamespace(_spanner_api=SimpleNamespace(transport=transport))
+        _common.close_transport(database)
+        assert closed == [True]
+
+    def test_close_transport_ignores_a_database_that_never_connected(self) -> None:
+        assert _common.close_transport(SimpleNamespace(_spanner_api=None)) is None
