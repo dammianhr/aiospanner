@@ -42,7 +42,7 @@ from aiospanner.backends.base import (
     TransactionOptions,
 )
 from aiospanner.config import DatabaseConfig, DatabasePath
-from aiospanner.errors import DatabaseError
+from aiospanner.errors import DatabaseError, Error
 from aiospanner.limits import BatchLimits, plan_batches
 
 __all__ = ["Database", "WriteResult"]
@@ -342,6 +342,18 @@ class Database:
 
         Raises:
             ValueError: If ``atomic`` is true and the rows need more than one commit.
+            aiospanner.errors.Error: If a commit fails. No further commit starts
+                and the commits in flight finish. When the write was split into
+                several commits, the error has a note with the counts and its
+                ``partial_result`` is the :class:`WriteResult` of the commits
+                that were applied. Exceptions of other types only get the note.
+                With ``concurrency`` above 1 the applied commits are not
+                necessarily the first ones, so resume from the count only when
+                ``concurrency`` is 1. If several commits fail, the error of the
+                earliest batch is raised.
+            asyncio.CancelledError: If the calling task is cancelled. The
+                commits in flight are cancelled too, their outcome is unknown,
+                and nothing is reported.
         """
         if kind == "delete":
             raise ValueError("use delete() to delete rows")
@@ -375,6 +387,9 @@ class Database:
 
         Returns:
             Keys deleted, commits used and their timestamps.
+
+        Raises:
+            aiospanner.errors.Error: If a commit fails; see :meth:`write`.
         """
         if not keys:
             return WriteResult()
@@ -404,17 +419,40 @@ class Database:
         if concurrency < 1:
             raise ValueError("concurrency must be at least 1")
         semaphore = asyncio.Semaphore(concurrency)
+        failed = False
 
-        async def _commit(mutation: Mutation) -> CommitResult:
+        async def _commit(mutation: Mutation) -> CommitResult | None:
+            nonlocal failed
             async with semaphore:
-                return await self._backend.commit_mutations([mutation], options)
+                if failed:
+                    return None  # a commit already failed: start no more
+                try:
+                    return await self._backend.commit_mutations([mutation], options)
+                except BaseException:
+                    failed = True
+                    raise
 
-        results = await asyncio.gather(*(_commit(m) for m in mutations))
-        return WriteResult(
-            rows=sum(sizes),
-            commits=len(results),
-            commit_timestamps=[r.commit_timestamp for r in results],
-        )
+        # Commits in flight are not cancelled when one fails: a cancelled commit
+        # may or may not have been applied, and the caller needs to know which were.
+        outcomes = await asyncio.gather(*(_commit(m) for m in mutations), return_exceptions=True)
+        applied = WriteResult()
+        for size, outcome in zip(sizes, outcomes, strict=True):
+            if outcome is None or isinstance(outcome, BaseException):
+                continue  # not started, or failed
+            applied.rows += size
+            applied.commits += 1
+            applied.commit_timestamps.append(outcome.commit_timestamp)
+        error = next((o for o in outcomes if isinstance(o, BaseException)), None)
+        if error is None:
+            return applied
+        if len(mutations) > 1:
+            error.add_note(
+                f"{applied.commits} of {len(mutations)} commits ({applied.rows} rows) "
+                "were applied before this error"
+            )
+            if isinstance(error, Error):
+                error.partial_result = applied
+        raise error
 
     async def batch_write(
         self,
@@ -428,6 +466,11 @@ class Database:
         Each group is atomic on its own, but groups can commit in any order and
         some may fail while others succeed. Use it for high-throughput loads of
         unrelated rows.
+
+        ``BatchWrite`` has no replay protection: Spanner can apply a group more
+        than once. Write groups that are safe to repeat, with ``insert_or_update``
+        or ``replace`` rather than ``insert``, which fails on the second
+        application. See https://cloud.google.com/spanner/docs/batch-write#limitations.
 
         Args:
             groups: Mutation groups.

@@ -12,7 +12,8 @@ import uuid
 from collections.abc import Sequence
 from typing import Any
 
-from aiospanner.config import EMULATOR_HOST_ENV, DatabasePath
+from aiospanner.backends._common import client_kwargs
+from aiospanner.config import EMULATOR_HOST_ENV, DatabaseConfig, DatabasePath
 from aiospanner.errors import ConfigurationError
 
 __all__ = [
@@ -32,36 +33,28 @@ def emulator_host() -> str | None:
     return os.environ.get(EMULATOR_HOST_ENV) or None
 
 
-def _client(project: str, host: str) -> Any:
-    from google.auth.credentials import AnonymousCredentials
+def _client(path: DatabasePath, host: str) -> Any:
     from google.cloud.spanner_v1 import Client
 
-    return Client(
-        project=project,
-        credentials=AnonymousCredentials(),
-        client_options={"api_endpoint": host},
-        disable_builtin_metrics=True,
-    )
+    return Client(**client_kwargs(DatabaseConfig(path=path, emulator_host=host)))
 
 
-def _create(
-    project: str, instance_id: str, database_id: str, ddl: Sequence[str], host: str
-) -> None:
-    client = _client(project, host)
-    config = f"projects/{project}/instanceConfigs/emulator-config"
-    instance = client.instance(instance_id, configuration_name=config, node_count=1)
+def _create(path: DatabasePath, ddl: Sequence[str], host: str) -> None:
+    client = _client(path, host)
+    config = f"projects/{path.project}/instanceConfigs/emulator-config"
+    instance = client.instance(path.instance, configuration_name=config, node_count=1)
     if not instance.exists():
         try:
             instance.create().result(timeout=60)
         except Exception as exc:
             if "already exists" not in str(exc).lower():
                 raise
-    database = instance.database(database_id, ddl_statements=list(ddl))
+    database = instance.database(path.database, ddl_statements=list(ddl))
     database.create().result(timeout=120)
 
 
 def _drop(path: DatabasePath, host: str) -> None:
-    client = _client(path.project, host)
+    client = _client(path, host)
     client.instance(path.instance).database(path.database).drop()
 
 
@@ -91,9 +84,9 @@ async def create_database(
     host = host or emulator_host()
     if not host:
         raise ConfigurationError(f"{EMULATOR_HOST_ENV} is not set")
-    database = database or f"t{uuid.uuid4().hex[:20]}"
-    await asyncio.to_thread(_create, project, instance, database, ddl, host)
-    return DatabasePath(project, instance, database)
+    path = DatabasePath(project, instance, database or f"t{uuid.uuid4().hex[:20]}")
+    await asyncio.to_thread(_create, path, ddl, host)
+    return path
 
 
 async def drop_database(path: DatabasePath, *, host: str | None = None) -> None:

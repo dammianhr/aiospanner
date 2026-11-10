@@ -10,7 +10,6 @@ changes elsewhere.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import inspect
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -20,8 +19,9 @@ from google.api_core import exceptions as gexc
 from google.cloud.spanner_v1.types import Type
 
 from aiospanner.backends import _common
-from aiospanner.backends._common import raise_batch_status, translating
+from aiospanner.backends._common import translating
 from aiospanner.backends.base import (
+    DEFAULT_TRANSACTION_TIMEOUT,
     Backend,
     BatchWriteResult,
     CommitResult,
@@ -35,7 +35,7 @@ from aiospanner.backends.base import (
     TransactionOptions,
 )
 from aiospanner.config import DatabaseConfig
-from aiospanner.errors import InterfaceError, ProgrammingError
+from aiospanner.errors import InterfaceError
 from aiospanner.params import prepare_params, row_normalizer
 
 __all__ = ["NativeBackend"]
@@ -147,13 +147,9 @@ class NativeBackend(Backend):
 
     @asynccontextmanager
     async def _read_only(self, options: ReadOptions | None) -> AsyncIterator[ReadOnlyTransaction]:
-        if options is not None and options.is_bounded:
-            raise ProgrammingError(
-                "max_staleness and min_read_timestamp are only valid for single-use reads"
-            )
-        kwargs = options.snapshot_kwargs() if options else {}
+        kwargs = _common.multi_use_snapshot_kwargs(options)
         with translating():
-            async with self.database.snapshot(multi_use=True, **kwargs) as snapshot:
+            async with self.database.snapshot(**kwargs) as snapshot:
                 yield _NativeReadOnly(snapshot, options)
 
     async def begin(self, options: TransactionOptions | None = None) -> ReadWriteTransaction:
@@ -176,9 +172,7 @@ class NativeBackend(Backend):
     ) -> T:
         """Run ``fn`` with the client's retry loop, which keeps lock priority across retries."""
         kwargs = _common.run_in_transaction_kwargs(options)
-        kwargs["timeout_secs"] = (
-            timeout if timeout is not None else _common.DEFAULT_TRANSACTION_TIMEOUT
-        )
+        kwargs["timeout_secs"] = timeout if timeout is not None else DEFAULT_TRANSACTION_TIMEOUT
 
         returned = False
 
@@ -221,13 +215,7 @@ class NativeBackend(Backend):
             async with self.database.mutation_groups() as mutation_groups:
                 for group in groups:
                     _common.apply_mutations(mutation_groups.group(), group)
-                kwargs: dict[str, Any] = {}
-                req = _common.commit_request_options(options)
-                if req is not None:
-                    kwargs["request_options"] = req
-                if options is not None and options.exclude_txn_from_change_streams:
-                    kwargs["exclude_txn_from_change_streams"] = True
-                responses = await mutation_groups.batch_write(**kwargs)
+                responses = await mutation_groups.batch_write(**_common.batch_write_kwargs(options))
                 if hasattr(responses, "__aiter__"):
                     async for response in responses:
                         results.append(_common.batch_write_result(response))
@@ -283,12 +271,14 @@ class _NativeReadOnly(ReadOnlyTransaction):
             return _common.result_set(streamed.fields, rows)
 
 
-class _NativeReadWrite(ReadWriteTransaction):
+class _NativeReadWrite(_common.BaseReadWrite):
     """Wraps a client ``Transaction``.
 
     In managed mode the client's ``run_in_transaction`` owns commit and
     rollback, and ``Aborted`` must reach its retry loop untranslated.
     """
+
+    _rollback_errors = (gexc.GoogleAPICallError, ValueError)
 
     def __init__(
         self,
@@ -298,21 +288,8 @@ class _NativeReadWrite(ReadWriteTransaction):
         release: Any,
         managed: bool = False,
     ) -> None:
-        self._txn = txn
-        self._options = options
-        self._release = release
+        super().__init__(txn, options, release)
         self._managed = managed
-        self._used = False
-        self._writes = False
-        self._done = False
-
-    @property
-    def has_writes(self) -> bool:
-        return self._writes
-
-    def _check_open(self) -> None:
-        if self._done:
-            raise InterfaceError("the transaction has already ended")
 
     async def execute_sql(
         self,
@@ -330,15 +307,11 @@ class _NativeReadWrite(ReadWriteTransaction):
                 sql,
                 params=values,
                 param_types=types,
-                request_options=_common.statement_request_options(self._options, request_tag),
+                request_options=self._statement_options(request_tag),
             )
             rows = [row async for row in streamed]
         result = _common.result_set(streamed.fields, rows)
-        stats = getattr(streamed, "stats", None)
-        if stats is not None and "row_count_exact" in stats:
-            result.row_count = int(stats.row_count_exact)
-            self._writes = True
-        return result
+        return self._record_result(result, getattr(streamed, "stats", None))
 
     async def execute_update(
         self,
@@ -356,74 +329,34 @@ class _NativeReadWrite(ReadWriteTransaction):
                 sql,
                 params=values,
                 param_types=types,
-                request_options=_common.statement_request_options(self._options, request_tag),
+                request_options=self._statement_options(request_tag),
             )
         self._writes = True
         return int(count)
 
     async def batch_update(self, statements: Sequence[Statement]) -> list[int]:
         self._check_open()
-        prepared = []
-        for statement in statements:
-            values, types = prepare_params(statement.params, statement.param_types)
-            prepared.append((statement.sql, values or {}, types or {}))
+        prepared = _common.prepare_statements(statements)
         self._used = True
         with translating(keep_aborted=self._managed):
             status, counts = await self._txn.batch_update(
-                prepared, request_options=_common.statement_request_options(self._options)
+                prepared, request_options=self._statement_options()
             )
-        if counts:
-            self._writes = True
-        raise_batch_status(status, len(counts), keep_aborted=self._managed)
-        return [int(count) for count in counts]
-
-    def buffer(self, mutations: Sequence[Mutation]) -> None:
-        self._check_open()
-        if mutations:
-            self._used = True
-            self._writes = True
-            _common.apply_mutations(self._txn, mutations)
+        return self._record_batch(status, counts, keep_aborted=self._managed)
 
     async def commit(self) -> CommitResult:
         if self._managed:
             raise InterfaceError("run_in_transaction commits the transaction itself")
-        self._check_open()
-        try:
-            if not self._used:
-                return CommitResult()
-            kwargs: dict[str, Any] = {}
-            req = _common.commit_request_options(self._options)
-            if req is not None:
-                kwargs["request_options"] = req
-            if self._options is not None and self._options.max_commit_delay is not None:
-                kwargs["max_commit_delay"] = self._options.max_commit_delay
-            with translating():
-                try:
-                    timestamp = await self._txn.commit(**kwargs)
-                except ValueError as exc:
-                    # The client reports state errors, such as a transaction whose
-                    # only statement failed and never began, with ValueError.
-                    raise InterfaceError(f"cannot commit: {exc}") from exc
-            return CommitResult(commit_timestamp=timestamp)
-        finally:
-            await self._finish()
+        return await super().commit()
 
     async def rollback(self) -> None:
         if self._managed:
             raise InterfaceError("run_in_transaction rolls the transaction back itself")
-        if self._done:
-            return
-        try:
-            if self._used and self._txn.committed is None and not self._txn.rolled_back:
-                # Rollback is best effort: an aborted or expired transaction is
-                # already gone on the server, and Spanner releases its locks.
-                with contextlib.suppress(gexc.GoogleAPICallError, ValueError):
-                    await self._txn.rollback()
-        finally:
-            await self._finish()
+        await super().rollback()
 
-    async def _finish(self) -> None:
-        self._done = True
-        if self._release is not None:
-            release, self._release = self._release, None
-            await release()
+    async def _client_commit(self, kwargs: dict[str, Any]) -> Any:
+        with translating():
+            return await self._txn.commit(**kwargs)
+
+    async def _client_rollback(self) -> None:
+        await self._txn.rollback()

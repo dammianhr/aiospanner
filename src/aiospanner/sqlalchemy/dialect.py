@@ -409,8 +409,3 @@ class SpannerDialect(SpannerReflectionMixin, default.DefaultDialect):
     def is_disconnect(self, e: Exception, connection: Any, cursor: Any) -> bool:
         """Spanner calls are stateless gRPC requests; errors never invalidate a connection."""
         return False
-
-    @classmethod
-    def load_provisioning(cls) -> None:  # pragma: no cover - used by the compliance suite
-        """Load the provisioning hooks of the SQLAlchemy test suite."""
-        __import__("aiospanner.sqlalchemy.provision")

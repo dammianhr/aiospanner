@@ -6,7 +6,7 @@ import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from aiospanner.errors import ConfigurationError
 
@@ -118,9 +118,5 @@ class DatabaseConfig:
             ConfigurationError: If the path or an option is invalid.
         """
         parsed = path if isinstance(path, DatabasePath) else DatabasePath.parse(path)
-        if backend not in _BACKENDS:
-            raise ConfigurationError(
-                f"unknown backend {backend!r}; expected one of {', '.join(_BACKENDS)}"
-            )
-        kind: BackendKind = "threaded" if backend == "threaded" else "native"
-        return cls(path=parsed, backend=kind, **options)
+        # __post_init__ rejects a name that is not a backend.
+        return cls(path=parsed, backend=cast(BackendKind, backend), **options)

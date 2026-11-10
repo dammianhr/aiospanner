@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- An `aiospanner` error that interrupts a write split into several commits (`Database.write()`, `insert()`, `update()`, `insert_or_update()`, `replace()` and `delete()`) carries the `WriteResult` of the commits that were applied in `partial_result`. Any exception in that case gets a note with the counts.
 - `connect_args` of a SQLAlchemy engine accepts the `DatabaseConfig` fields other than `path`, such as `credentials` and `client_options`. `aiospanner.dbapi.connect(config=..., **options)` replaces the fields of the configuration with the options.
 - `AsyncConnection.terminate()` in the DB-API closes a connection from code that cannot await.
 - `raw_connection.driver_connection` of a SQLAlchemy connection returns the `aiospanner.dbapi.AsyncConnection`.
@@ -20,8 +21,13 @@ All notable changes to this project are documented in this file. The format foll
 - `aiospanner.dbapi.connect()` raises `InterfaceError` for an option that is not a `DatabaseConfig` field, and when options are combined with `backend`.
 - `QUALIFY` is no longer quoted as a reserved word; `GRAPH_TABLE` is.
 
+### Removed
+
+- The `otel` extra, which no code used.
+
 ### Fixed
 
+- A write split into several commits starts no further commit after one fails. The remaining commits used to keep running in the background after the error was raised, at any `concurrency`.
 - An aborted batch DML statement inside `run_in_transaction` on the native backend is retried; it failed with `IndexError` in the client's retry loop. It affected `executemany` in autocommit mode and `ReadWriteTransaction.batch_update`.
 - `literal_binds` renders literals by column type: enums as their stored string, `JSON` values as `JSON '...'`, and arrays and vectors with their element type (`ARRAY<FLOAT32>[...]`). Enums raised `CompileError`, and Spanner rejected the untyped vector literal.
 - `TransactionOptions.priority` applies to every statement of a read-write transaction and to the commit of `run_in_transaction` on the native backend, which ignored it.

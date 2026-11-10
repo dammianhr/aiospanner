@@ -9,9 +9,12 @@ keeping the original exception as ``__cause__``.
 from __future__ import annotations
 
 import random
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from google.api_core import exceptions as gexc
+
+if TYPE_CHECKING:
+    from aiospanner.database import WriteResult
 
 __all__ = [
     "ConfigurationError",
@@ -37,7 +40,16 @@ class Warning(Exception):
 
 
 class Error(Exception):
-    """Base class of every aiospanner database error (PEP 249)."""
+    """Base class of every aiospanner database error (PEP 249).
+
+    Attributes:
+        partial_result: Set when the error interrupted a write that
+            :class:`~aiospanner.Database` had split into several commits: the
+            :class:`~aiospanner.WriteResult` of the commits that were applied.
+            ``None`` for every other error.
+    """
+
+    partial_result: WriteResult | None = None
 
 
 class InterfaceError(Error):
