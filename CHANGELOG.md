@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- Documentation: a quick start in the README, guides for transactions with SQLAlchemy and for the data API, an API reference, `ARCHITECTURE.md` and `CONTRIBUTING.md`.
 - An `aiospanner` error that interrupts a write split into several commits (`Database.write()`, `insert()`, `update()`, `insert_or_update()`, `replace()` and `delete()`) carries the `WriteResult` of the commits that were applied in `partial_result`. Any exception in that case gets a note with the counts.
 - `connect_args` of a SQLAlchemy engine accepts the `DatabaseConfig` fields other than `path`, such as `credentials` and `client_options`. `aiospanner.dbapi.connect(config=..., **options)` replaces the fields of the configuration with the options.
 - `AsyncConnection.terminate()` in the DB-API closes a connection from code that cannot await.

@@ -1,9 +1,8 @@
 """Async Cloud Spanner toolkit.
 
-aiospanner provides a SQLAlchemy 2 asyncio dialect (``spanner+aiospanner``), a
-data API for mutations and partitioned DML, vector search helpers, Alembic
-integration and FastAPI dependencies, all on top of the official
-``google-cloud-spanner`` client.
+aiospanner provides a SQLAlchemy 2 asyncio dialect (``spanner+aiospanner``), an
+async DB-API and a data API for mutations, ``BatchWrite`` and partitioned DML,
+all on top of the official ``google-cloud-spanner`` client.
 """
 
 from __future__ import annotations

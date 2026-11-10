@@ -1,4 +1,4 @@
-# Local Spanner emulator for the integration and compliance suites.
+# Local Spanner emulator for the integration tests.
 # Start it with `docker compose -f docker/compose.yml up -d` and export
 # SPANNER_EMULATOR_HOST=localhost:9010 before running pytest.
 services:

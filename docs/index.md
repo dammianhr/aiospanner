@@ -1,5 +1,15 @@
 # aiospanner
 
-Async Cloud Spanner toolkit for SQLAlchemy, FastAPI, Alembic and vector search.
+Async toolkit for [Cloud Spanner](https://cloud.google.com/spanner): a SQLAlchemy 2.1 asyncio dialect (`spanner+aiospanner`) and a data API for mutations, `BatchWrite`, partitioned DML and schema changes.
 
-The documentation is being written alongside the first release.
+The README of the repository has the install steps and a quick start.
+
+## Guides
+
+- [Transactions with SQLAlchemy](transactions.md): which kind of connection to use, how to retry aborted transactions, how schema changes run and how to size the pool.
+- [Data API](data-api.md): queries, transactions, mutations, bulk writes and errors without an ORM.
+
+## Reference
+
+- [API reference](reference.md): the public classes and functions, from their docstrings.
+- [ADR-0001](decisions/0001-architecture.md): why the dialect and the DB-API are our own.

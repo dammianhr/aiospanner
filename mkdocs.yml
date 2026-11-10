@@ -1,5 +1,5 @@
 site_name: aiospanner
-site_description: Async Cloud Spanner toolkit for SQLAlchemy, FastAPI, Alembic and vector search.
+site_description: Async Cloud Spanner toolkit, with a SQLAlchemy asyncio dialect and a data API.
 strict: true
 
 theme:
@@ -53,5 +53,9 @@ plugins:
 
 nav:
   - Home: index.md
+  - Guides:
+      - Transactions with SQLAlchemy: transactions.md
+      - Data API: data-api.md
+  - API reference: reference.md
   - Decisions:
       - Architecture: decisions/0001-architecture.md

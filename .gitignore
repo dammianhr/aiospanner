@@ -19,7 +19,8 @@ htmlcov/
 # Docs build output
 site/
 
-# Editors and OS
+# Editors, tools and OS
+.serena/
 .idea/
 .vscode/
 .DS_Store
