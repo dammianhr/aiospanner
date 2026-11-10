@@ -25,6 +25,7 @@ from sqlalchemy import (
     Text,
     Uuid,
     delete,
+    event,
     exc,
     func,
     insert,
@@ -392,3 +393,63 @@ async def test_unknown_connect_arg_is_reported(spanner_database_path) -> None:
                 pass
     finally:
         await engine.dispose()
+
+
+async def test_reflection_asks_information_schema_once(engine: AsyncEngine) -> None:
+    statements: list[str] = []
+
+    @event.listens_for(engine.sync_engine, "before_cursor_execute")
+    def record(conn, cursor, statement, parameters, context, executemany) -> None:
+        statements.append(statement)
+
+    def reflect(sync_conn) -> None:
+        MetaData().reflect(sync_conn, views=True)
+
+    async with engine.connect() as conn:
+        await conn.run_sync(reflect)
+
+    names = [s for s in statements if "TABLE_TYPE = " in s]
+    indexes = [s for s in statements if "INFORMATION_SCHEMA.INDEXES" in s]
+    assert len(names) == 2  # base tables and views, however many get_multi_* methods run
+    assert len(indexes) == 1  # shared by indexes and unique constraints
+
+
+async def test_cached_index_reflection_is_not_changed_by_callers(engine: AsyncEngine) -> None:
+    def reflect(sync_conn) -> tuple[dict, dict]:
+        inspector = inspect(sync_conn)
+        first = inspector.get_multi_indexes()
+        for entries in first.values():
+            for entry in entries:
+                entry["column_names"].append("changed by the caller")
+                entry["dialect_options"]["changed"] = True
+                entry["dialect_options"].get("spanner_storing", []).append("changed")
+        return inspector.get_multi_unique_constraints(), inspector.get_multi_indexes()
+
+    async with engine.connect() as conn:
+        uniques, second = await conn.run_sync(reflect)
+
+    storing = [e["dialect_options"].get("spanner_storing") for e in second[(None, "posts")]]
+    assert ["body"] in storing  # the index with STORING columns is part of the check
+    for key, entries in second.items():
+        for entry in entries:
+            assert "changed by the caller" not in entry["column_names"]
+            assert "changed" not in entry["dialect_options"]
+            assert "changed" not in entry["dialect_options"].get("spanner_storing", [])
+            assert "_null_filtered" not in entry
+        unique_names = {u["name"] for u in uniques[key]}
+        assert unique_names == {e["name"] for e in entries if "duplicates_constraint" in e}
+
+
+async def test_inspector_caches_existence_checks_until_cleared(engine: AsyncEngine) -> None:
+    def check(sync_conn) -> tuple[bool, bool, bool, bool]:
+        inspector = inspect(sync_conn)
+        before = inspector.has_table("late")
+        sync_conn.exec_driver_sql("CREATE TABLE late (id INT64 NOT NULL) PRIMARY KEY (id)")
+        sync_conn.commit()
+        cached = inspector.has_table("late")  # same inspector: answered from its cache
+        direct = sync_conn.dialect.has_table(sync_conn, "late")  # what create_all() asks
+        inspector.clear_cache()
+        return before, cached, direct, inspector.has_table("late")
+
+    async with engine.connect() as conn:
+        assert await conn.run_sync(check) == (False, False, True, True)

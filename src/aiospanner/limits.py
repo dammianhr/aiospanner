@@ -29,6 +29,8 @@ __all__ = [
 MAX_MUTATIONS_PER_COMMIT = 80_000
 MAX_COMMIT_BYTES = 100 * 1024 * 1024
 
+_EIGHT_BYTE_TYPES = frozenset({int, float, dt.date, dt.datetime})
+
 
 @dataclass(frozen=True, slots=True)
 class BatchLimits:
@@ -83,6 +85,8 @@ def estimate_size(value: Any) -> int:
     if isinstance(value, Mapping):
         return len(json.dumps(value, default=str))
     if isinstance(value, list | tuple):
+        if _EIGHT_BYTE_TYPES.issuperset(map(type, value)):
+            return 8 * len(value) + 2  # an embedding: no need to size each element
         return sum(estimate_size(item) for item in value) + 2
     nbytes = getattr(value, "nbytes", None)
     if isinstance(nbytes, int):

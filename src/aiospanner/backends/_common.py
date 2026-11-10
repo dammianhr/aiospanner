@@ -25,7 +25,7 @@ from aiospanner.backends.base import (
 )
 from aiospanner.config import DatabaseConfig
 from aiospanner.errors import TransactionAbortedError, backoff_delay, translate_error
-from aiospanner.params import normalize_row, to_spanner_value
+from aiospanner.params import row_normalizer, to_spanner_value
 
 T = TypeVar("T")
 
@@ -219,10 +219,8 @@ def apply_mutations(target: Any, mutations: Sequence[Mutation]) -> None:
 def result_set(fields: Sequence[Any] | None, rows: Sequence[Sequence[Any]]) -> ResultSet:
     """Build a :class:`ResultSet` from client result metadata and rows."""
     columns = [Column(field.name, field.type_) for field in fields or ()]
-    types: list[Type | None] = [column.type for column in columns]
-    if not types and rows:
-        types = [None] * len(rows[0])
-    return ResultSet(columns=columns, rows=[normalize_row(row, types) for row in rows])
+    normalize = row_normalizer([column.type for column in columns])
+    return ResultSet(columns=columns, rows=[normalize(row) for row in rows])
 
 
 class _StatusCall:

@@ -12,6 +12,9 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- Query results resolve the conversion of each column once per result set instead of once per value. Rows without `BYTES`, `JSON` or array columns are returned as they come from the client: 50,000 rows of six plain columns take 2 ms instead of 460 ms.
+- Arrays of plain values, such as embeddings, are bound without converting each element: a 768-dimension vector bound with its declared type takes 12 µs instead of 1.1 ms.
+- Reflection asks `INFORMATION_SCHEMA` for the table and view names once per inspector and for the indexes once, instead of once per reflected aspect. A `MetaData.reflect(views=True)` of four tables runs 8 queries instead of 23. `Inspector.has_table()`, `has_index()` and `has_sequence()` are cached like the other inspector methods: after DDL, call `Inspector.clear_cache()` or use a new inspector. `create_all()` and Alembic are not affected, because they ask the dialect directly.
 - A check constraint or `NOT NULL` violation raises `IntegrityError` (it was `DataError` and `ProgrammingError`), and a value longer than its column raises `DataError` (it was `ProgrammingError`).
 - The SQLAlchemy URL rejects unknown query string options with `ArgumentError` instead of ignoring them.
 - `aiospanner.dbapi.connect()` raises `InterfaceError` for an option that is not a `DatabaseConfig` field, and when options are combined with `backend`.

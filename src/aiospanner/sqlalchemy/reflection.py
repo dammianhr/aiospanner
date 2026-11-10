@@ -21,6 +21,7 @@ Mapping to SQLAlchemy concepts:
 
 from __future__ import annotations
 
+import copy
 import re
 from collections import defaultdict
 from collections.abc import Collection, Iterable
@@ -135,6 +136,7 @@ class SpannerReflectionMixin:
             raise NoSuchTableError(view_name)
         return str(rows[0][0])
 
+    @reflection.cache
     def has_table(
         self, connection: Any, table_name: str, schema: str | None = None, **kw: Any
     ) -> bool:
@@ -147,6 +149,7 @@ class SpannerReflectionMixin:
         )
         return bool(rows)
 
+    @reflection.cache
     def has_index(
         self,
         connection: Any,
@@ -164,6 +167,7 @@ class SpannerReflectionMixin:
         )
         return bool(rows)
 
+    @reflection.cache
     def has_sequence(
         self, connection: Any, sequence_name: str, schema: str | None = None, **kw: Any
     ) -> bool:
@@ -187,15 +191,23 @@ class SpannerReflectionMixin:
         return [row[0] for row in rows]
 
     def _scoped_names(
-        self, connection: Any, kind: ObjectKind, scope: ObjectScope, filter_names: Any
+        self,
+        connection: Any,
+        kind: ObjectKind,
+        scope: ObjectScope,
+        filter_names: Any,
+        **kw: Any,
     ) -> list[str] | None:
         if scope is ObjectScope.TEMPORARY:
             return []
+        # Every get_multi_* method needs the names. Going through the cached
+        # methods makes one reflection ask INFORMATION_SCHEMA for them once.
+        info_cache = kw.get("info_cache")
         names: list[str] = []
         if ObjectKind.TABLE in kind:
-            names += self._table_names(connection, "BASE TABLE")
+            names += self.get_table_names(connection, info_cache=info_cache)
         if ObjectKind.VIEW in kind or ObjectKind.MATERIALIZED_VIEW in kind:
-            names += self._table_names(connection, "VIEW")
+            names += self.get_view_names(connection, info_cache=info_cache)
         if filter_names:
             wanted = set(filter_names)
             names = [n for n in names if n in wanted]
@@ -212,7 +224,7 @@ class SpannerReflectionMixin:
         **kw: Any,
     ) -> Iterable[tuple[tuple[str | None, str], list[dict[str, Any]]]]:
         """Reflect the columns of many tables in one query."""
-        names = self._scoped_names(connection, kind, scope, filter_names)
+        names = self._scoped_names(connection, kind, scope, filter_names, **kw)
         if not names:
             return []
         rows = self._query(
@@ -251,7 +263,7 @@ class SpannerReflectionMixin:
         **kw: Any,
     ) -> Iterable[tuple[tuple[str | None, str], dict[str, Any]]]:
         """Reflect primary keys, including their ``PK_<table>`` names."""
-        names = self._scoped_names(connection, kind, scope, filter_names)
+        names = self._scoped_names(connection, kind, scope, filter_names, **kw)
         if not names:
             return []
         rows = self._query(
@@ -285,7 +297,7 @@ class SpannerReflectionMixin:
         **kw: Any,
     ) -> Iterable[tuple[tuple[str | None, str], list[dict[str, Any]]]]:
         """Reflect foreign keys, with ``ON DELETE`` and ``NOT ENFORCED`` options."""
-        names = self._scoped_names(connection, kind, scope, filter_names)
+        names = self._scoped_names(connection, kind, scope, filter_names, **kw)
         if not names:
             return []
         rows = self._query(
@@ -353,7 +365,23 @@ class SpannerReflectionMixin:
             {"names": names, "types": list(index_types)},
         )
 
-    def _indexes(self, connection: Any, names: list[str]) -> dict[str, list[dict[str, Any]]]:
+    def _indexes(
+        self, connection: Any, names: list[str], **kw: Any
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Secondary indexes by table, shared by the index and unique constraint methods.
+
+        The result is cached for the reflection in progress, so callers must
+        copy what they return instead of changing it.
+        """
+        info_cache = kw.get("info_cache")
+        if info_cache is None:
+            return self._load_indexes(connection, names)
+        key = ("aiospanner.indexes", tuple(names))
+        if key not in info_cache:
+            info_cache[key] = self._load_indexes(connection, names)
+        return info_cache[key]  # type: ignore[no-any-return]
+
+    def _load_indexes(self, connection: Any, names: list[str]) -> dict[str, list[dict[str, Any]]]:
         grouped: dict[tuple[str, str], dict[str, Any]] = {}
         for (
             table,
@@ -408,17 +436,20 @@ class SpannerReflectionMixin:
         **kw: Any,
     ) -> Iterable[tuple[tuple[str | None, str], list[dict[str, Any]]]]:
         """Reflect secondary indexes, with ``STORING``, ``NULL_FILTERED`` and interleaving."""
-        names = self._scoped_names(connection, kind, scope, filter_names)
+        names = self._scoped_names(connection, kind, scope, filter_names, **kw)
         if not names:
             return []
-        indexes = self._indexes(connection, names)
+        indexes = self._indexes(connection, names, **kw)
         result: dict[tuple[str | None, str], list[dict[str, Any]]] = {}
         for name in names:
             entries = []
-            for entry in indexes.get(name, []):
-                null_filtered = entry.pop("_null_filtered")
-                if entry["unique"] and null_filtered:
-                    entry["duplicates_constraint"] = entry["name"]
+            for cached in indexes.get(name, []):
+                # A deep copy: the options hold lists (the STORING columns) that
+                # reflected Index objects keep and callers may change.
+                entry = copy.deepcopy(cached)
+                del entry["_null_filtered"]
+                if cached["unique"] and cached["_null_filtered"]:
+                    entry["duplicates_constraint"] = cached["name"]
                 entries.append(entry)
             result[(None, name)] = entries
         return result.items()
@@ -434,14 +465,14 @@ class SpannerReflectionMixin:
         **kw: Any,
     ) -> Iterable[tuple[tuple[str | None, str], list[dict[str, Any]]]]:
         """Report ``UNIQUE NULL_FILTERED`` indexes as unique constraints."""
-        names = self._scoped_names(connection, kind, scope, filter_names)
+        names = self._scoped_names(connection, kind, scope, filter_names, **kw)
         if not names:
             return []
-        indexes = self._indexes(connection, names)
+        indexes = self._indexes(connection, names, **kw)
         result: dict[tuple[str | None, str], list[dict[str, Any]]] = {}
         for name in names:
             result[(None, name)] = [
-                {"name": entry["name"], "column_names": entry["column_names"]}
+                {"name": entry["name"], "column_names": list(entry["column_names"])}
                 for entry in indexes.get(name, [])
                 if entry["unique"] and entry["_null_filtered"]
             ]
@@ -458,7 +489,7 @@ class SpannerReflectionMixin:
         **kw: Any,
     ) -> Iterable[tuple[tuple[str | None, str], list[dict[str, Any]]]]:
         """Reflect check constraints, skipping Spanner's implicit ``NOT NULL`` checks."""
-        names = self._scoped_names(connection, kind, scope, filter_names)
+        names = self._scoped_names(connection, kind, scope, filter_names, **kw)
         if not names:
             return []
         rows = self._query(
@@ -490,7 +521,7 @@ class SpannerReflectionMixin:
         **kw: Any,
     ) -> Iterable[tuple[tuple[str | None, str], dict[str, Any]]]:
         """Reflect interleaving and row deletion policies as ``spanner_*`` options."""
-        names = self._scoped_names(connection, kind, scope, filter_names)
+        names = self._scoped_names(connection, kind, scope, filter_names, **kw)
         if not names:
             return []
         rows = self._query(

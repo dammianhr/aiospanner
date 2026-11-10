@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import inspect
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any, TypeVar
 
@@ -36,7 +36,7 @@ from aiospanner.backends.base import (
 )
 from aiospanner.config import DatabaseConfig
 from aiospanner.errors import InterfaceError, ProgrammingError
-from aiospanner.params import normalize_row, prepare_params
+from aiospanner.params import prepare_params, row_normalizer
 
 __all__ = ["NativeBackend"]
 
@@ -133,11 +133,11 @@ class NativeBackend(Backend):
                     param_types=types,
                     request_options=_common.read_request_options(options),
                 )
-                column_types: list[Type | None] | None = None
+                normalize: Callable[[Sequence[Any]], tuple[Any, ...]] | None = None
                 async for row in streamed:
-                    if column_types is None:
-                        column_types = _common.field_types(streamed.fields)
-                    yield normalize_row(row, column_types)
+                    if normalize is None:  # the metadata arrives with the first row
+                        normalize = row_normalizer(_common.field_types(streamed.fields))
+                    yield normalize(row)
 
     def read_only_transaction(
         self, options: ReadOptions | None = None
