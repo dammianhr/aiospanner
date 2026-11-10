@@ -275,6 +275,29 @@ class TestErrors:
         assert retry_delay_for(exc) == 2.0
         assert retry_delay_for(gexc.Aborted("x")) is None
 
+    def test_translate_keeps_an_aiospanner_error_as_it_is(self) -> None:
+        error = IntegrityError("already translated")
+        assert translate_error(error) is error
+
+    @pytest.mark.parametrize(
+        ("exc", "expected"),
+        [
+            (gexc.InternalServerError("x"), "InternalError"),
+            (gexc.Unknown("x"), "DatabaseError"),  # a client error with no closer class
+            (ValueError("x"), "ProgrammingError"),
+            (RuntimeError("x"), "InterfaceError"),
+        ],
+    )
+    def test_translate_fallbacks(self, exc: Exception, expected: str) -> None:
+        assert type(translate_error(exc)).__name__ == expected
+
+    def test_retry_delay_ignores_malformed_metadata(self) -> None:
+        def broken() -> list:
+            return [("only-one-item",)]  # dict() cannot build a mapping from this
+
+        calls = [SimpleNamespace(trailing_metadata=broken), SimpleNamespace(trailing_metadata=None)]
+        assert retry_delay_for(gexc.Aborted("x", errors=calls)) is None
+
     def test_backoff_is_bounded(self) -> None:
         assert all(0 <= backoff_delay(n, base=0.1, cap=1.0) <= 1.0 for n in range(20))
 
@@ -337,6 +360,25 @@ class TestBackendHelpers:
         assert "commit_request_options" not in _common.run_in_transaction_kwargs(
             TransactionOptions(transaction_tag="tag")
         )
+
+    def test_transaction_options_reach_every_client_call(self) -> None:
+        options = TransactionOptions(
+            priority="low",
+            transaction_tag="tag",
+            max_commit_delay=dt.timedelta(milliseconds=20),
+            exclude_txn_from_change_streams=True,
+            isolation_level="repeatable_read",
+        )
+        for kwargs in (_common.batch_kwargs(options), _common.run_in_transaction_kwargs(options)):
+            assert kwargs["max_commit_delay"] == dt.timedelta(milliseconds=20)
+            assert kwargs["exclude_txn_from_change_streams"] is True
+            assert kwargs["isolation_level"].name == "REPEATABLE_READ"
+        # A blind write has no transaction object, so its tag travels in the request.
+        assert _common.batch_kwargs(options)["request_options"].transaction_tag == "tag"
+        assert _common.batch_kwargs(options)["request_options"].priority.name == "PRIORITY_LOW"
+        assert _common.run_in_transaction_kwargs(options)["transaction_tag"] == "tag"
+        assert _common.batch_kwargs(None) == {}
+        assert _common.batch_kwargs(TransactionOptions()) == {}
 
     def test_statement_request_options_carry_priority_and_tag(self) -> None:
         options = _common.statement_request_options(TransactionOptions(priority="low"), "tag")

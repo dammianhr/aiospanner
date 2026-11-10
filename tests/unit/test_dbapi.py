@@ -2,7 +2,16 @@ import asyncio
 
 import pytest
 
-from aiospanner import DatabaseConfig, InterfaceError, TransactionAbortedError, dbapi
+from aiospanner import (
+    Column,
+    DatabaseConfig,
+    InterfaceError,
+    ProgrammingError,
+    ReadOptions,
+    ResultSet,
+    TransactionAbortedError,
+    dbapi,
+)
 from aiospanner.dbapi import _registry
 from aiospanner.dbapi.connection import AsyncConnection
 
@@ -261,3 +270,173 @@ class TestRetryOf:
 
         await conn.cursor().execute(UPDATE)
         assert backend.retry_of == [None]
+
+
+class RoutingTransaction:
+    """A transaction double that answers DML and returns rows for THEN RETURN."""
+
+    has_writes = False
+    transaction_id = None
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, object]] = []
+
+    async def execute_update(self, sql, params=None, param_types=None, *, request_tag=None) -> int:
+        self.calls.append(("update", params))
+        return 1
+
+    async def execute_sql(self, sql, params=None, param_types=None, *, request_tag=None):
+        self.calls.append(("sql", params))
+        return ResultSet(columns=[Column("id", None)], rows=[(params["id"],)], row_count=1)
+
+    async def batch_update(self, statements) -> list[int]:
+        self.calls.append(("batch", len(statements)))
+        return [1] * len(statements)
+
+    async def commit(self) -> None:
+        self.calls.append(("commit", None))
+
+    async def rollback(self) -> None:
+        self.calls.append(("rollback", None))
+
+
+class RoutingBackend:
+    """Records which backend operation the DB-API picked for a statement."""
+
+    def __init__(self) -> None:
+        self.txn = RoutingTransaction()
+        self.operations: list[str] = []
+
+    async def begin(self, options=None, *, retry_of=None) -> RoutingTransaction:
+        self.operations.append("begin")
+        return self.txn
+
+    async def run_in_transaction(self, fn, options=None, *, timeout=None):
+        self.operations.append("run_in_transaction")
+        return await fn(self.txn)
+
+    async def execute_partitioned_dml(self, sql, params=None, param_types=None) -> int:
+        self.operations.append("partitioned")
+        return 42
+
+    async def execute_query(self, sql, params=None, param_types=None, options=None) -> ResultSet:
+        self.operations.append("query")
+        return ResultSet(columns=[Column("n", None)], rows=[(1,), (2,), (3,)])
+
+
+INSERT = "INSERT INTO t (id) VALUES (@id)"
+INSERT_RETURNING = "INSERT INTO t (id) VALUES (@id) THEN RETURN id"
+
+
+@pytest.fixture
+def routing() -> tuple[RoutingBackend, AsyncConnection]:
+    backend = RoutingBackend()
+    return backend, AsyncConnection(backend)
+
+
+class TestStatementRouting:
+    async def test_autocommit_dml_runs_in_its_own_retried_transaction(self, routing) -> None:
+        backend, conn = routing
+        conn.autocommit = True
+        cursor = conn.cursor()
+        await cursor.execute(INSERT, {"id": 1})
+        assert backend.operations == ["run_in_transaction"]
+        assert cursor.rowcount == 1
+
+    async def test_autocommit_dml_returning_gives_its_rows(self, routing) -> None:
+        backend, conn = routing
+        conn.autocommit = True
+        cursor = conn.cursor()
+        await cursor.execute(INSERT_RETURNING, {"id": 7})
+        assert backend.operations == ["run_in_transaction"]
+        assert await cursor.fetchall() == [(7,)]
+
+    async def test_partitioned_mode_applies_to_plain_dml_only(self, routing) -> None:
+        backend, conn = routing
+        conn.autocommit = True
+        conn.autocommit_dml_mode = "partitioned_non_atomic"
+        cursor = conn.cursor()
+        await cursor.execute("DELETE FROM t WHERE TRUE")
+        assert cursor.rowcount == 42
+        await cursor.execute(INSERT_RETURNING, {"id": 7})  # needs its rows back
+        assert backend.operations == ["partitioned", "run_in_transaction"]
+
+    async def test_executemany_batches_dml_in_the_open_transaction(self, routing) -> None:
+        backend, conn = routing
+        cursor = conn.cursor()
+        await cursor.executemany(INSERT, [{"id": number} for number in range(1200)])
+        assert cursor.rowcount == 1200
+        assert backend.txn.calls == [("batch", 500), ("batch", 500), ("batch", 200)]
+
+    async def test_executemany_in_autocommit_uses_one_retried_transaction(self, routing) -> None:
+        backend, conn = routing
+        conn.autocommit = True
+        cursor = conn.cursor()
+        await cursor.executemany(INSERT, [{"id": 1}, {"id": 2}])
+        assert backend.operations == ["run_in_transaction"]
+        assert cursor.rowcount == 2
+
+    async def test_executemany_with_then_return_collects_every_row(self, routing) -> None:
+        _backend, conn = routing
+        cursor = conn.cursor()
+        await cursor.executemany(INSERT_RETURNING, [{"id": 1}, {"id": 2}, {"id": 3}])
+        assert cursor.rowcount == 3
+        assert await cursor.fetchall() == [(1,), (2,), (3,)]
+
+    async def test_executemany_without_parameters_does_nothing(self, routing) -> None:
+        backend, conn = routing
+        cursor = conn.cursor()
+        await cursor.executemany(INSERT, [])
+        assert cursor.rowcount == 0
+        assert backend.operations == []
+
+    async def test_read_only_connection_rejects_executemany_dml(self, routing) -> None:
+        _, conn = routing
+        conn.read_only = True
+        with pytest.raises(ProgrammingError, match="read-only"):
+            await conn.cursor().executemany(INSERT, [{"id": 1}])
+
+    async def test_positional_parameters_are_rejected(self, routing) -> None:
+        _, conn = routing
+        with pytest.raises(ProgrammingError, match="named parameters"):
+            await conn.cursor().execute("SELECT @id", [1])
+
+    async def test_fetch_methods_consume_the_result(self, routing) -> None:
+        _, conn = routing
+        conn.autocommit = True
+        cursor = conn.cursor()
+        await cursor.execute("SELECT n FROM t")
+        assert cursor.description[0][0] == "n"
+        assert await cursor.fetchone() == (1,)
+        assert await cursor.fetchmany(5) == [(2,), (3,)]
+        assert await cursor.fetchone() is None
+        assert await cursor.nextset() is None
+
+
+class TestConnectionSettings:
+    async def test_settings_cannot_change_while_a_transaction_is_open(self, routing) -> None:
+        _, conn = routing
+        await conn.cursor().execute(INSERT, {"id": 1})
+        assert conn.in_transaction
+        with pytest.raises(ProgrammingError, match="autocommit"):
+            conn.autocommit = True
+        with pytest.raises(ProgrammingError, match="read_only"):
+            conn.read_only = True
+        await conn.rollback()
+        conn.autocommit = True
+        assert conn.autocommit
+
+    async def test_staleness_accepts_a_mapping(self, routing) -> None:
+        _, conn = routing
+        conn.staleness = {"exact_staleness": 5}
+        assert conn.staleness == ReadOptions(exact_staleness=5)
+        conn.staleness = None
+        assert conn.staleness is None
+
+    async def test_closed_connection_gives_no_cursor(self, routing) -> None:
+        _, conn = routing
+        async with conn:
+            pass
+        with pytest.raises(InterfaceError, match="closed"):
+            conn.cursor()
+        await conn.rollback()  # a no-op once closed
