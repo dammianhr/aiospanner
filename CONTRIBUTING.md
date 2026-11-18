@@ -1,0 +1,56 @@
+# Contributing
+
+## Set up
+
+You need [uv](https://docs.astral.sh/uv/) and Docker. All commands run from the repository root.
+
+```bash
+uv sync --all-extras
+```
+
+That creates `.venv` with every extra and the development tools.
+
+## Commands
+
+| Task | Command |
+|---|---|
+| Lint | `uv run ruff check` |
+| Check formatting | `uv run ruff format --check` |
+| Type check | `uv run mypy` |
+| Unit tests | `uv run pytest tests/unit` |
+| Start the Spanner emulator | `docker compose -f docker/compose.yml up -d` |
+| All tests | `SPANNER_EMULATOR_HOST=localhost:9010 uv run pytest` |
+| Build the docs | `uv run mkdocs build --strict` |
+
+CI runs the same checks, with the tests on Python 3.11 to 3.14 and a coverage floor of 90%:
+
+```bash
+SPANNER_EMULATOR_HOST=localhost:9010 uv run pytest --cov --cov-report=term --cov-fail-under=90
+```
+
+## Tests
+
+- `tests/unit` needs no emulator. It covers compilation, value conversion, error mapping, and the backends and the DB-API through fakes.
+- `tests/integration` needs the emulator and is skipped when `SPANNER_EMULATOR_HOST` is unset. The `db` and `engine` fixtures run their tests against both backends, and each test gets its own database.
+- Tests marked `cloud` need a real Spanner instance and run only with `--run-cloud`. Do not run them without the agreement of a maintainer.
+
+Two things to know about the emulator:
+
+- When two read-write transactions conflict, it aborts one of them at random: sometimes the one holding the lock, sometimes the one asking for it. A test of a conflict must accept either outcome.
+- It reports an aborted batch DML statement as an RPC error. Spanner reports it in the response body. Code paths that depend on that difference need a unit test with a fake.
+
+Test files need unique names across `tests/unit` and `tests/integration`: pytest imports them by base name.
+
+## Change checklist
+
+- A behavior change comes with a test that fails without it, and an entry in `CHANGELOG.md` under `Unreleased`.
+- A change that users can see updates the matching page in `docs/`.
+- Public functions and classes have Google-style docstrings and full type hints.
+- A dependency change edits `pyproject.toml` and `uv.lock` together, with `uv lock`.
+- Read the invariants in [ARCHITECTURE.md](ARCHITECTURE.md) before moving code between layers.
+
+## Git
+
+- Branches are named `<type>/<short-description>`, for example `fix/commit-retry`. Never push to `main`.
+- Commit messages are in English, in the imperative mood: a summary of at most 50 characters, then optional bullets.
+- Commits, pull requests and docs carry no attribution footers and do not mention AI tools.

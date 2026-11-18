@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "aiospanner"
 version = "0.1.0.dev0"
-description = "Async Cloud Spanner toolkit: SQLAlchemy 2 asyncio dialect, vector search, Alembic migrations and FastAPI integration."
+description = "Async Cloud Spanner toolkit: SQLAlchemy 2 asyncio dialect, async DB-API and a data API for mutations, BatchWrite and partitioned DML."
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "aiospanner contributors" }]
@@ -49,6 +49,7 @@ test = [
     "pytest-asyncio>=1.4.1",
     "pytest-cov>=7.0",
     "httpx>=0.28.1",
+    "sqlmodel>=0.0.48",
 ]
 lint = [
     "ruff>=0.17.4",
