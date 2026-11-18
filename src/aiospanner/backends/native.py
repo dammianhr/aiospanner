@@ -156,9 +156,19 @@ class NativeBackend(Backend):
     @asynccontextmanager
     async def _read_only(self, options: ReadOptions | None) -> AsyncIterator[ReadOnlyTransaction]:
         kwargs = _common.multi_use_snapshot_kwargs(options)
+        checkout = self.database.snapshot(**kwargs)
         with translating():
-            async with self.database.snapshot(**kwargs) as snapshot:
-                yield _NativeReadOnly(snapshot, options)
+            snapshot = await checkout.__aenter__()
+        # The block runs outside translating(): its statements translate their own
+        # errors, and an exception raised by the caller propagates untouched.
+        try:
+            yield _NativeReadOnly(snapshot, options)
+        except BaseException as exc:
+            with translating():
+                await checkout.__aexit__(type(exc), exc, exc.__traceback__)
+            raise
+        with translating():
+            await checkout.__aexit__(None, None, None)
 
     async def begin(
         self,
@@ -189,25 +199,35 @@ class NativeBackend(Backend):
         kwargs["timeout_secs"] = timeout if timeout is not None else DEFAULT_TRANSACTION_TIMEOUT
 
         returned = False
+        raised: BaseException | None = None
 
         async def unit_of_work(txn: Any) -> T:
-            nonlocal returned
-            returned = False
-            value = await fn(_NativeReadWrite(txn, options, release=None, managed=True))
+            nonlocal returned, raised
+            returned, raised = False, None
+            try:
+                value = await fn(_NativeReadWrite(txn, options, release=None, managed=True))
+            except gexc.Aborted:
+                raise  # the client's retry loop handles it
+            except BaseException as exc:
+                raised = exc
+                raise
             returned = True
             return value
 
-        with translating():
-            try:
-                result: T = await self.database.run_in_transaction(unit_of_work, **kwargs)
-            except ValueError as exc:
-                if not returned:
-                    raise  # raised by fn itself
+        try:
+            result: T = await self.database.run_in_transaction(unit_of_work, **kwargs)
+        except BaseException as exc:
+            if exc is raised:
+                raise  # raised by fn: propagate it untouched, as the threaded backend does
+            if isinstance(exc, ValueError) and returned:
                 # fn returned, so the error comes from the commit the client runs:
                 # it reports state errors, such as a transaction whose only
                 # statement failed and never began, with ValueError.
                 raise InterfaceError(f"cannot commit: {exc}") from exc
-            return result
+            with translating():
+                raise  # a client error: begin, commit or the last abort
+            raise  # not a client error: translating() let it through
+        return result
 
     async def commit_mutations(
         self, mutations: Sequence[Mutation], options: TransactionOptions | None = None

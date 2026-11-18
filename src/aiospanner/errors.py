@@ -2,7 +2,7 @@
 
 The classes follow PEP 249 so SQLAlchemy can wrap them in its own
 ``sqlalchemy.exc.DBAPIError`` subclasses. :func:`translate_error` maps the
-``google.api_core`` exceptions raised by the Spanner client onto this hierarchy,
+``google.api_core`` and ``google.auth`` exceptions raised by the Spanner client onto this hierarchy,
 keeping the original exception as ``__cause__``.
 """
 
@@ -12,6 +12,7 @@ import random
 from typing import TYPE_CHECKING, Any
 
 from google.api_core import exceptions as gexc
+from google.auth import exceptions as auth_exc
 
 if TYPE_CHECKING:
     from aiospanner.database import WriteResult
@@ -65,7 +66,10 @@ class DataError(DatabaseError):
 
 
 class OperationalError(DatabaseError):
-    """Transient or environmental failure: unavailable, deadline, quota or abort."""
+    """Transient or environmental failure.
+
+    Unavailable, deadline, quota, abort, or missing or invalid credentials.
+    """
 
 
 class IntegrityError(DatabaseError):
@@ -134,21 +138,48 @@ _INTEGRITY_HINTS = (
     "not null column",
 )
 _DATA_HINTS = ("exceeds the maximum size",)
+_UNREACHABLE_AUTH_HINT = "could not reach the credentials endpoint"
+# The first class that matches gives the hint; the groups do not overlap in google-auth.
+_AUTH_HINTS: tuple[tuple[type[Exception], str], ...] = (
+    (
+        auth_exc.DefaultCredentialsError,
+        "set up Application Default Credentials or pass credentials in the configuration",
+    ),
+    (
+        auth_exc.RefreshError,
+        "the credentials could not be refreshed; they may be expired or revoked",
+    ),
+    (auth_exc.TransportError, _UNREACHABLE_AUTH_HINT),
+    (auth_exc.TimeoutError, _UNREACHABLE_AUTH_HINT),
+)
 
 
 def translate_error(exc: BaseException) -> Error:
     """Map an exception raised by the Spanner client to the PEP 249 hierarchy.
 
     Args:
-        exc: The exception raised by ``google-cloud-spanner`` or ``google-api-core``.
+        exc: The exception raised by ``google-cloud-spanner``, ``google-api-core``
+            or ``google-auth``.
 
     Returns:
         A new :class:`Error` instance. The caller raises it ``from exc`` so the
-        original exception stays available as ``__cause__``.
+        original exception stays available as ``__cause__``. A ``google-auth``
+        error becomes an :class:`OperationalError`; for missing credentials, a
+        failed refresh or an unreachable credentials endpoint the message adds
+        a hint.
     """
     if isinstance(exc, Error):
         return exc
     message = str(exc)
+    # Before the ValueError branch: some google-auth errors also subclass ValueError or TypeError.
+    if isinstance(exc, auth_exc.GoogleAuthError):
+        hint = next((hint for kind, hint in _AUTH_HINTS if isinstance(exc, kind)), None)
+        # Metadata-server credentials wrap an unreachable endpoint in a RefreshError.
+        if isinstance(exc, auth_exc.RefreshError) and isinstance(
+            exc.__cause__, auth_exc.TransportError
+        ):
+            hint = _UNREACHABLE_AUTH_HINT
+        return OperationalError(f"{message} ({hint})" if hint else message)
     if isinstance(exc, gexc.Aborted):
         return TransactionAbortedError(message, retry_delay=retry_delay_for(exc))
     if isinstance(exc, gexc.AlreadyExists):

@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from typing import Any, TypeVar
 
 from google.api_core import exceptions as gexc
+from google.auth import exceptions as auth_exc
 from google.cloud.spanner_v1 import KeySet, RequestOptions
 from google.cloud.spanner_v1 import TransactionOptions as PbTransactionOptions
 from google.cloud.spanner_v1.types import Type
@@ -57,7 +58,7 @@ _ISOLATION = {
 
 @contextmanager
 def translating(*, keep_aborted: bool = False) -> Iterator[None]:
-    """Translate Spanner client errors to the aiospanner hierarchy.
+    """Translate Spanner client and ``google-auth`` errors to the aiospanner hierarchy.
 
     Args:
         keep_aborted: Let ``google.api_core.exceptions.Aborted`` through untouched,
@@ -72,7 +73,7 @@ def translating(*, keep_aborted: bool = False) -> Iterator[None]:
         if keep_aborted:
             raise
         raise translate_error(exc) from exc
-    except (gexc.GoogleAPICallError, gexc.RetryError) as exc:
+    except (gexc.GoogleAPICallError, gexc.RetryError, auth_exc.GoogleAuthError) as exc:
         raise translate_error(exc) from exc
 
 

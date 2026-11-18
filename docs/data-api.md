@@ -209,9 +209,9 @@ Every error that comes from the database is a subclass of `aiospanner.Error` and
 |---|---|
 | `IntegrityError` | Duplicate primary key, unique index, foreign key, check constraint or `NOT NULL` violation |
 | `DataError` | A value out of range or longer than its column |
-| `ProgrammingError` | Invalid SQL, an unknown table or column, an `update` of a row that does not exist |
+| `ProgrammingError` | Invalid SQL, an unknown table or column, an `update` of a row that does not exist, permission denied |
 | `TransactionAbortedError` | Spanner aborted the read-write transaction; run the whole unit of work again |
-| `OperationalError` | Spanner is unavailable, a deadline passed, a quota is exhausted or permission is denied |
+| `OperationalError` | Spanner is unavailable, a deadline passed, a quota is exhausted, or `google.auth` failed, such as when no credentials are found at `open()` (set up Application Default Credentials or pass `credentials`) |
 | `NotSupportedError` | Spanner does not support the operation |
 | `InternalError` | Spanner reported an internal error |
 | `InterfaceError` | Wrong use of the API: a backend that is not open, a transaction that already ended |
