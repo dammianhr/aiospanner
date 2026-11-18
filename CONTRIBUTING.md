@@ -49,6 +49,16 @@ Test files need unique names across `tests/unit` and `tests/integration`: pytest
 - A dependency change edits `pyproject.toml` and `uv.lock` together, with `uv lock`.
 - Read the invariants in [ARCHITECTURE.md](ARCHITECTURE.md) before moving code between layers.
 
+## Releases
+
+A release is a tag, not a merged pull request.
+
+1. Open a pull request that sets `version` in `pyproject.toml` and moves the `Unreleased` entries of `CHANGELOG.md` under that version.
+2. After it is merged, tag the merge commit and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. The `Publish` workflow checks that the tag matches `version`, builds the package and uploads it to TestPyPI with trusted publishing. TestPyPI rejects a version it already has, so every validation upload needs a new version, such as `0.1.0.dev1`.
+
+Configure the trusted publisher once in TestPyPI: project `aiospanner`, owner and repository of this repository, workflow `publish.yml`, environment `testpypi`.
+
 ## Git
 
 - Branches are named `<type>/<short-description>`, for example `fix/commit-retry`. Never push to `main`.
