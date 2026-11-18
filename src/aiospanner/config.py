@@ -1,0 +1,126 @@
+"""Connection configuration: database paths, backends and client options."""
+
+from __future__ import annotations
+
+import os
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from aiospanner.errors import ConfigurationError
+
+__all__ = ["EMULATOR_HOST_ENV", "BackendKind", "DatabaseConfig", "DatabasePath"]
+
+EMULATOR_HOST_ENV = "SPANNER_EMULATOR_HOST"
+
+BackendKind = Literal["native", "threaded"]
+
+_PATH_RE = re.compile(
+    r"^projects/(?P<project>[^/]+)/instances/(?P<instance>[^/]+)/databases/(?P<database>[^/?]+)$"
+)
+_BACKENDS: tuple[BackendKind, ...] = ("native", "threaded")
+
+
+@dataclass(frozen=True, slots=True)
+class DatabasePath:
+    """Fully qualified Spanner database name.
+
+    Attributes:
+        project: Google Cloud project id.
+        instance: Spanner instance id.
+        database: Spanner database id.
+    """
+
+    project: str
+    instance: str
+    database: str
+
+    @classmethod
+    def parse(cls, value: str) -> DatabasePath:
+        """Parse ``projects/<p>/instances/<i>/databases/<d>``.
+
+        Args:
+            value: The resource name, with or without a leading slash.
+
+        Returns:
+            The parsed path.
+
+        Raises:
+            ConfigurationError: If the value does not match the resource name format.
+        """
+        match = _PATH_RE.match(value.strip().lstrip("/"))
+        if match is None:
+            raise ConfigurationError(
+                f"invalid Spanner database path {value!r}; expected "
+                "'projects/<project>/instances/<instance>/databases/<database>'"
+            )
+        return cls(**match.groupdict())
+
+    def __str__(self) -> str:
+        return f"projects/{self.project}/instances/{self.instance}/databases/{self.database}"
+
+
+@dataclass(frozen=True, slots=True)
+class DatabaseConfig:
+    """Everything a backend needs to open a database.
+
+    Attributes:
+        path: The database to connect to.
+        backend: ``"native"`` uses the asyncio client of ``google-cloud-spanner``
+            (marked experimental upstream); ``"threaded"`` runs the stable
+            synchronous client in a bounded thread pool.
+        emulator_host: ``host:port`` of the Spanner emulator. Defaults to the
+            ``SPANNER_EMULATOR_HOST`` environment variable.
+        credentials: Explicit ``google.auth`` credentials. ``None`` uses
+            Application Default Credentials (or anonymous credentials for the emulator).
+        database_role: Fine-grained access control role, if any.
+        max_workers: Thread pool size for the threaded backend. ``None`` uses
+            ``min(32, cpu_count + 4)``.
+        client_options: Extra keyword arguments for the Spanner ``Client`` constructor.
+    """
+
+    path: DatabasePath
+    backend: BackendKind = "native"
+    emulator_host: str | None = field(default_factory=lambda: os.environ.get(EMULATOR_HOST_ENV))
+    credentials: Any = None
+    database_role: str | None = None
+    max_workers: int | None = None
+    client_options: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.backend not in _BACKENDS:
+            raise ConfigurationError(
+                f"unknown backend {self.backend!r}; expected one of {', '.join(_BACKENDS)}"
+            )
+        if self.max_workers is not None and self.max_workers < 1:
+            raise ConfigurationError("max_workers must be a positive integer")
+
+    @classmethod
+    def from_path(
+        cls,
+        path: str | DatabasePath,
+        *,
+        backend: str = "native",
+        **options: Any,
+    ) -> DatabaseConfig:
+        """Build a configuration from a resource name and keyword options.
+
+        Args:
+            path: ``projects/<p>/instances/<i>/databases/<d>`` or a :class:`DatabasePath`.
+            backend: ``"native"`` or ``"threaded"``.
+            **options: Any other :class:`DatabaseConfig` field.
+
+        Returns:
+            The configuration.
+
+        Raises:
+            ConfigurationError: If the path or an option is invalid.
+        """
+        parsed = path if isinstance(path, DatabasePath) else DatabasePath.parse(path)
+        if backend not in _BACKENDS:
+            raise ConfigurationError(
+                f"unknown backend {backend!r}; expected one of {', '.join(_BACKENDS)}"
+            )
+        kind: BackendKind = "threaded" if backend == "threaded" else "native"
+        return cls(path=parsed, backend=kind, **options)

@@ -36,6 +36,7 @@ fastapi = ["fastapi>=0.162,<1", "pydantic-settings>=2.16,<3"]
 alembic = ["alembic>=1.20.1,<2"]
 numpy = ["numpy>=2.0"]
 otel = ["opentelemetry-api>=1.45"]
+testing = ["pytest>=9.2", "pytest-asyncio>=1.4.1"]
 
 [project.entry-points."sqlalchemy.dialects"]
 "spanner.aiospanner" = "aiospanner.sqlalchemy.dialect:SpannerDialect"
@@ -81,13 +82,14 @@ ignore = [
     "D105",  # magic methods document themselves through the protocol they implement
     "D107",  # __init__ arguments are documented on the class
     "RET505",
+    "ASYNC109",  # `timeout` is the retry deadline of a transaction, not a cancellation scope
 ]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["D", "PLR2004"]
+"tests/**" = ["D", "PT012"]
 "examples/**" = ["D"]
 "docs/**" = ["D"]
 
@@ -95,10 +97,11 @@ convention = "google"
 python_version = "3.11"
 strict = true
 warn_unreachable = true
+untyped_calls_exclude = ["google", "grpc"]
 files = ["src/aiospanner"]
 
 [[tool.mypy.overrides]]
-module = ["google.cloud.spanner_v1.*", "google.api_core.*", "google.auth.*", "numpy.*"]
+module = ["google.cloud.spanner_v1.*", "google.api_core.*", "google.auth.*", "google.rpc.*", "grpc", "grpc.*", "numpy.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
