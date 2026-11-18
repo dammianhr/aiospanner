@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.1.0.dev1] - 2026-11-18
+
 ### Added
 
 - Retries tell Spanner which transaction they replace, so Spanner raises their lock priority. It applies to `aiospanner.sqlalchemy.run_transaction` and to `run_in_transaction` on the threaded backend; the native backend already did it through the client. See ADR-0002.
