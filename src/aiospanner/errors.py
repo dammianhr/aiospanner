@@ -77,7 +77,11 @@ class InternalError(DatabaseError):
 
 
 class ProgrammingError(DatabaseError):
-    """Invalid SQL, unknown table or column, or an invalid operation for the state."""
+    """Invalid SQL, unknown table or column, or an invalid operation for the state.
+
+    Also raised when the caller lacks the privileges for the operation
+    (``PERMISSION_DENIED``), as other PEP 249 drivers do.
+    """
 
 
 class NotSupportedError(DatabaseError):
@@ -160,7 +164,7 @@ def translate_error(exc: BaseException) -> Error:
         if "check constraint" in message.lower():
             return IntegrityError(message)
         return DataError(message)
-    if isinstance(exc, gexc.InvalidArgument | gexc.NotFound):
+    if isinstance(exc, gexc.InvalidArgument | gexc.NotFound | gexc.PermissionDenied):
         return ProgrammingError(message)
     if isinstance(exc, gexc.MethodNotImplemented):
         return NotSupportedError(message)
@@ -172,7 +176,6 @@ def translate_error(exc: BaseException) -> Error:
         | gexc.DeadlineExceeded
         | gexc.ResourceExhausted
         | gexc.Cancelled
-        | gexc.PermissionDenied
         | gexc.Unauthenticated
         | TimeoutError,
     ):

@@ -145,6 +145,9 @@ class Database:
 
         Raises:
             aiospanner.errors.OperationalError: If Spanner is unreachable.
+            aiospanner.errors.ProgrammingError: If the caller is denied access
+                (missing IAM permission or database role) or the database does
+                not exist.
         """
         await self._backend.execute_query("SELECT 1")
 

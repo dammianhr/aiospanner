@@ -61,6 +61,13 @@ class TestDatabasePath:
         assert config.emulator_host == "localhost:1234"
         assert config.backend == "threaded"
 
+    def test_config_empty_emulator_env_counts_as_unset(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("SPANNER_EMULATOR_HOST", "")
+        config = DatabaseConfig.from_path("projects/p/instances/i/databases/d")
+        assert config.emulator_host is None
+
 
 class TestParams:
     @pytest.mark.parametrize(
@@ -252,6 +259,8 @@ class TestErrors:
             (gexc.MethodNotImplemented("x"), NotSupportedError),
             (gexc.ServiceUnavailable("x"), OperationalError),
             (gexc.DeadlineExceeded("x"), OperationalError),
+            (gexc.PermissionDenied("x"), ProgrammingError),
+            (gexc.Unauthenticated("x"), OperationalError),
         ],
     )
     def test_translate(self, exc: Exception, expected: type) -> None:

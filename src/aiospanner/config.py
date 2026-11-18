@@ -22,6 +22,11 @@ _PATH_RE = re.compile(
 _BACKENDS: tuple[BackendKind, ...] = ("native", "threaded")
 
 
+def _emulator_host_from_env() -> str | None:
+    # An empty value means "no emulator" here; the backend still rejects it at open.
+    return os.environ.get(EMULATOR_HOST_ENV) or None
+
+
 @dataclass(frozen=True, slots=True)
 class DatabasePath:
     """Fully qualified Spanner database name.
@@ -71,7 +76,13 @@ class DatabaseConfig:
             (marked experimental upstream); ``"threaded"`` runs the stable
             synchronous client in a bounded thread pool.
         emulator_host: ``host:port`` of the Spanner emulator. Defaults to the
-            ``SPANNER_EMULATOR_HOST`` environment variable.
+            ``SPANNER_EMULATOR_HOST`` environment variable; an empty value counts
+            as unset. ``google-cloud-spanner`` reads that variable itself and
+            ignores any other host, so this field cannot override it. Opening a
+            backend raises :class:`~aiospanner.errors.ConfigurationError` when
+            the variable is present, even empty, and this field is ``None``, or
+            when the variable is non-empty and differs from this field. Unset
+            the variable to reach Cloud Spanner, or to use a different emulator.
         credentials: Explicit ``google.auth`` credentials. ``None`` uses
             Application Default Credentials (or anonymous credentials for the emulator).
         database_role: Fine-grained access control role, if any.
@@ -82,7 +93,7 @@ class DatabaseConfig:
 
     path: DatabasePath
     backend: BackendKind = "native"
-    emulator_host: str | None = field(default_factory=lambda: os.environ.get(EMULATOR_HOST_ENV))
+    emulator_host: str | None = field(default_factory=_emulator_host_from_env)
     credentials: Any = None
     database_role: str | None = None
     max_workers: int | None = None

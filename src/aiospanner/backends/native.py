@@ -106,13 +106,14 @@ class NativeBackend(Backend):
         kwargs = options.snapshot_kwargs() if options else {}
         with translating():
             async with self.database.snapshot(**kwargs) as snapshot:
-                streamed = await snapshot.execute_sql(
-                    sql,
-                    params=values,
-                    param_types=types,
-                    request_options=_common.read_request_options(options),
-                )
-                rows = [row async for row in streamed]
+                with _common.decoding_results():
+                    streamed = await snapshot.execute_sql(
+                        sql,
+                        params=values,
+                        param_types=types,
+                        request_options=_common.read_request_options(options),
+                    )
+                    rows = [row async for row in streamed]
                 return _common.result_set(streamed.fields, rows)
 
     async def stream_query(
@@ -127,14 +128,21 @@ class NativeBackend(Backend):
         kwargs = options.snapshot_kwargs() if options else {}
         with translating():
             async with self.database.snapshot(**kwargs) as snapshot:
-                streamed = await snapshot.execute_sql(
-                    sql,
-                    params=values,
-                    param_types=types,
-                    request_options=_common.read_request_options(options),
-                )
+                with _common.decoding_results():
+                    streamed = await snapshot.execute_sql(
+                        sql,
+                        params=values,
+                        param_types=types,
+                        request_options=_common.read_request_options(options),
+                    )
+                    rows = aiter(streamed)
                 normalize: Callable[[Sequence[Any]], tuple[Any, ...]] | None = None
-                async for row in streamed:
+                while True:
+                    with _common.decoding_results():
+                        try:
+                            row = await anext(rows)
+                        except StopAsyncIteration:
+                            break
                     if normalize is None:  # the metadata arrives with the first row
                         normalize = row_normalizer(_common.field_types(streamed.fields))
                     yield normalize(row)
@@ -266,7 +274,7 @@ class _NativeReadOnly(ReadOnlyTransaction):
         request_tag: str | None = None,
     ) -> ResultSet:
         values, types = prepare_params(params, param_types)
-        with translating():
+        with translating(), _common.decoding_results():
             streamed = await self._snapshot.execute_sql(
                 sql,
                 params=values,
@@ -274,7 +282,7 @@ class _NativeReadOnly(ReadOnlyTransaction):
                 request_options=_common.read_request_options(self._options, request_tag),
             )
             rows = [row async for row in streamed]
-            return _common.result_set(streamed.fields, rows)
+        return _common.result_set(streamed.fields, rows)
 
 
 class _NativeReadWrite(_common.BaseReadWrite):
@@ -308,7 +316,7 @@ class _NativeReadWrite(_common.BaseReadWrite):
         self._check_open()
         values, types = prepare_params(params, param_types)
         self._used = True
-        with translating(keep_aborted=self._managed):
+        with translating(keep_aborted=self._managed), _common.decoding_results():
             streamed = await self._txn.execute_sql(
                 sql,
                 params=values,
