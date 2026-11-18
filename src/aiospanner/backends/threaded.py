@@ -76,6 +76,7 @@ class ThreadedBackend(Backend):
         async with self._lock:
             if self._database is not None:
                 return
+            kwargs = _common.client_kwargs(self.config)  # validate before starting threads
             executor = ThreadPoolExecutor(
                 max_workers=self.config.max_workers, thread_name_prefix="aiospanner"
             )
@@ -84,7 +85,7 @@ class ThreadedBackend(Backend):
             def _open() -> Any:
                 from google.cloud.spanner_v1 import Client
 
-                client = Client(**_common.client_kwargs(self.config))
+                client = Client(**kwargs)
                 instance = client.instance(self.config.path.instance)
                 return instance.database(
                     self.config.path.database, database_role=self.config.database_role
@@ -134,13 +135,14 @@ class ThreadedBackend(Backend):
 
         def _query() -> ResultSet:
             with database.snapshot(**kwargs) as snapshot:
-                streamed = snapshot.execute_sql(
-                    sql,
-                    params=values,
-                    param_types=types,
-                    request_options=_common.read_request_options(options),
-                )
-                rows = list(streamed)
+                with _common.decoding_results():
+                    streamed = snapshot.execute_sql(
+                        sql,
+                        params=values,
+                        param_types=types,
+                        request_options=_common.read_request_options(options),
+                    )
+                    rows = list(streamed)
                 return _common.result_set(streamed.fields, rows)
 
         return await self._run(_query)
@@ -161,22 +163,27 @@ class ThreadedBackend(Backend):
             checkout = database.snapshot(**kwargs)
             snapshot = checkout.__enter__()
             try:
-                streamed = snapshot.execute_sql(
-                    sql,
-                    params=values,
-                    param_types=types,
-                    request_options=_common.read_request_options(options),
-                )
-                return checkout, streamed, iter(streamed)
+                with _common.decoding_results():
+                    streamed = snapshot.execute_sql(
+                        sql,
+                        params=values,
+                        param_types=types,
+                        request_options=_common.read_request_options(options),
+                    )
+                    return checkout, streamed, iter(streamed)
             except BaseException:
                 checkout.__exit__(*sys.exc_info())
                 raise
+
+        def _next_chunk() -> list[Any]:
+            with _common.decoding_results():
+                return list(itertools.islice(rows, _STREAM_CHUNK))
 
         checkout, streamed, rows = await self._run(_open)
         try:
             normalize: Callable[[Sequence[Any]], tuple[Any, ...]] | None = None
             while True:
-                chunk = await self._run(lambda: list(itertools.islice(rows, _STREAM_CHUNK)))
+                chunk = await self._run(_next_chunk)
                 if not chunk:
                     break
                 if normalize is None:  # the metadata arrives with the first row
@@ -307,13 +314,14 @@ class _ThreadedReadOnly(ReadOnlyTransaction):
         values, types = prepare_params(params, param_types)
 
         def _query() -> ResultSet:
-            streamed = self._snapshot.execute_sql(
-                sql,
-                params=values,
-                param_types=types,
-                request_options=_common.read_request_options(self._options, request_tag),
-            )
-            rows = list(streamed)
+            with _common.decoding_results():
+                streamed = self._snapshot.execute_sql(
+                    sql,
+                    params=values,
+                    param_types=types,
+                    request_options=_common.read_request_options(self._options, request_tag),
+                )
+                rows = list(streamed)
             return _common.result_set(streamed.fields, rows)
 
         return await self._backend._run(_query)
@@ -345,13 +353,14 @@ class _ThreadedReadWrite(_common.BaseReadWrite):
         self._used = True
 
         def _query() -> tuple[ResultSet, Any]:
-            streamed = self._txn.execute_sql(
-                sql,
-                params=values,
-                param_types=types,
-                request_options=self._statement_options(request_tag),
-            )
-            rows = list(streamed)
+            with _common.decoding_results():
+                streamed = self._txn.execute_sql(
+                    sql,
+                    params=values,
+                    param_types=types,
+                    request_options=self._statement_options(request_tag),
+                )
+                rows = list(streamed)
             return _common.result_set(streamed.fields, rows), getattr(streamed, "stats", None)
 
         result, stats = await self._backend._run(_query)

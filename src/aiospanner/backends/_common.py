@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 from abc import abstractmethod
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -29,9 +30,11 @@ from aiospanner.backends.base import (
     TransactionFn,
     TransactionOptions,
 )
-from aiospanner.config import DatabaseConfig
+from aiospanner.config import EMULATOR_HOST_ENV, DatabaseConfig
 from aiospanner.errors import (
+    ConfigurationError,
     InterfaceError,
+    NotSupportedError,
     ProgrammingError,
     TransactionAbortedError,
     backoff_delay,
@@ -73,6 +76,31 @@ def translating(*, keep_aborted: bool = False) -> Iterator[None]:
         raise translate_error(exc) from exc
 
 
+@contextmanager
+def decoding_results() -> Iterator[None]:
+    """Translate an ``OverflowError`` raised while the client runs or decodes a query.
+
+    Wrap only the client calls that execute a query or iterate its results,
+    never user code: an ``OverflowError`` raised by the caller must propagate
+    untouched.
+
+    Yields:
+        Nothing; wraps the block.
+
+    Raises:
+        NotSupportedError: If the client raised ``OverflowError``; the original
+            exception is kept as ``__cause__``.
+    """
+    try:
+        yield
+    except OverflowError as exc:
+        # Change streams send an INT64-max read_timestamp the client converts to datetime: https://github.com/googleapis/google-cloud-python/issues/19127
+        raise NotSupportedError(
+            "google-cloud-spanner could not decode the query result; "
+            "change stream queries are not supported through aiospanner"
+        ) from exc
+
+
 def client_kwargs(config: DatabaseConfig) -> dict[str, Any]:
     """Build the keyword arguments for a Spanner ``Client``.
 
@@ -81,7 +109,29 @@ def client_kwargs(config: DatabaseConfig) -> dict[str, Any]:
 
     Returns:
         Keyword arguments for ``Client`` or ``AsyncClient``.
+
+    Raises:
+        ConfigurationError: If ``SPANNER_EMULATOR_HOST`` is present, even empty,
+            and the configuration has no emulator host, or if it is non-empty
+            and differs from the configured emulator host. The client reads the
+            variable itself and ignores the configured host, so the connection
+            would not go where the configuration says.
     """
+    env_host = os.environ.get(EMULATOR_HOST_ENV)
+    if env_host is not None:
+        if not config.emulator_host:
+            raise ConfigurationError(
+                f"{EMULATOR_HOST_ENV} is set to {env_host!r} but the configuration has no "
+                "emulator_host; google-cloud-spanner reads the variable directly, "
+                f"so unset {EMULATOR_HOST_ENV} to reach Cloud Spanner"
+            )
+        if env_host and env_host != config.emulator_host:
+            raise ConfigurationError(
+                f"{EMULATOR_HOST_ENV} is set to {env_host!r} but the configuration has "
+                f"emulator_host={config.emulator_host!r}; google-cloud-spanner reads the "
+                f"variable first and ignores the configured host, so unset {EMULATOR_HOST_ENV} "
+                "or make both the same"
+            )
     kwargs: dict[str, Any] = {"project": config.path.project, **config.client_options}
     if config.emulator_host:
         from google.auth.credentials import AnonymousCredentials

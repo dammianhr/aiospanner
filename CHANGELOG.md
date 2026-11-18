@@ -13,6 +13,7 @@ All notable changes to this project are documented in this file. The format foll
 - `connect_args` of a SQLAlchemy engine accepts the `DatabaseConfig` fields other than `path`, such as `credentials` and `client_options`. `aiospanner.dbapi.connect(config=..., **options)` replaces the fields of the configuration with the options.
 - `AsyncConnection.terminate()` in the DB-API closes a connection from code that cannot await.
 - `raw_connection.driver_connection` of a SQLAlchemy connection returns the `aiospanner.dbapi.AsyncConnection`.
+- A `cloud` test suite (`tests/cloud/`) that runs the data API, reads, transactions, access control, vector search and SQLAlchemy against a real Cloud Spanner instance. It runs only with `--run-cloud`, takes the instance from `AIOSPANNER_CLOUD_INSTANCE` (`projects/<project>/instances/<instance>`) and authenticates with Application Default Credentials. It creates databases named `aiosp-<yymmddhhmm>-<hex>` (UTC) and drops them when the session ends; a `CloudCleanupWarning` names any it could not drop. Prerequisites: `SPANNER_EMULATOR_HOST` unset or empty (with `--run-cloud` a non-empty value fails the run), an Enterprise-edition instance for the vector index, and an Application Default Credentials principal that can create and drop databases and use the fine-grained access control role of the access control tests.
 
 ### Changed
 
@@ -23,6 +24,7 @@ All notable changes to this project are documented in this file. The format foll
 - The SQLAlchemy URL rejects unknown query string options with `ArgumentError` instead of ignoring them.
 - `aiospanner.dbapi.connect()` raises `InterfaceError` for an option that is not a `DatabaseConfig` field, and when options are combined with `backend`.
 - `QUALIFY` is no longer quoted as a reserved word; `GRAPH_TABLE` is.
+- `PERMISSION_DENIED` from Spanner, such as a database role without the needed grant, now raises `ProgrammingError` instead of `OperationalError`, as other PEP 249 drivers do for missing privileges. Through SQLAlchemy it surfaces as `sqlalchemy.exc.ProgrammingError`. `UNAUTHENTICATED` still raises `OperationalError`.
 
 ### Removed
 
@@ -39,3 +41,5 @@ All notable changes to this project are documented in this file. The format foll
 - Connections opened in a new event loop no longer reuse the backend of a closed loop.
 - A connection discarded by the SQLAlchemy pool without a graceful close releases its reference to the shared backend, which closes when it was the last one.
 - The threaded backend closes its gRPC channel on `close()` and shuts its thread pool down when `open()` fails.
+- Opening a database now raises `ConfigurationError` when `SPANNER_EMULATOR_HOST` would override the configuration: when the variable is set, even to an empty value, and the configuration has no emulator host, or when it is non-empty and differs from the configured `emulator_host`. google-cloud-spanner reads the variable itself and ignores any other host, so `emulator_host=None` still reached the emulator, a different `emulator_host` was silently ignored, and an empty value failed with "Failed to create channel to ''". `DatabaseConfig` treats an empty variable as unset.
+- Change stream queries raise `NotSupportedError`, with the original `OverflowError` as `__cause__`, instead of an `OverflowError` outside the PEP 249 hierarchy: google-cloud-spanner cannot decode their result metadata ([googleapis/google-cloud-python#19127](https://github.com/googleapis/google-cloud-python/issues/19127)).
