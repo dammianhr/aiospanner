@@ -202,6 +202,25 @@ def prepare_statements(
     return prepared
 
 
+def mark_retry(session: Any, txn: Any, retry_of: bytes | None) -> None:
+    """Tell Spanner that a client transaction retries an aborted one.
+
+    A multiplexed session is shared by every transaction, so Spanner cannot
+    tell a retry from an unrelated transaction unless the retry names the
+    transaction it replaces. The client sets this in its own retry loop and
+    has no public way to set it from outside, hence the private attribute.
+    A regular session identifies the retry by itself when the retry runs in
+    it, so nothing is set there.
+
+    Args:
+        session: The client session the transaction runs on.
+        txn: The client ``Transaction``, not yet begun.
+        retry_of: Id of the aborted transaction, or ``None`` for a first attempt.
+    """
+    if retry_of is not None and getattr(session, "is_multiplexed", False):
+        txn._multiplexed_session_previous_transaction_id = retry_of
+
+
 def configure_transaction(txn: Any, options: TransactionOptions | None) -> None:
     """Set tag, change-stream exclusion and isolation on a client transaction object."""
     if options is None:
@@ -353,13 +372,15 @@ async def retry_transaction(
     loop = asyncio.get_running_loop()
     deadline = loop.time() + (timeout if timeout is not None else DEFAULT_TRANSACTION_TIMEOUT)
     attempt = 0
+    retry_of: bytes | None = None
     while True:
-        txn = await backend.begin(options)
+        txn = await backend.begin(options, retry_of=retry_of)
         try:
             result = await fn(txn)
             await txn.commit()
             return result
         except TransactionAbortedError as exc:
+            retry_of = txn.transaction_id  # the next attempt inherits its lock priority
             await txn.rollback()
             delay = exc.retry_delay if exc.retry_delay is not None else backoff_delay(attempt)
             if loop.time() + delay > deadline:
@@ -415,6 +436,12 @@ class BaseReadWrite(ReadWriteTransaction):
     @property
     def has_writes(self) -> bool:
         return self._writes
+
+    @property
+    def transaction_id(self) -> bytes | None:
+        # The client keeps the id in a private attribute and exposes no accessor.
+        transaction_id: bytes | None = getattr(self._txn, "_transaction_id", None)
+        return transaction_id
 
     def _check_open(self) -> None:
         if self._done:

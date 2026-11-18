@@ -90,11 +90,23 @@ class TransactionAbortedError(OperationalError):
     Attributes:
         retry_delay: Seconds Spanner asked the client to wait before retrying,
             or ``None`` when the error carried no ``RetryInfo``.
+        transaction_id: Id of the aborted transaction, set when the abort
+            surfaced through a DB-API connection or ``Database.transaction()``
+            and the transaction had begun. Pass it as ``retry_of`` to the
+            transaction that retries the work, so Spanner gives the retry a
+            higher lock priority.
     """
 
-    def __init__(self, message: str, *, retry_delay: float | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        retry_delay: float | None = None,
+        transaction_id: bytes | None = None,
+    ) -> None:
         super().__init__(message)
         self.retry_delay = retry_delay
+        self.transaction_id = transaction_id
 
 
 class ConfigurationError(ValueError):

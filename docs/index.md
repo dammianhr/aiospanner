@@ -13,3 +13,4 @@ The README of the repository has the install steps and a quick start.
 
 - [API reference](reference.md): the public classes and functions, from their docstrings.
 - [ADR-0001](decisions/0001-architecture.md): why the dialect and the DB-API are our own.
+- [ADR-0002](decisions/0002-retry-priority.md): how a retried transaction keeps its lock priority.
