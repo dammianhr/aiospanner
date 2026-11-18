@@ -90,13 +90,9 @@ class NativeBackend(Backend):
             try:
                 await database.close()
             finally:
-                api = getattr(database, "_spanner_api", None)
-                transport = getattr(api, "transport", None)
-                closing = getattr(transport, "close", None)
-                if callable(closing):
-                    result = closing()
-                    if inspect.isawaitable(result):
-                        await result
+                result = _common.close_transport(database)
+                if inspect.isawaitable(result):
+                    await result
 
     async def execute_query(
         self,
@@ -184,11 +180,25 @@ class NativeBackend(Backend):
             timeout if timeout is not None else _common.DEFAULT_TRANSACTION_TIMEOUT
         )
 
+        returned = False
+
         async def unit_of_work(txn: Any) -> T:
-            return await fn(_NativeReadWrite(txn, options, release=None, managed=True))
+            nonlocal returned
+            returned = False
+            value = await fn(_NativeReadWrite(txn, options, release=None, managed=True))
+            returned = True
+            return value
 
         with translating():
-            result: T = await self.database.run_in_transaction(unit_of_work, **kwargs)
+            try:
+                result: T = await self.database.run_in_transaction(unit_of_work, **kwargs)
+            except ValueError as exc:
+                if not returned:
+                    raise  # raised by fn itself
+                # fn returned, so the error comes from the commit the client runs:
+                # it reports state errors, such as a transaction whose only
+                # statement failed and never began, with ValueError.
+                raise InterfaceError(f"cannot commit: {exc}") from exc
             return result
 
     async def commit_mutations(
@@ -320,7 +330,7 @@ class _NativeReadWrite(ReadWriteTransaction):
                 sql,
                 params=values,
                 param_types=types,
-                request_options=_common.request_options(request_tag=request_tag),
+                request_options=_common.statement_request_options(self._options, request_tag),
             )
             rows = [row async for row in streamed]
         result = _common.result_set(streamed.fields, rows)
@@ -341,14 +351,14 @@ class _NativeReadWrite(ReadWriteTransaction):
         self._check_open()
         values, types = prepare_params(params, param_types)
         self._used = True
-        self._writes = True
         with translating(keep_aborted=self._managed):
             count = await self._txn.execute_update(
                 sql,
                 params=values,
                 param_types=types,
-                request_options=_common.request_options(request_tag=request_tag),
+                request_options=_common.statement_request_options(self._options, request_tag),
             )
+        self._writes = True
         return int(count)
 
     async def batch_update(self, statements: Sequence[Statement]) -> list[int]:
@@ -358,9 +368,12 @@ class _NativeReadWrite(ReadWriteTransaction):
             values, types = prepare_params(statement.params, statement.param_types)
             prepared.append((statement.sql, values or {}, types or {}))
         self._used = True
-        self._writes = True
         with translating(keep_aborted=self._managed):
-            status, counts = await self._txn.batch_update(prepared)
+            status, counts = await self._txn.batch_update(
+                prepared, request_options=_common.statement_request_options(self._options)
+            )
+        if counts:
+            self._writes = True
         raise_batch_status(status, len(counts), keep_aborted=self._managed)
         return [int(count) for count in counts]
 
@@ -385,7 +398,12 @@ class _NativeReadWrite(ReadWriteTransaction):
             if self._options is not None and self._options.max_commit_delay is not None:
                 kwargs["max_commit_delay"] = self._options.max_commit_delay
             with translating():
-                timestamp = await self._txn.commit(**kwargs)
+                try:
+                    timestamp = await self._txn.commit(**kwargs)
+                except ValueError as exc:
+                    # The client reports state errors, such as a transaction whose
+                    # only statement failed and never began, with ValueError.
+                    raise InterfaceError(f"cannot commit: {exc}") from exc
             return CommitResult(commit_timestamp=timestamp)
         finally:
             await self._finish()

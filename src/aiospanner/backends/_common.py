@@ -85,6 +85,24 @@ def client_kwargs(config: DatabaseConfig) -> dict[str, Any]:
     return kwargs
 
 
+def close_transport(database: Any) -> Any:
+    """Close the gRPC transport of a client ``Database``, if it was ever created.
+
+    The client has no public way to close its channel: ``Database.close()`` only
+    stops session maintenance.
+
+    Args:
+        database: A client ``Database`` object, synchronous or asynchronous.
+
+    Returns:
+        What the transport's ``close()`` returned (an awaitable for the asyncio
+        transport), or ``None`` when there is no transport to close.
+    """
+    api = getattr(database, "_spanner_api", None)
+    closing = getattr(getattr(api, "transport", None), "close", None)
+    return closing() if callable(closing) else None
+
+
 def request_options(
     *,
     request_tag: str | None = None,
@@ -117,6 +135,15 @@ def commit_request_options(options: TransactionOptions | None) -> RequestOptions
     return request_options(priority=options.priority)
 
 
+def statement_request_options(
+    options: TransactionOptions | None, request_tag: str | None = None
+) -> RequestOptions | None:
+    """Request options for a statement of a read-write transaction: its tag and the priority."""
+    return request_options(
+        request_tag=request_tag, priority=options.priority if options is not None else None
+    )
+
+
 def configure_transaction(txn: Any, options: TransactionOptions | None) -> None:
     """Set tag, change-stream exclusion and isolation on a client transaction object."""
     if options is None:
@@ -134,6 +161,9 @@ def run_in_transaction_kwargs(options: TransactionOptions | None) -> dict[str, A
     if options is None:
         return {}
     kwargs: dict[str, Any] = {}
+    req = commit_request_options(options)
+    if req is not None:
+        kwargs["commit_request_options"] = req
     if options.transaction_tag is not None:
         kwargs["transaction_tag"] = options.transaction_tag
     if options.max_commit_delay is not None:
@@ -195,6 +225,25 @@ def result_set(fields: Sequence[Any] | None, rows: Sequence[Sequence[Any]]) -> R
     return ResultSet(columns=columns, rows=[normalize_row(row, types) for row in rows])
 
 
+class _StatusCall:
+    """Presents the status of a batch DML response as a failed gRPC call.
+
+    ``ExecuteBatchDml`` reports a failed statement in the response body, not as
+    an RPC error. The retry loop of ``google-cloud-spanner`` and
+    :func:`aiospanner.errors.retry_delay_for` both look for the retry delay in
+    the trailing metadata of ``errors[0]``, so the status is exposed that way.
+    """
+
+    def __init__(self, status: Any) -> None:
+        self.status = status
+
+    def trailing_metadata(self) -> tuple[tuple[str, bytes], ...]:
+        for detail in getattr(self.status, "details", None) or ():
+            if str(getattr(detail, "type_url", "")).endswith("google.rpc.RetryInfo"):
+                return (("google.rpc.retryinfo-bin", detail.value),)
+        return ()
+
+
 def raise_batch_status(status: Any, executed: int, *, keep_aborted: bool = False) -> None:
     """Raise the error of a failed ``ExecuteBatchDml`` call, if any.
 
@@ -214,7 +263,7 @@ def raise_batch_status(status: Any, executed: int, *, keep_aborted: bool = False
 
     grpc_code = next((c for c in grpc.StatusCode if c.value[0] == code), grpc.StatusCode.UNKNOWN)
     message = f"batch DML statement {executed} failed: {getattr(status, 'message', '')}"
-    error = gexc.from_grpc_status(grpc_code, message)
+    error = gexc.from_grpc_status(grpc_code, message, errors=(_StatusCall(status),))
     if keep_aborted and isinstance(error, gexc.Aborted):
         raise error
     raise translate_error(error) from error

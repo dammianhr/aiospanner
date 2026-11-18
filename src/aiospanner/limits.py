@@ -1,9 +1,10 @@
 """Spanner commit limits and the batching that keeps writes under them.
 
-A single commit accepts at most 80,000 mutations and about 100 MB. Every
-column value written by an insert, update, ``insert_or_update`` or replace
-counts as one mutation, and so does every secondary index entry it touches; a
-deleted key range counts once per affected index. See
+A single commit accepts at most 80,000 mutations and 100 MiB. Every column
+value written by an insert, update, ``insert_or_update`` or replace counts as
+one mutation, and so does every secondary index entry it touches. A delete
+counts as one mutation whatever the number of columns, plus one for each
+secondary index entry of each deleted row. See
 https://cloud.google.com/spanner/quotas#limits-for-creating-reading-updating-and-deleting-data.
 """
 

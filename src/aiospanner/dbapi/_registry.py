@@ -14,22 +14,26 @@ from dataclasses import dataclass
 from aiospanner.backends import Backend, create_backend
 from aiospanner.config import DatabaseConfig
 
-__all__ = ["acquire", "release"]
+__all__ = ["acquire", "forget", "release"]
 
 
 @dataclass(slots=True)
 class _Entry:
     backend: Backend
+    loop: asyncio.AbstractEventLoop
     refs: int
     lock: asyncio.Lock
 
 
 _ENTRIES: dict[tuple[object, ...], _Entry] = {}
+_CLOSING: set[asyncio.Task[None]] = set()
 
 
-def _key(config: DatabaseConfig) -> tuple[object, ...]:
+def _key(loop: asyncio.AbstractEventLoop, config: DatabaseConfig) -> tuple[object, ...]:
+    # The loop object itself is part of the key: its id could be reused by a
+    # later loop once this one is collected, but a live reference cannot.
     return (
-        id(asyncio.get_running_loop()),
+        loop,
         str(config.path),
         config.backend,
         config.emulator_host,
@@ -38,6 +42,13 @@ def _key(config: DatabaseConfig) -> tuple[object, ...]:
         config.max_workers,
         tuple(sorted((k, repr(v)) for k, v in config.client_options.items())),
     )
+
+
+def _drop_closed_loops() -> None:
+    # A backend cannot be closed from another loop, so the entries of a loop
+    # that ended without closing its connections are dropped as they are.
+    for key in [key for key, entry in _ENTRIES.items() if entry.loop.is_closed()]:
+        del _ENTRIES[key]
 
 
 async def acquire(config: DatabaseConfig) -> Backend:
@@ -49,10 +60,12 @@ async def acquire(config: DatabaseConfig) -> Backend:
     Returns:
         The shared, open backend. Pair every call with :func:`release`.
     """
-    key = _key(config)
+    _drop_closed_loops()
+    loop = asyncio.get_running_loop()
+    key = _key(loop, config)
     entry = _ENTRIES.get(key)
     if entry is None:
-        entry = _ENTRIES[key] = _Entry(create_backend(config), 0, asyncio.Lock())
+        entry = _ENTRIES[key] = _Entry(create_backend(config), loop, 0, asyncio.Lock())
     entry.refs += 1
     try:
         async with entry.lock:
@@ -74,6 +87,44 @@ async def release(backend: Backend) -> None:
             entry.refs -= 1
             if entry.refs <= 0:
                 del _ENTRIES[key]
-                async with entry.lock:
-                    await backend.close()
+                await _close(entry)
             return
+
+
+def forget(backend: Backend) -> None:
+    """Drop one reference from code that cannot await, in any thread.
+
+    The reference is dropped in the event loop of the backend. If it was the
+    last one, the backend is closed there in a background task. When that loop
+    is already closed nothing can close the backend, and its entry is removed.
+
+    Args:
+        backend: A backend returned by :func:`acquire`.
+    """
+    for key, entry in list(_ENTRIES.items()):
+        if entry.backend is backend:
+            try:
+                entry.loop.call_soon_threadsafe(_forget_in_loop, key, entry)
+            except RuntimeError:  # the loop is closed
+                _ENTRIES.pop(key, None)
+            return
+
+
+def _forget_in_loop(key: tuple[object, ...], entry: _Entry) -> None:
+    entry.refs -= 1
+    if entry.refs <= 0 and _ENTRIES.get(key) is entry:
+        del _ENTRIES[key]
+        task = entry.loop.create_task(_close(entry))
+        _CLOSING.add(task)
+        task.add_done_callback(_closed)
+
+
+def _closed(task: asyncio.Task[None]) -> None:
+    _CLOSING.discard(task)
+    if not task.cancelled():
+        task.exception()  # closing is best effort; retrieve it so asyncio does not log it
+
+
+async def _close(entry: _Entry) -> None:
+    async with entry.lock:
+        await entry.backend.close()

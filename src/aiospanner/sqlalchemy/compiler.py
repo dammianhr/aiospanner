@@ -11,9 +11,13 @@ import re
 import uuid
 from typing import Any
 
+from google.cloud.spanner_v1 import TypeCode
+from google.cloud.spanner_v1.types import Type
 from sqlalchemy import exc, schema, true
 from sqlalchemy import types as sqltypes
 from sqlalchemy.sql import compiler
+
+from aiospanner.sqlalchemy.types import BYTES_MAX_LENGTH, STRING_MAX_LENGTH, spanner_param_type
 
 __all__ = [
     "RESERVED_WORDS",
@@ -22,6 +26,8 @@ __all__ = [
     "SpannerSQLCompiler",
     "SpannerTypeCompiler",
     "quote_string",
+    "render_literal",
+    "render_typed_literal",
 ]
 
 _BIND_TEMPLATE = "@%(name)s"
@@ -65,6 +71,7 @@ RESERVED_WORDS = frozenset(
         "for",
         "from",
         "full",
+        "graph_table",
         "group",
         "grouping",
         "groups",
@@ -100,7 +107,6 @@ RESERVED_WORDS = frozenset(
         "partition",
         "preceding",
         "proto",
-        "qualify",
         "range",
         "recursive",
         "respect",
@@ -127,7 +133,11 @@ RESERVED_WORDS = frozenset(
         "within",
     ]
 )
-"""GoogleSQL reserved keywords; identifiers that match one are quoted."""
+"""GoogleSQL reserved keywords; identifiers that match one are quoted.
+
+The list follows
+https://cloud.google.com/spanner/docs/reference/standard-sql/lexical#reserved_keywords.
+"""
 
 
 def quote_string(value: str) -> str:
@@ -195,6 +205,39 @@ def render_literal(value: Any) -> str:
     if isinstance(value, list | tuple):
         return "[" + ", ".join(render_literal(item) for item in value) + "]"
     raise exc.CompileError(f"no GoogleSQL literal for {type(value).__name__} values")
+
+
+def render_typed_literal(value: Any, spanner_type: Type | None) -> str:
+    """Render a value as a GoogleSQL literal of a known Spanner type.
+
+    Args:
+        value: The value as it would be bound as a parameter: ``JSON`` values
+            are already serialized to text.
+        spanner_type: The Spanner type of the value, or ``None`` when unknown.
+
+    Returns:
+        The literal SQL. ``JSON`` renders as ``JSON '...'`` and arrays carry
+        their element type (``ARRAY<FLOAT32>[...]``): an untyped ``[...]``
+        literal is ``ARRAY<FLOAT64>`` or ``ARRAY<INT64>``, which Spanner does not
+        coerce to other element types.
+
+    Raises:
+        sqlalchemy.exc.CompileError: For values without a literal form.
+    """
+    if value is None:
+        return "NULL"
+    if spanner_type is None:
+        return render_literal(value)
+    code = spanner_type.code
+    if code == TypeCode.JSON:
+        return f"JSON {quote_string(value if isinstance(value, str) else json.dumps(value))}"
+    if code == TypeCode.ARRAY:
+        element = spanner_type.array_element_type
+        items = ", ".join(render_typed_literal(item, element) for item in value)
+        return f"ARRAY<{TypeCode(element.code).name}>[{items}]"
+    if code == TypeCode.FLOAT32 and isinstance(value, float) and not math.isfinite(value):
+        return render_literal(value).replace("FLOAT64", "FLOAT32")
+    return render_literal(value)
 
 
 class SpannerIdentifierPreparer(compiler.IdentifierPreparer):
@@ -392,8 +435,22 @@ class SpannerSQLCompiler(compiler.SQLCompiler):
         return _cast_json(expression, binary.type)
 
     def render_literal_value(self, value: Any, type_: Any) -> str:
-        """Render a GoogleSQL literal for offline SQL and ``literal_binds``."""
-        return render_literal(value)
+        """Render a GoogleSQL literal for offline SQL and ``literal_binds``.
+
+        The value goes through the bind processor of its type first, so the
+        literal is what a bound parameter would send: enums as their stored
+        string, ``JSON`` serialized, vectors as typed arrays.
+        """
+        if value is None and not type_.should_evaluate_none:
+            return "NULL"
+        # The dialect implementation, not the declared type, decides both the
+        # conversion and the Spanner type: a variant or a TypeDecorator can
+        # swap the type for this dialect.
+        impl = type_.dialect_impl(self.dialect)
+        processor = impl.bind_processor(self.dialect)
+        if processor is not None:
+            value = processor(value)
+        return render_typed_literal(value, spanner_param_type(impl))
 
 
 def json_path(elements_: Any) -> str:
@@ -691,8 +748,6 @@ class SpannerTypeCompiler(compiler.GenericTypeCompiler):
 
     def visit_STRING(self, type_: Any, **kw: Any) -> str:
         """``STRING(N)`` or ``STRING(MAX)``."""
-        from aiospanner.sqlalchemy.types import STRING_MAX_LENGTH
-
         return self._sized("STRING", getattr(type_, "length", None), STRING_MAX_LENGTH)
 
     visit_VARCHAR = visit_NVARCHAR = visit_CHAR = visit_NCHAR = visit_TEXT = visit_CLOB = (
@@ -706,8 +761,6 @@ class SpannerTypeCompiler(compiler.GenericTypeCompiler):
 
     def visit_BYTES(self, type_: Any, **kw: Any) -> str:
         """``BYTES(N)`` or ``BYTES(MAX)``."""
-        from aiospanner.sqlalchemy.types import BYTES_MAX_LENGTH
-
         return self._sized("BYTES", getattr(type_, "length", None), BYTES_MAX_LENGTH)
 
     visit_BLOB = visit_BINARY = visit_VARBINARY = visit_BYTES

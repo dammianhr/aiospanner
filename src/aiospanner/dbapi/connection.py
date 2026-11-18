@@ -54,11 +54,14 @@ class AsyncConnection:
         backend: An open backend.
         release: Coroutine function called once on :meth:`close` to release the
             backend, or ``None`` when the caller owns it.
+        forget: Plain function called instead of ``release`` by :meth:`terminate`,
+            which cannot await.
     """
 
-    def __init__(self, backend: Backend, *, release: Any = None) -> None:
+    def __init__(self, backend: Backend, *, release: Any = None, forget: Any = None) -> None:
         self._backend = backend
         self._release = release
+        self._forget = forget
         self._autocommit = False
         self._read_only = False
         self._staleness: ReadOptions | None = None
@@ -238,8 +241,30 @@ class AsyncConnection:
         finally:
             self._closed = True
             release, self._release = self._release, None
+            self._forget = None
             if release is not None:
                 await release(self._backend)
+
+    def terminate(self) -> None:
+        """Mark the connection closed without awaiting. Idempotent.
+
+        For callers that cannot run a coroutine, such as a connection pool
+        discarding a connection outside the event loop. An open transaction is
+        not rolled back: Spanner releases its locks when the transaction idles
+        out. The reference to a shared backend is dropped; if it was the last
+        one, the backend closes in the background.
+        """
+        if self._closed:
+            return
+        self._closed = True
+        self._txn = None
+        self._snapshot = None
+        self._snapshot_cm = None
+        self._ddl.clear()
+        forget, self._forget = self._forget, None
+        self._release = None
+        if forget is not None:
+            forget(self._backend)
 
     async def __aenter__(self) -> Self:
         return self
