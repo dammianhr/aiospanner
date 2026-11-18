@@ -6,7 +6,7 @@ It runs on the official `google-cloud-spanner` client and depends only on that p
 
 ## Status
 
-Experimental. The package is not published and its API can change.
+Experimental. Pre-release builds are published on [TestPyPI](https://test.pypi.org/project/aiospanner/), and the API can change between them.
 
 | Area | State |
 |---|---|
@@ -22,21 +22,31 @@ Experimental. The package is not published and its API can change.
 
 ## Install
 
-aiospanner needs Python 3.11 or later. It is not on PyPI: install it from a checkout.
+aiospanner needs Python 3.11 or later. Install the pre-release from TestPyPI:
 
 ```bash
-pip install -e path/to/aiospanner
+pip install --pre --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ aiospanner
 ```
 
-Extras: `numpy` to bind numpy arrays as vectors, and `testing` for the pytest plugin.
+`--pre` selects the latest pre-release. The extra index is needed because the dependencies, such as `google-cloud-spanner` and `sqlalchemy`, are on PyPI, not TestPyPI.
+
+Extras, installed as `"aiospanner[numpy]"`:
+
+- `numpy`: bind numpy arrays as vectors and query parameters.
+- `testing`: the pytest plugin in `aiospanner.testing` (installs `pytest` and `pytest-asyncio`).
+- `fastapi` and `alembic`: reserved for integrations that are not implemented yet; today they only install FastAPI with `pydantic-settings`, and Alembic.
+
+To work on aiospanner itself, install it from a checkout as described in [CONTRIBUTING.md](https://github.com/dammianhr/aiospanner/blob/main/CONTRIBUTING.md).
 
 ## Quick start
 
-This example runs against the Spanner emulator, so it needs no Google Cloud project. Start the emulator from the repository root and point the client at it:
+This example runs against the Spanner emulator, so it needs no Google Cloud project. Start the emulator with Docker and point the client at it:
 
 ```bash
-docker compose -f docker/compose.yml up -d
+docker run -d -p 9010:9010 -p 9020:9020 gcr.io/cloud-spanner-emulator/emulator
 ```
+
+From a checkout, `docker compose -f docker/compose.yml up -d` starts the emulator version the tests use, pinned in [docker/compose.yml](https://github.com/dammianhr/aiospanner/blob/main/docker/compose.yml).
 
 ```bash
 export SPANNER_EMULATOR_HOST=localhost:9010
@@ -106,13 +116,17 @@ Two Spanner behaviors differ from other databases and shape how you use the dial
 - A SQLAlchemy connection opens a read-write transaction by default, and its reads take locks. Use a read-only connection for work that only reads.
 - Spanner aborts read-write transactions to resolve lock conflicts and expects you to run them again. Wrap units of work in `run_transaction`.
 
-[Transactions with SQLAlchemy](docs/transactions.md) covers both.
+[Transactions with SQLAlchemy](https://github.com/dammianhr/aiospanner/blob/main/docs/transactions.md) covers both.
 
 ## Documentation
 
-- [Transactions with SQLAlchemy](docs/transactions.md): read-only and autocommit connections, retries, schema changes, pool size.
-- [Data API](docs/data-api.md): queries, mutations, `BatchWrite`, partitioned DML and errors without an ORM.
-- [ARCHITECTURE.md](ARCHITECTURE.md): layers, where each thing lives and the invariants.
-- [ADR-0001](docs/decisions/0001-architecture.md): why the dialect and the DB-API are our own.
-- [ADR-0002](docs/decisions/0002-retry-priority.md): how a retried transaction keeps its lock priority.
-- [CONTRIBUTING.md](CONTRIBUTING.md): development setup, tests and conventions.
+- [Transactions with SQLAlchemy](https://github.com/dammianhr/aiospanner/blob/main/docs/transactions.md): read-only and autocommit connections, retries, schema changes, pool size.
+- [Data API](https://github.com/dammianhr/aiospanner/blob/main/docs/data-api.md): queries, mutations, `BatchWrite`, partitioned DML and errors without an ORM.
+- [ARCHITECTURE.md](https://github.com/dammianhr/aiospanner/blob/main/ARCHITECTURE.md): layers, where each thing lives and the invariants.
+- [ADR-0001](https://github.com/dammianhr/aiospanner/blob/main/docs/decisions/0001-architecture.md): why the dialect and the DB-API are our own.
+- [ADR-0002](https://github.com/dammianhr/aiospanner/blob/main/docs/decisions/0002-retry-priority.md): how a retried transaction keeps its lock priority.
+- [CONTRIBUTING.md](https://github.com/dammianhr/aiospanner/blob/main/CONTRIBUTING.md): development setup, tests and conventions.
+
+## License
+
+Apache-2.0. See [LICENSE](https://github.com/dammianhr/aiospanner/blob/main/LICENSE).

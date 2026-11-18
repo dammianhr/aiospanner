@@ -8,12 +8,13 @@ version = "0.1.0.dev1"
 description = "Async Cloud Spanner toolkit: SQLAlchemy 2 asyncio dialect, async DB-API and a data API for mutations, BatchWrite and partitioned DML."
 readme = "README.md"
 requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 authors = [{ name = "aiospanner contributors" }]
-keywords = ["spanner", "cloud-spanner", "sqlalchemy", "asyncio", "fastapi", "alembic", "vector-search"]
+keywords = ["spanner", "cloud-spanner", "sqlalchemy", "asyncio"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Framework :: AsyncIO",
-    "Framework :: FastAPI",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
@@ -30,6 +31,13 @@ dependencies = [
     "google-cloud-spanner>=3.71,<4",
     "sqlalchemy[asyncio]>=2.1.8,<2.2",
 ]
+
+[project.urls]
+Homepage = "https://github.com/dammianhr/aiospanner"
+Repository = "https://github.com/dammianhr/aiospanner"
+Issues = "https://github.com/dammianhr/aiospanner/issues"
+Changelog = "https://github.com/dammianhr/aiospanner/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/dammianhr/aiospanner/tree/main/docs"
 
 [project.optional-dependencies]
 fastapi = ["fastapi>=0.162,<1", "pydantic-settings>=2.16,<3"]
@@ -72,7 +80,7 @@ default-groups = ["dev"]
 packages = ["src/aiospanner"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/aiospanner", "tests", "README.md", "CHANGELOG.md"]
+include = ["src/aiospanner", "tests", "README.md", "CHANGELOG.md", "LICENSE"]
 
 [tool.ruff]
 line-length = 100
