@@ -1,0 +1,9 @@
+# Local Spanner emulator for the integration and compliance suites.
+# Start it with `docker compose -f docker/compose.yml up -d` and export
+# SPANNER_EMULATOR_HOST=localhost:9010 before running pytest.
+services:
+  spanner:
+    image: gcr.io/cloud-spanner-emulator/emulator:1.5.59
+    ports:
+      - "9010:9010"  # gRPC
+      - "9020:9020"  # REST
