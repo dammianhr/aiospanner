@@ -564,3 +564,57 @@ async def test_run_transaction_stops_at_the_timeout(engine: AsyncEngine) -> None
         with pytest.raises(exc.OperationalError):
             await run_transaction(engine, _insert_linked, timeout=-1)
     assert len(begun) == 1  # the deadline had passed: the first abort is raised
+
+
+async def test_isolation_level_follows_the_execution_option(engine: AsyncEngine) -> None:
+    async with engine.connect() as conn:
+        assert await conn.get_isolation_level() == "SERIALIZABLE"
+        repeatable = await conn.execution_options(isolation_level="REPEATABLE READ")
+        assert await repeatable.get_isolation_level() == "REPEATABLE READ"
+    async with engine.connect() as conn:
+        auto = await conn.execution_options(isolation_level="AUTOCOMMIT")
+        assert await auto.get_isolation_level() == "AUTOCOMMIT"
+    async with engine.connect() as conn:  # the pool reset the level
+        assert await conn.get_isolation_level() == "SERIALIZABLE"
+
+
+async def test_pre_ping_does_not_open_a_transaction(spanner_database_path) -> None:
+    engine = create_async_engine(
+        f"spanner+aiospanner:///{spanner_database_path}", pool_pre_ping=True
+    )
+    try:
+        for _ in range(2):  # the second checkout pings the pooled connection
+            async with engine.connect() as conn:
+                raw = await conn.get_raw_connection()
+                assert not raw.driver_connection.in_transaction
+                assert await conn.scalar(text("SELECT 1")) == 1
+    finally:
+        await engine.dispose()
+
+
+async def test_inspector_existence_checks_and_view_definition(engine: AsyncEngine) -> None:
+    def inspect_schema(sync_conn) -> dict:
+        inspector = inspect(sync_conn)
+        return {
+            "index": inspector.has_index("posts", "ix_posts_title"),
+            "no index": inspector.has_index("posts", "missing"),
+            "sequence": inspector.has_sequence("missing_sequence"),
+            "view": inspector.get_view_definition("recent_posts"),
+        }
+
+    async with engine.connect() as conn:
+        auto = await conn.execution_options(isolation_level="AUTOCOMMIT")
+        await auto.exec_driver_sql(
+            "CREATE VIEW recent_posts SQL SECURITY INVOKER AS "
+            "SELECT posts.id FROM posts WHERE posts.id > 0"
+        )
+        found = await auto.run_sync(inspect_schema)
+
+        def missing_view(sync_conn) -> None:
+            inspect(sync_conn).get_view_definition("no_such_view")
+
+        with pytest.raises(exc.NoSuchTableError):
+            await auto.run_sync(missing_view)
+
+    assert (found["index"], found["no index"], found["sequence"]) == (True, False, False)
+    assert "posts.id" in found["view"]
