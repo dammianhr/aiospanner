@@ -39,6 +39,9 @@ otel = ["opentelemetry-api>=1.45"]
 testing = ["pytest>=9.2", "pytest-asyncio>=1.4.1"]
 
 [project.entry-points."sqlalchemy.dialects"]
+# "spanner" lets SQLAlchemy validate spanner_* keyword arguments on tables,
+# columns and indexes; "spanner.aiospanner" serves spanner+aiospanner:// URLs.
+spanner = "aiospanner.sqlalchemy.dialect:SpannerDialect"
 "spanner.aiospanner" = "aiospanner.sqlalchemy.dialect:SpannerDialect"
 
 [dependency-groups]
@@ -89,7 +92,7 @@ ignore = [
 convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["D", "PT012"]
+"tests/**" = ["D", "PT012", "E501"]
 "examples/**" = ["D"]
 "docs/**" = ["D"]
 
@@ -99,6 +102,16 @@ strict = true
 warn_unreachable = true
 untyped_calls_exclude = ["google", "grpc"]
 files = ["src/aiospanner"]
+
+[[tool.mypy.overrides]]
+# Dialect code overrides SQLAlchemy internals whose typed signatures differ
+# across hooks; these modules keep strict checks except for override shapes.
+module = [
+    "aiospanner.sqlalchemy.compiler",
+    "aiospanner.sqlalchemy.dialect",
+    "aiospanner.sqlalchemy.reflection",
+]
+disable_error_code = ["override", "misc", "no-untyped-call", "assignment"]
 
 [[tool.mypy.overrides]]
 module = ["google.cloud.spanner_v1.*", "google.api_core.*", "google.auth.*", "google.rpc.*", "grpc", "grpc.*", "numpy.*"]

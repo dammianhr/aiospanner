@@ -1,0 +1,476 @@
+"""Async DB-API connection and cursor on top of a backend.
+
+The interface mirrors PEP 249 with coroutine methods, the shape SQLAlchemy's
+``AsyncAdapt_dbapi_connection`` expects. Statements are routed by kind:
+
+- Queries run in a single-use read-only transaction in autocommit mode, in a
+  multi-use snapshot when the connection is read-only, and in the read-write
+  transaction otherwise.
+- DML runs in the read-write transaction. In autocommit mode each statement
+  runs in its own transaction, retried on abort, or as partitioned DML when
+  ``autocommit_dml_mode`` is ``"partitioned_non_atomic"``.
+- DDL is buffered and applied with one ``update_ddl`` call at commit or before
+  the next non-DDL statement. Spanner cannot apply DDL and DML atomically, so
+  DDL after DML in the same transaction raises :class:`ProgrammingError`.
+"""
+
+from __future__ import annotations
+
+import collections
+from collections.abc import Awaitable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
+from types import TracebackType
+from typing import Any, Literal, Self, TypeVar
+
+from google.cloud.spanner_v1.types import Type
+
+from aiospanner.backends.base import (
+    Backend,
+    Priority,
+    ReadOnlyTransaction,
+    ReadOptions,
+    ReadWriteTransaction,
+    ResultSet,
+    Statement,
+    TransactionOptions,
+)
+from aiospanner.dbapi._statements import StatementKind, classify, split_statements
+from aiospanner.errors import InterfaceError, ProgrammingError, TransactionAbortedError
+
+__all__ = ["AsyncConnection", "AsyncCursor"]
+
+T = TypeVar("T")
+
+AutocommitDmlMode = Literal["transactional", "partitioned_non_atomic"]
+IsolationLevel = Literal["serializable", "repeatable_read"]
+
+_BATCH_DML_CHUNK = 500
+
+
+class AsyncConnection:
+    """An async DB-API connection to one Spanner database.
+
+    Args:
+        backend: An open backend.
+        release: Coroutine function called once on :meth:`close` to release the
+            backend, or ``None`` when the caller owns it.
+    """
+
+    def __init__(self, backend: Backend, *, release: Any = None) -> None:
+        self._backend = backend
+        self._release = release
+        self._autocommit = False
+        self._read_only = False
+        self._staleness: ReadOptions | None = None
+        self.request_priority: Priority | None = None
+        """Priority of the requests and commits of later transactions."""
+        self.transaction_tag: str | None = None
+        """Tag applied to the next read-write transaction."""
+        self.isolation_level: IsolationLevel | None = None
+        """Isolation of the next read-write transaction (``None`` is Spanner's default)."""
+        self.autocommit_dml_mode: AutocommitDmlMode = "transactional"
+        """How autocommit DML runs: one transaction each, or partitioned DML."""
+        self._txn: ReadWriteTransaction | None = None
+        self._snapshot_cm: AbstractAsyncContextManager[ReadOnlyTransaction] | None = None
+        self._snapshot: ReadOnlyTransaction | None = None
+        self._ddl: list[str] = []
+        self._aborted: TransactionAbortedError | None = None
+        self._closed = False
+
+    @property
+    def backend(self) -> Backend:
+        """The backend this connection runs on."""
+        return self._backend
+
+    @property
+    def in_transaction(self) -> bool:
+        """Whether a transaction, snapshot or DDL batch is pending."""
+        return self._txn is not None or self._snapshot is not None or bool(self._ddl)
+
+    @property
+    def autocommit(self) -> bool:
+        """Whether every statement commits on its own."""
+        return self._autocommit
+
+    @autocommit.setter
+    def autocommit(self, value: bool) -> None:
+        if value != self._autocommit and self.in_transaction:
+            raise ProgrammingError("cannot change autocommit while a transaction is pending")
+        self._autocommit = value
+
+    @property
+    def read_only(self) -> bool:
+        """Whether transactions are read-only snapshots."""
+        return self._read_only
+
+    @read_only.setter
+    def read_only(self, value: bool) -> None:
+        if value != self._read_only and self.in_transaction:
+            raise ProgrammingError("cannot change read_only while a transaction is pending")
+        self._read_only = value
+
+    @property
+    def staleness(self) -> ReadOptions | None:
+        """Staleness of read-only reads; ``None`` reads strongly."""
+        return self._staleness
+
+    @staleness.setter
+    def staleness(self, value: ReadOptions | Mapping[str, Any] | None) -> None:
+        if value is not None and not isinstance(value, ReadOptions):
+            value = ReadOptions(**dict(value))
+        if value != self._staleness and self._snapshot is not None:
+            raise ProgrammingError("cannot change staleness while a snapshot is open")
+        self._staleness = value
+
+    def cursor(self) -> AsyncCursor:
+        """Return a new cursor."""
+        self._check_open()
+        return AsyncCursor(self)
+
+    def _check_open(self) -> None:
+        if self._closed:
+            raise InterfaceError("the connection is closed")
+
+    def _transaction_options(self) -> TransactionOptions:
+        return TransactionOptions(
+            transaction_tag=self.transaction_tag,
+            priority=self.request_priority,
+            isolation_level=self.isolation_level,
+        )
+
+    def _read_options(self, request_tag: str | None) -> ReadOptions | None:
+        base = self._staleness
+        if base is None and request_tag is None and self.request_priority is None:
+            return None
+        return ReadOptions(
+            exact_staleness=base.exact_staleness if base else None,
+            max_staleness=base.max_staleness if base else None,
+            read_timestamp=base.read_timestamp if base else None,
+            min_read_timestamp=base.min_read_timestamp if base else None,
+            request_tag=request_tag,
+            priority=self.request_priority,
+        )
+
+    async def _read_write(self) -> ReadWriteTransaction:
+        if self._aborted is not None:
+            raise self._aborted
+        if self._txn is None:
+            self._txn = await self._backend.begin(self._transaction_options())
+        return self._txn
+
+    async def _read_only_snapshot(self) -> ReadOnlyTransaction:
+        if self._snapshot is None:
+            cm = self._backend.read_only_transaction(self._read_options(None))
+            self._snapshot = await cm.__aenter__()
+            self._snapshot_cm = cm
+        return self._snapshot
+
+    async def _guard(self, operation: Awaitable[T]) -> T:
+        try:
+            return await operation
+        except TransactionAbortedError as exc:
+            self._aborted = exc
+            raise
+
+    async def flush_ddl(self) -> None:
+        """Apply buffered DDL now.
+
+        Raises:
+            ProgrammingError: If the open read-write transaction already wrote.
+        """
+        if not self._ddl:
+            return
+        if self._txn is not None:
+            if self._txn.has_writes:
+                self._ddl.clear()
+                raise ProgrammingError(
+                    "Spanner cannot apply DDL and DML in one transaction; "
+                    "commit the DML before running DDL"
+                )
+            txn, self._txn = self._txn, None
+            await txn.rollback()
+        statements, self._ddl = self._ddl, []
+        await self._backend.update_ddl(statements)
+
+    async def commit(self) -> None:
+        """Apply buffered DDL and commit the read-write transaction.
+
+        Raises:
+            TransactionAbortedError: If Spanner aborted the transaction. Roll
+                back and retry the whole unit of work.
+        """
+        self._check_open()
+        try:
+            if self._aborted is not None:
+                raise self._aborted
+            await self.flush_ddl()
+            if self._txn is not None:
+                txn, self._txn = self._txn, None
+                await txn.commit()
+        finally:
+            await self._end()
+
+    async def rollback(self) -> None:
+        """Discard buffered DDL and roll the transaction back."""
+        if self._closed:
+            return
+        self._ddl.clear()
+        await self._end()
+
+    async def _end(self) -> None:
+        self._aborted = None
+        txn, self._txn = self._txn, None
+        cm, self._snapshot_cm = self._snapshot_cm, None
+        self._snapshot = None
+        try:
+            if txn is not None:
+                await txn.rollback()
+        finally:
+            if cm is not None:
+                await cm.__aexit__(None, None, None)
+
+    async def close(self) -> None:
+        """Roll back and release the backend. Idempotent."""
+        if self._closed:
+            return
+        try:
+            await self.rollback()
+        finally:
+            self._closed = True
+            release, self._release = self._release, None
+            if release is not None:
+                await release(self._backend)
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        await self.close()
+
+
+class AsyncCursor:
+    """An async DB-API cursor. Results are fully fetched at ``execute``."""
+
+    arraysize: int = 1
+
+    def __init__(self, connection: AsyncConnection) -> None:
+        self._connection = connection
+        self._rows: collections.deque[tuple[Any, ...]] = collections.deque()
+        self._types: dict[str, Type] = {}
+        self.description: list[tuple[Any, ...]] | None = None
+        self.rowcount: int = -1
+        self.lastrowid: None = None
+        self.request_tag: str | None = None
+        """Request tag for the next statement, cleared after it runs."""
+        self.statement_kind: StatementKind | None = None
+        """Kind of the next statement, set by the dialect; cleared after it runs."""
+        self.single_use_read: bool = False
+        """Run the next query in its own read-only transaction, outside any open one."""
+
+    @property
+    def connection(self) -> AsyncConnection:
+        """The connection that created this cursor."""
+        return self._connection
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        await self.close()
+
+    async def setinputsizes(self, sizes: Mapping[str, Type | None] | None = None) -> None:
+        """Declare Spanner types for the parameters of the next statement.
+
+        Args:
+            sizes: Parameter types by name. ``None`` values are ignored.
+        """
+        self._types = {name: t for name, t in (sizes or {}).items() if t is not None}
+
+    async def setoutputsize(self, size: int, column: int | None = None) -> None:
+        """Do nothing; required by PEP 249."""
+
+    def _take_statement_state(
+        self,
+    ) -> tuple[dict[str, Type], str | None, StatementKind | None, bool]:
+        state = (self._types, self.request_tag, self.statement_kind, self.single_use_read)
+        self._types, self.request_tag, self.statement_kind = {}, None, None
+        self.single_use_read = False
+        self._rows.clear()
+        self.description = None
+        self.rowcount = -1
+        return state
+
+    def _set_result(self, result: ResultSet) -> None:
+        self.description = [
+            (c.name, c.type.code if c.type is not None else None, None, None, None, None, None)
+            for c in result.columns
+        ] or None
+        self._rows = collections.deque(result.rows)
+        self.rowcount = result.row_count if result.row_count is not None else len(result.rows)
+
+    async def execute(self, operation: str, parameters: Mapping[str, Any] | None = None) -> None:
+        """Execute a statement.
+
+        Args:
+            operation: SQL with ``@name`` parameters.
+            parameters: Parameter values by name.
+
+        Raises:
+            ProgrammingError: For positional parameters, DML in a read-only
+                transaction, or DDL after DML in one transaction.
+            TransactionAbortedError: When Spanner aborts the transaction.
+        """
+        conn = self._connection
+        conn._check_open()
+        types, request_tag, kind, single_use = self._take_statement_state()
+        if parameters is not None and not isinstance(parameters, Mapping):
+            raise ProgrammingError("aiospanner uses named parameters: pass a mapping")
+        params = dict(parameters) if parameters else None
+        kind = kind or classify(operation)
+        backend = conn.backend
+
+        if kind is StatementKind.DDL:
+            statements = split_statements(operation)
+            if conn.autocommit:
+                await conn.flush_ddl()
+                await backend.update_ddl(statements)
+            else:
+                conn._ddl.extend(statements)
+            return
+
+        await conn.flush_ddl()
+
+        if kind is StatementKind.QUERY:
+            if conn.autocommit or single_use:
+                result = await backend.execute_query(
+                    operation, params, types, conn._read_options(request_tag)
+                )
+            elif conn.read_only:
+                snapshot = await conn._read_only_snapshot()
+                result = await snapshot.execute_sql(
+                    operation, params, types, request_tag=request_tag
+                )
+            else:
+                txn = await conn._read_write()
+                result = await conn._guard(
+                    txn.execute_sql(operation, params, types, request_tag=request_tag)
+                )
+            self._set_result(result)
+            return
+
+        if conn.read_only:
+            raise ProgrammingError("a read-only transaction cannot run DML")
+        returning = kind is StatementKind.DML_RETURNING
+
+        if conn.autocommit:
+            if not returning and conn.autocommit_dml_mode == "partitioned_non_atomic":
+                self.rowcount = await backend.execute_partitioned_dml(operation, params, types)
+                return
+
+            async def unit_of_work(txn: ReadWriteTransaction) -> ResultSet:
+                if returning:
+                    return await txn.execute_sql(operation, params, types, request_tag=request_tag)
+                count = await txn.execute_update(operation, params, types, request_tag=request_tag)
+                return ResultSet(row_count=count)
+
+            result = await backend.run_in_transaction(unit_of_work, conn._transaction_options())
+        else:
+            txn = await conn._read_write()
+            if returning:
+                result = await conn._guard(
+                    txn.execute_sql(operation, params, types, request_tag=request_tag)
+                )
+            else:
+                count = await conn._guard(
+                    txn.execute_update(operation, params, types, request_tag=request_tag)
+                )
+                result = ResultSet(row_count=count)
+        if returning:
+            self._set_result(result)
+        else:
+            self.rowcount = result.row_count if result.row_count is not None else -1
+
+    async def executemany(
+        self, operation: str, seq_of_parameters: Sequence[Mapping[str, Any]]
+    ) -> None:
+        """Execute a statement once per parameter set.
+
+        DML without ``THEN RETURN`` runs as batch DML, in chunks of 500
+        statements; anything else runs statement by statement.
+
+        Args:
+            operation: SQL with ``@name`` parameters.
+            seq_of_parameters: One mapping of parameter values per execution.
+        """
+        conn = self._connection
+        conn._check_open()
+        types, request_tag, kind, _ = self._take_statement_state()
+        kind = kind or classify(operation)
+        if kind is not StatementKind.DML:
+            total = 0
+            rows: list[tuple[Any, ...]] = []
+            for parameters in seq_of_parameters:
+                await self.setinputsizes(types)
+                self.statement_kind = kind
+                self.request_tag = request_tag
+                await self.execute(operation, parameters)
+                total += max(self.rowcount, 0)
+                rows.extend(self._rows)
+            self._rows = collections.deque(rows)
+            self.rowcount = total
+            return
+        if conn.read_only:
+            raise ProgrammingError("a read-only transaction cannot run DML")
+        await conn.flush_ddl()
+        statements = [Statement(operation, dict(p), types) for p in seq_of_parameters]
+        if not statements:
+            self.rowcount = 0
+            return
+
+        async def run_batches(txn: ReadWriteTransaction) -> int:
+            total = 0
+            for start in range(0, len(statements), _BATCH_DML_CHUNK):
+                counts = await txn.batch_update(statements[start : start + _BATCH_DML_CHUNK])
+                total += sum(counts)
+            return total
+
+        if conn.autocommit:
+            self.rowcount = await conn.backend.run_in_transaction(
+                run_batches, conn._transaction_options()
+            )
+        else:
+            txn = await conn._read_write()
+            self.rowcount = await conn._guard(run_batches(txn))
+
+    async def fetchone(self) -> tuple[Any, ...] | None:
+        """Return the next row, or ``None`` when there are no more."""
+        return self._rows.popleft() if self._rows else None
+
+    async def fetchmany(self, size: int | None = None) -> list[tuple[Any, ...]]:
+        """Return up to ``size`` rows (``arraysize`` by default)."""
+        count = min(size or self.arraysize, len(self._rows))
+        return [self._rows.popleft() for _ in range(count)]
+
+    async def fetchall(self) -> list[tuple[Any, ...]]:
+        """Return every remaining row."""
+        rows = list(self._rows)
+        self._rows.clear()
+        return rows
+
+    async def nextset(self) -> None:
+        """Spanner returns one result set per statement; always ``None``."""
+        return
+
+    async def close(self) -> None:
+        """Discard pending rows."""
+        self._rows.clear()
