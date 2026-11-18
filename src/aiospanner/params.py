@@ -20,7 +20,7 @@ import datetime as dt
 import decimal
 import json
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, cast
 
 from google.cloud.spanner_v1 import JsonObject, TypeCode, param_types
@@ -28,10 +28,10 @@ from google.cloud.spanner_v1.types import Type
 
 __all__ = [
     "infer_param_type",
-    "normalize_row",
-    "normalize_value",
     "prepare_params",
+    "row_normalizer",
     "to_spanner_value",
+    "value_normalizer",
 ]
 
 _SCALAR_TYPES: tuple[tuple[type, Type], ...] = (
@@ -46,6 +46,10 @@ _SCALAR_TYPES: tuple[tuple[type, Type], ...] = (
     (uuid.UUID, param_types.UUID),
     (JsonObject, param_types.JSON),
 )
+
+_PLAIN_TYPES = frozenset({int, float, bool, str, type(None), decimal.Decimal, dt.date, uuid.UUID})
+"""Exact types the client sends as they are. ``datetime`` is not one of them:
+naive values need a time zone."""
 
 
 def infer_param_type(value: Any) -> Type | None:
@@ -114,6 +118,12 @@ def to_spanner_value(value: Any, spanner_type: Type | None = None) -> Any:
         element_type = (
             spanner_type.array_element_type if code == TypeCode.ARRAY and spanner_type else None
         )
+        # An embedding has hundreds of elements, so an array of plain values is
+        # copied in one step. Elements declared JSON still become JsonObject.
+        if _PLAIN_TYPES.issuperset(map(type, value)) and (
+            element_type is None or element_type.code != TypeCode.JSON
+        ):
+            return list(value)
         return [to_spanner_value(item, element_type) for item in value]
     numpy_scalar = _numpy_scalar(value)
     if numpy_scalar is not None:
@@ -149,46 +159,75 @@ def prepare_params(
     return values, types or None
 
 
-def normalize_value(value: Any, spanner_type: Type | None) -> Any:
-    """Convert a value returned by the client to a plain Python value.
+def value_normalizer(spanner_type: Type | None) -> Callable[[Any], Any] | None:
+    """Return the function that converts the values of a column type, if any.
+
+    Reading a type costs far more than converting a value, so results resolve
+    the converter of each column once instead of inspecting the type per value.
 
     Args:
-        value: The value as returned by ``google-cloud-spanner``.
         spanner_type: The column type from the result set metadata.
 
     Returns:
-        ``bytes`` decoded from base64, ``JSON`` as plain Python objects, and
-        arrays normalized element by element. Other values are returned unchanged.
+        A function for ``BYTES`` (base64 to ``bytes``), ``JSON`` (to plain Python
+        objects) and ``ARRAY`` (to ``list``, converting the elements that need
+        it). ``None`` for types the client already returns as plain values.
     """
-    if value is None or spanner_type is None:
-        return value
+    if spanner_type is None:
+        return None
     code = spanner_type.code
     if code == TypeCode.BYTES:
-        return base64.b64decode(value)
+        return _bytes_value
     if code == TypeCode.JSON:
-        return _json_value(value)
+        return _json_value
     if code == TypeCode.ARRAY:
-        element_type = spanner_type.array_element_type
-        if element_type.code in (TypeCode.BYTES, TypeCode.JSON, TypeCode.ARRAY):
-            return [normalize_value(item, element_type) for item in value]
-        return list(value)
-    return value
+        convert = value_normalizer(spanner_type.array_element_type)
+        if convert is None:
+            return _list_value
+
+        def _array_value(value: Any) -> Any:
+            return None if value is None else [convert(item) for item in value]
+
+        return _array_value
+    return None
 
 
-def normalize_row(row: Sequence[Any], field_types: Sequence[Type | None]) -> tuple[Any, ...]:
-    """Normalize every value of a result row.
+def row_normalizer(
+    field_types: Sequence[Type | None],
+) -> Callable[[Sequence[Any]], tuple[Any, ...]]:
+    """Build the function that normalizes the rows of one result set.
 
     Args:
-        row: The row as returned by the client.
         field_types: The type of each column, in order.
 
     Returns:
-        The normalized row as a tuple.
+        A function from a row as returned by the client to a tuple of plain
+        Python values. It is ``tuple`` itself when no column needs conversion,
+        which is the common case.
     """
-    return tuple(
-        normalize_value(value, spanner_type)
-        for value, spanner_type in zip(row, field_types, strict=True)
-    )
+    converters = [
+        (index, convert)
+        for index, convert in enumerate(map(value_normalizer, field_types))
+        if convert is not None
+    ]
+    if not converters:
+        return tuple
+
+    def normalize(row: Sequence[Any]) -> tuple[Any, ...]:
+        values = list(row)
+        for index, convert in converters:
+            values[index] = convert(values[index])
+        return tuple(values)
+
+    return normalize
+
+
+def _bytes_value(value: Any) -> Any:
+    return None if value is None else base64.b64decode(value)
+
+
+def _list_value(value: Any) -> Any:
+    return value if value is None or type(value) is list else list(value)
 
 
 def _json_value(value: Any) -> Any:

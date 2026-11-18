@@ -27,10 +27,10 @@ from aiospanner.errors import backoff_delay, retry_delay_for, translate_error
 from aiospanner.limits import MAX_MUTATIONS_PER_COMMIT, BatchLimits, estimate_size, plan_batches
 from aiospanner.params import (
     infer_param_type,
-    normalize_row,
-    normalize_value,
     prepare_params,
+    row_normalizer,
     to_spanner_value,
+    value_normalizer,
 )
 
 
@@ -122,13 +122,69 @@ class TestParams:
         assert prepare_params(None) == (None, None)
 
     def test_normalize_bytes_json_and_arrays(self) -> None:
-        bytes_type = param_types.BYTES
-        assert normalize_value(base64.b64encode(b"hi"), bytes_type) == b"hi"
-        assert normalize_value(JsonObject({"a": 1}), param_types.JSON) == {"a": 1}
-        array_of_bytes = param_types.Array(param_types.BYTES)
-        assert normalize_value([base64.b64encode(b"a"), None], array_of_bytes) == [b"a", None]
-        assert normalize_row((1, None), [param_types.INT64, None]) == (1, None)
-        assert normalize_value((1.0, 2.0), param_types.Array(param_types.FLOAT32)) == [1.0, 2.0]
+        assert value_normalizer(param_types.BYTES)(base64.b64encode(b"hi")) == b"hi"
+        assert value_normalizer(param_types.JSON)(JsonObject({"a": 1})) == {"a": 1}
+        array_of_bytes = value_normalizer(param_types.Array(param_types.BYTES))
+        assert array_of_bytes([base64.b64encode(b"a"), None]) == [b"a", None]
+        array_of_floats = value_normalizer(param_types.Array(param_types.FLOAT32))
+        assert array_of_floats((1.0, 2.0)) == [1.0, 2.0]
+
+    @pytest.mark.parametrize(
+        "spanner_type",
+        [param_types.BYTES, param_types.JSON, param_types.Array(param_types.JSON)],
+    )
+    def test_normalizers_keep_null(self, spanner_type) -> None:
+        assert value_normalizer(spanner_type)(None) is None
+
+    @pytest.mark.parametrize(
+        "spanner_type",
+        [None, param_types.INT64, param_types.STRING, param_types.TIMESTAMP, param_types.UUID],
+    )
+    def test_plain_types_need_no_normalizer(self, spanner_type) -> None:
+        assert value_normalizer(spanner_type) is None
+
+    def test_array_of_plain_values_is_not_copied_when_already_a_list(self) -> None:
+        values = [1.0, 2.0]
+        assert value_normalizer(param_types.Array(param_types.FLOAT64))(values) is values
+
+    def test_rows_without_converted_columns_use_tuple_directly(self) -> None:
+        # The fast path matters: reading a Spanner type costs more than the conversion.
+        assert row_normalizer([param_types.INT64, param_types.STRING, None]) is tuple
+        assert row_normalizer([]) is tuple
+
+    def test_row_normalizer_converts_only_the_columns_that_need_it(self) -> None:
+        normalize = row_normalizer([param_types.INT64, param_types.BYTES, param_types.JSON])
+        row = [7, base64.b64encode(b"hi"), JsonObject([1, 2])]
+        assert normalize(row) == (7, b"hi", [1, 2])
+        assert normalize([None, None, None]) == (None, None, None)
+
+    def test_array_of_plain_values_is_copied_without_converting_elements(self) -> None:
+        vector = [0.5] * 768
+        sent = to_spanner_value(vector, param_types.Array(param_types.FLOAT32))
+        assert sent == vector
+        assert sent is not vector
+        assert to_spanner_value((1, None, 3)) == [1, None, 3]
+        assert to_spanner_value(["a", uuid.UUID(int=1), decimal.Decimal("1.5")]) == [
+            "a",
+            uuid.UUID(int=1),
+            decimal.Decimal("1.5"),
+        ]
+
+    def test_array_elements_that_need_conversion_are_still_converted(self) -> None:
+        naive = dt.datetime(2026, 1, 1, 12)
+        assert to_spanner_value([naive]) == [naive.replace(tzinfo=dt.UTC)]
+        assert to_spanner_value([b"a", None]) == [base64.b64encode(b"a"), None]
+        json_array = to_spanner_value([1, "x"], param_types.Array(param_types.JSON))
+        assert isinstance(json_array[0], JsonObject)
+
+    def test_array_of_numpy_scalars_is_converted_element_by_element(self) -> None:
+        np = pytest.importorskip("numpy")
+        # The client cannot send numpy scalars. Only exact built-in types take
+        # the fast path, so a list of them keeps the per-element conversion.
+        sent = to_spanner_value([np.float32(1.5), np.int64(2)])
+        assert [type(item) for item in sent] == [float, int]
+        typed = to_spanner_value([np.float32(1.5)], param_types.Array(param_types.FLOAT32))
+        assert [type(item) for item in typed] == [float]
 
 
 class TestLimits:
@@ -167,6 +223,8 @@ class TestLimits:
         assert estimate_size("ñ") == 2
         assert estimate_size(b"abc") == 8
         assert estimate_size([1.0, 2.0]) == 18
+        assert estimate_size([1.0] * 768) == 8 * 768 + 2
+        assert estimate_size([1, "ab", None]) == 8 + 2 + 1 + 2
         assert estimate_size({"a": 1}) == len('{"a": 1}')
 
 

@@ -151,6 +151,12 @@ async def test_streaming_and_snapshot(db: Database) -> None:
     assert (first.scalar(), second.scalar()) == (1200, 1199)
 
 
+async def test_streaming_converts_bytes_json_and_arrays(db: Database) -> None:
+    await db.insert("things", COLUMNS, [_row(7)])
+    rows = [row async for row in db.stream("SELECT data, meta, tags, id FROM things")]
+    assert rows == [(bytes([7, 255]), {"i": 7, "nested": [1, 2]}, ["a", "b"], 7)]
+
+
 async def test_transaction_commits_and_rolls_back(db: Database) -> None:
     options = TransactionOptions(transaction_tag="app=tests", priority="high")
     async with db.transaction(options) as txn:

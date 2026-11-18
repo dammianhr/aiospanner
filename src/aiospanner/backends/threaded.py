@@ -36,7 +36,7 @@ from aiospanner.backends.base import (
 )
 from aiospanner.config import DatabaseConfig
 from aiospanner.errors import InterfaceError, ProgrammingError
-from aiospanner.params import normalize_row, prepare_params
+from aiospanner.params import prepare_params, row_normalizer
 
 __all__ = ["ThreadedBackend"]
 
@@ -175,15 +175,15 @@ class ThreadedBackend(Backend):
 
         checkout, streamed, rows = await self._run(_open)
         try:
-            column_types: list[Type | None] | None = None
+            normalize: Callable[[Sequence[Any]], tuple[Any, ...]] | None = None
             while True:
                 chunk = await self._run(lambda: list(itertools.islice(rows, _STREAM_CHUNK)))
                 if not chunk:
                     break
-                if column_types is None:
-                    column_types = _common.field_types(streamed.fields)
+                if normalize is None:  # the metadata arrives with the first row
+                    normalize = row_normalizer(_common.field_types(streamed.fields))
                 for row in chunk:
-                    yield normalize_row(row, column_types)
+                    yield normalize(row)
         finally:
             await self._run(checkout.__exit__, None, None, None)
 
