@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from google.api_core import exceptions as gexc
+from google.auth import exceptions as auth_exc
 from google.cloud.spanner_v1 import JsonObject, RequestOptions, TypeCode, param_types
 
 from aiospanner import (
@@ -261,10 +262,59 @@ class TestErrors:
             (gexc.DeadlineExceeded("x"), OperationalError),
             (gexc.PermissionDenied("x"), ProgrammingError),
             (gexc.Unauthenticated("x"), OperationalError),
+            (auth_exc.DefaultCredentialsError("x"), OperationalError),
+            (auth_exc.RefreshError("x"), OperationalError),
+            (auth_exc.TransportError("x"), OperationalError),
+            # Also a ValueError or a TypeError: must not fall into the ProgrammingError branch.
+            (auth_exc.MalformedError("x"), OperationalError),
+            (auth_exc.InvalidType("x"), OperationalError),
         ],
     )
     def test_translate(self, exc: Exception, expected: type) -> None:
         assert isinstance(translate_error(exc), expected)
+
+    @pytest.mark.parametrize(
+        ("exc", "hint"),
+        [
+            (
+                auth_exc.DefaultCredentialsError("boom"),
+                "set up Application Default Credentials or pass credentials in the configuration",
+            ),
+            (
+                auth_exc.InvalidType("boom"),
+                "set up Application Default Credentials or pass credentials in the configuration",
+            ),
+            (
+                auth_exc.RefreshError("boom"),
+                "the credentials could not be refreshed; they may be expired or revoked",
+            ),
+            (
+                auth_exc.ReauthFailError("boom"),
+                "the credentials could not be refreshed; they may be expired or revoked",
+            ),
+            (auth_exc.TransportError("boom"), "could not reach the credentials endpoint"),
+            (auth_exc.TimeoutError("boom"), "could not reach the credentials endpoint"),
+            (auth_exc.MutualTLSChannelError("boom"), None),
+        ],
+    )
+    def test_translate_auth_error_keeps_message_and_adds_a_hint_per_class(
+        self, exc: Exception, hint: str | None
+    ) -> None:
+        translated = translate_error(exc)
+        assert isinstance(translated, OperationalError)
+        assert "boom" in str(translated)
+        assert str(translated) == (f"{exc} ({hint})" if hint else str(exc))
+
+    def test_refresh_error_caused_by_transport_error_gets_the_endpoint_hint(self) -> None:
+        try:
+            try:
+                raise auth_exc.TransportError("metadata server unreachable")
+            except auth_exc.TransportError as cause:
+                raise auth_exc.RefreshError("refresh failed") from cause
+        except auth_exc.RefreshError as exc:
+            translated = translate_error(exc)
+        assert isinstance(translated, OperationalError)
+        assert str(translated) == "refresh failed (could not reach the credentials endpoint)"
 
     def test_retry_delay_from_details(self) -> None:
         detail = SimpleNamespace(retry_delay=SimpleNamespace(seconds=1, nanos=500_000_000))

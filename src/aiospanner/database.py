@@ -120,6 +120,15 @@ class Database:
 
         Returns:
             This database, for chaining.
+
+        Raises:
+            aiospanner.errors.OperationalError: If ``google.auth`` raises while the
+                client is created, such as when no credentials are found (no
+                Application Default Credentials and no ``credentials`` in the
+                configuration); the ``google.auth`` exception is kept as
+                ``__cause__``.
+            aiospanner.errors.ConfigurationError: If ``SPANNER_EMULATOR_HOST``
+                contradicts the configured emulator host.
         """
         await self._backend.open()
         return self
@@ -144,7 +153,8 @@ class Database:
         """Run ``SELECT 1`` to check connectivity.
 
         Raises:
-            aiospanner.errors.OperationalError: If Spanner is unreachable.
+            aiospanner.errors.OperationalError: If Spanner is unreachable, or if
+                the call raises a ``google.auth`` exception directly.
             aiospanner.errors.ProgrammingError: If the caller is denied access
                 (missing IAM permission or database role) or the database does
                 not exist.

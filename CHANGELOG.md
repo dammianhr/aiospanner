@@ -13,6 +13,11 @@ All notable changes to this project are documented in this file. The format foll
 
 - The package metadata no longer lists the `fastapi`, `alembic` and `vector-search` keywords or the `Framework :: FastAPI` classifier. They come back with the integrations that implement them.
 
+### Fixed
+
+- A `google.auth` exception, such as `DefaultCredentialsError` when no credentials are found, raises `OperationalError` on both backends instead of escaping raw. It applies when `open()` creates the client and when a call to Spanner raises a `google.auth` exception directly; a token refresh that fails inside a gRPC call still surfaces as the gRPC status of that call. The message keeps the original text and adds a hint for missing credentials, a failed refresh or an unreachable credentials endpoint; the original exception is kept as `__cause__`. Code that caught `google.auth` exceptions should catch `OperationalError` and inspect `__cause__`. Through SQLAlchemy it surfaces as `sqlalchemy.exc.OperationalError`.
+- The native backend no longer translates exceptions raised by the caller's unit of work in `run_in_transaction` or by the block of a read-only transaction, matching the threaded backend: they propagate untouched. Errors of the statements inside, and of the client's begin, commit and snapshot calls, are still translated.
+
 ## [0.1.0.dev1] - 2026-11-18
 
 ### Added

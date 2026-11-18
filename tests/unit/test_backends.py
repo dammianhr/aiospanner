@@ -4,12 +4,14 @@ from types import SimpleNamespace
 
 import pytest
 from google.api_core import exceptions as gexc
+from google.auth import exceptions as auth_exc
 from google.cloud.spanner_v1 import RequestOptions
 
 from aiospanner import (
     DatabaseConfig,
     InterfaceError,
     Mutation,
+    OperationalError,
     ProgrammingError,
     ReadOptions,
     Statement,
@@ -136,13 +138,13 @@ class TestThreadedLifecycle:
                 created.append(self)
 
         def failing_client(**kwargs):
-            raise RuntimeError("no credentials")
+            raise RuntimeError("client construction failed")
 
         monkeypatch.setattr(threaded, "ThreadPoolExecutor", RecordingExecutor)
         monkeypatch.setattr(spanner_v1, "Client", failing_client)
         backend = ThreadedBackend(config())
 
-        with pytest.raises(RuntimeError, match="no credentials"):
+        with pytest.raises(RuntimeError, match="client construction failed"):
             await backend.open()
 
         assert len(created) == 1
@@ -163,6 +165,236 @@ class TestThreadedLifecycle:
         await backend.close()  # idempotent
 
         assert closed == [True]
+
+
+class FakeClient:
+    """A client whose instance resolves any database to a stub."""
+
+    def __init__(self, **kwargs) -> None:
+        self.kwargs = kwargs
+
+    def instance(self, name: str) -> "FakeClient":
+        return self
+
+
+class FakeAsyncClient(FakeClient):
+    async def database(self, name: str, database_role=None):
+        return SimpleNamespace(close=_noop)
+
+
+class FakeSyncClient(FakeClient):
+    def database(self, name: str, database_role=None):
+        return SimpleNamespace(sessions_manager=None)
+
+
+async def _noop() -> None:
+    return None
+
+
+class TestMissingCredentials:
+    """A ``google.auth`` error while building the client surfaces as ``OperationalError``."""
+
+    @staticmethod
+    def no_credentials(**kwargs):
+        raise auth_exc.DefaultCredentialsError("no adc")
+
+    async def test_native_open_raises_operational_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import google.cloud.spanner_v1 as spanner_v1
+
+        # The configuration has no emulator host, so the variable must not be set.
+        monkeypatch.delenv("SPANNER_EMULATOR_HOST", raising=False)
+        monkeypatch.setattr(spanner_v1, "AsyncClient", self.no_credentials)
+        backend = NativeBackend(config())
+
+        with pytest.raises(OperationalError, match="no adc") as caught:
+            await backend.open()
+
+        assert isinstance(caught.value.__cause__, auth_exc.DefaultCredentialsError)
+        assert backend._database is None
+
+        monkeypatch.setattr(spanner_v1, "AsyncClient", FakeAsyncClient)
+        await backend.open()
+        assert backend._database is not None
+        await backend.close()
+
+    async def test_threaded_open_raises_operational_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import google.cloud.spanner_v1 as spanner_v1
+
+        # The configuration has no emulator host, so the variable must not be set.
+        monkeypatch.delenv("SPANNER_EMULATOR_HOST", raising=False)
+        created: list[ThreadPoolExecutor] = []
+
+        class RecordingExecutor(ThreadPoolExecutor):
+            def __init__(self, *args, **kwargs) -> None:
+                super().__init__(*args, **kwargs)
+                created.append(self)
+
+        monkeypatch.setattr(threaded, "ThreadPoolExecutor", RecordingExecutor)
+        monkeypatch.setattr(spanner_v1, "Client", self.no_credentials)
+        backend = ThreadedBackend(config())
+
+        with pytest.raises(OperationalError, match="no adc") as caught:
+            await backend.open()
+
+        assert isinstance(caught.value.__cause__, auth_exc.DefaultCredentialsError)
+        assert len(created) == 1
+        assert created[0]._shutdown
+        assert backend._executor is None
+        assert backend._database is None
+
+        monkeypatch.setattr(spanner_v1, "Client", FakeSyncClient)
+        await backend.open()
+        assert backend._database is not None
+        assert len(created) == 2
+        assert not created[1]._shutdown
+        await backend.close()
+        assert created[1]._shutdown
+
+
+class FakeTxn:
+    """A read-write transaction for ``retry_transaction``: records rollbacks."""
+
+    transaction_id = None
+
+    def __init__(self) -> None:
+        self.rollbacks = 0
+
+    async def commit(self) -> None:
+        return None
+
+    async def rollback(self) -> None:
+        self.rollbacks += 1
+
+
+class AsyncCheckout:
+    """The client's async snapshot checkout: records what ``__aexit__`` receives."""
+
+    def __init__(self, enter_error: Exception | None = None) -> None:
+        self.enter_error = enter_error
+        self.exited_with: list[type | None] = []
+
+    async def __aenter__(self):
+        if self.enter_error is not None:
+            raise self.enter_error
+        return SimpleNamespace()
+
+    async def __aexit__(self, exc_type, exc, tb) -> None:
+        self.exited_with.append(exc_type)
+
+
+class SyncCheckout(AsyncCheckout):
+    def __enter__(self):
+        if self.enter_error is not None:
+            raise self.enter_error
+        return SimpleNamespace()
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.exited_with.append(exc_type)
+
+
+class TestUserErrorsPropagate:
+    """Both backends translate client errors, never what the caller's own code raises."""
+
+    @pytest.fixture(params=["native", "threaded"])
+    async def make_backend(self, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
+        """Build a backend of either kind whose client calls are fakes; close it afterwards."""
+        created: list = []
+
+        def make(checkout: AsyncCheckout):
+            if request.param == "native":
+                backend = NativeBackend(config())
+
+                async def run_in_transaction(func, **kwargs):
+                    return await func(AsyncTxn())  # the client re-raises what func raises
+
+                backend._database = SimpleNamespace(
+                    run_in_transaction=run_in_transaction,
+                    snapshot=lambda **kwargs: checkout,
+                    close=_noop,
+                )
+            else:
+                backend = ThreadedBackend(config())
+                backend._database = SimpleNamespace(snapshot=lambda **kwargs: checkout)
+                backend._executor = ThreadPoolExecutor(max_workers=1)  # the real _run translates
+
+                async def begin(options=None, *, retry_of=None):
+                    return FakeTxn()
+
+                monkeypatch.setattr(backend, "begin", begin)
+            created.append(backend)
+            return backend
+
+        yield make
+        for backend in created:
+            await backend.close()
+
+    @pytest.mark.parametrize(
+        "error",
+        [auth_exc.RefreshError("from the application"), ValueError("from the application")],
+    )
+    async def test_unit_of_work_error_is_not_translated(
+        self, make_backend, error: Exception
+    ) -> None:
+        backend = make_backend(SyncCheckout())
+
+        async def work(txn) -> None:
+            raise error
+
+        with pytest.raises(type(error)) as caught:
+            await backend.run_in_transaction(work)
+        assert caught.value is error
+
+    async def test_read_only_block_error_is_not_translated(self, make_backend) -> None:
+        checkout = SyncCheckout()
+        backend = make_backend(checkout)
+        error = gexc.NotFound("from the application")
+
+        with pytest.raises(gexc.NotFound) as caught:
+            async with backend.read_only_transaction():
+                raise error
+        assert caught.value is error
+        assert len(checkout.exited_with) == 1  # the session went back to the pool
+
+    async def test_snapshot_checkout_error_is_translated(self, make_backend) -> None:
+        checkout = SyncCheckout(enter_error=gexc.NotFound("Database not found"))
+        backend = make_backend(checkout)
+
+        with pytest.raises(ProgrammingError, match="Database not found"):
+            async with backend.read_only_transaction():
+                pass
+
+    async def test_native_client_errors_around_the_unit_of_work_are_translated(self) -> None:
+        backend = NativeBackend(config())
+
+        async def run_in_transaction(func, **kwargs):
+            await func(AsyncTxn())
+            raise gexc.ServiceUnavailable("commit failed")
+
+        backend._database = SimpleNamespace(run_in_transaction=run_in_transaction)
+
+        async def work(txn) -> None:
+            return None
+
+        with pytest.raises(OperationalError, match="commit failed"):
+            await backend.run_in_transaction(work)
+
+    async def test_native_abort_of_the_unit_of_work_stays_a_client_abort(self) -> None:
+        backend = NativeBackend(config())
+
+        async def run_in_transaction(func, **kwargs):
+            return await func(AsyncTxn())  # retries exhausted: the client re-raises the abort
+
+        backend._database = SimpleNamespace(run_in_transaction=run_in_transaction)
+
+        async def work(txn) -> None:
+            raise gexc.Aborted("conflict")
+
+        with pytest.raises(TransactionAbortedError):
+            await backend.run_in_transaction(work)
 
 
 STAMP = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
