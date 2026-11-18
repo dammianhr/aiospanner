@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- The package is licensed under the Apache License 2.0: a `LICENSE` file at the repository root, shipped in the wheel and the sdist, and the `license` and `license-files` metadata (`License-Expression: Apache-2.0`).
+- Project URLs in the package metadata: homepage, repository, issues, changelog and documentation.
+
+### Changed
+
+- The package metadata no longer lists the `fastapi`, `alembic` and `vector-search` keywords or the `Framework :: FastAPI` classifier. They come back with the integrations that implement them.
+
 ## [0.1.0.dev1] - 2026-11-18
 
 ### Added

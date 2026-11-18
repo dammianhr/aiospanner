@@ -1,6 +1,6 @@
 # AGENTS.md
 
-aiospanner is an async toolkit for Cloud Spanner: a SQLAlchemy 2.1 asyncio dialect (`spanner+aiospanner`), a data API for mutations and partitioned DML, vector search, Alembic integration and FastAPI dependencies. It depends only on `google-cloud-spanner` and `sqlalchemy[asyncio]`; everything else is an optional extra.
+aiospanner is an async toolkit for Cloud Spanner: a SQLAlchemy 2.1 asyncio dialect (`spanner+aiospanner`), an async DB-API, a data API for mutations and partitioned DML, a `Vector` column type and pytest helpers for the emulator. It depends only on `google-cloud-spanner` and `sqlalchemy[asyncio]`; everything else is an optional extra. The `fastapi` and `alembic` extras are reserved for integrations being added and only install those libraries today.
 
 ## Reading order
 
