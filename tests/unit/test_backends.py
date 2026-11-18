@@ -126,6 +126,8 @@ class TestThreadedLifecycle:
     ) -> None:
         import google.cloud.spanner_v1 as spanner_v1
 
+        # The configuration has no emulator host, so the variable must not be set.
+        monkeypatch.delenv("SPANNER_EMULATOR_HOST", raising=False)
         created: list[ThreadPoolExecutor] = []
 
         class RecordingExecutor(ThreadPoolExecutor):
