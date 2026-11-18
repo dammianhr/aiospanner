@@ -87,12 +87,6 @@ def parse_spanner_type(spanner_type: str) -> sqltypes.TypeEngine[Any]:
     return sqltypes.NullType()
 
 
-def _filter_clause(column: str, filter_names: Collection[str] | None) -> tuple[str, dict[str, Any]]:
-    if not filter_names:
-        return "", {}
-    return f" AND {column} IN UNNEST(:filter_names)", {"filter_names": list(filter_names)}
-
-
 class SpannerReflectionMixin:
     """Reflection methods mixed into :class:`~aiospanner.sqlalchemy.dialect.SpannerDialect`."""
 

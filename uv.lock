@@ -29,9 +29,6 @@ numpy = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
-otel = [
-    { name = "opentelemetry-api" },
-]
 testing = [
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -69,13 +66,12 @@ requires-dist = [
     { name = "fastapi", marker = "extra == 'fastapi'", specifier = ">=0.162,<1" },
     { name = "google-cloud-spanner", specifier = ">=3.71,<4" },
     { name = "numpy", marker = "extra == 'numpy'", specifier = ">=2.0" },
-    { name = "opentelemetry-api", marker = "extra == 'otel'", specifier = ">=1.45" },
     { name = "pydantic-settings", marker = "extra == 'fastapi'", specifier = ">=2.16,<3" },
     { name = "pytest", marker = "extra == 'testing'", specifier = ">=9.2" },
     { name = "pytest-asyncio", marker = "extra == 'testing'", specifier = ">=1.4.1" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.8,<2.2" },
 ]
-provides-extras = ["fastapi", "alembic", "numpy", "otel", "testing"]
+provides-extras = ["fastapi", "alembic", "numpy", "testing"]
 
 [package.metadata.requires-dev]
 dev = [

@@ -8,7 +8,6 @@ loop never blocks; concurrency is bounded by ``DatabaseConfig.max_workers``.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import itertools
 import sys
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
@@ -20,7 +19,7 @@ from typing import Any, TypeVar
 from google.cloud.spanner_v1.types import Type
 
 from aiospanner.backends import _common
-from aiospanner.backends._common import raise_batch_status, translating
+from aiospanner.backends._common import translating
 from aiospanner.backends.base import (
     Backend,
     BatchWriteResult,
@@ -35,7 +34,7 @@ from aiospanner.backends.base import (
     TransactionOptions,
 )
 from aiospanner.config import DatabaseConfig
-from aiospanner.errors import InterfaceError, ProgrammingError
+from aiospanner.errors import InterfaceError
 from aiospanner.params import prepare_params, row_normalizer
 
 __all__ = ["ThreadedBackend"]
@@ -195,12 +194,8 @@ class ThreadedBackend(Backend):
 
     @asynccontextmanager
     async def _read_only(self, options: ReadOptions | None) -> AsyncIterator[ReadOnlyTransaction]:
-        if options is not None and options.is_bounded:
-            raise ProgrammingError(
-                "max_staleness and min_read_timestamp are only valid for single-use reads"
-            )
-        kwargs = options.snapshot_kwargs() if options else {}
-        checkout = self.database.snapshot(multi_use=True, **kwargs)
+        kwargs = _common.multi_use_snapshot_kwargs(options)  # validates before connecting
+        checkout = self.database.snapshot(**kwargs)
         snapshot = await self._run(checkout.__enter__)
         try:
             yield _ThreadedReadOnly(self, snapshot, options)
@@ -250,12 +245,7 @@ class ThreadedBackend(Backend):
     ) -> list[BatchWriteResult]:
         """Apply independent mutation groups with ``BatchWrite``."""
         database = self.database
-        kwargs: dict[str, Any] = {}
-        req = _common.commit_request_options(options)
-        if req is not None:
-            kwargs["request_options"] = req
-        if options is not None and options.exclude_txn_from_change_streams:
-            kwargs["exclude_txn_from_change_streams"] = True
+        kwargs = _common.batch_write_kwargs(options)
 
         def _write() -> list[BatchWriteResult]:
             with database.mutation_groups() as mutation_groups:
@@ -323,7 +313,9 @@ class _ThreadedReadOnly(ReadOnlyTransaction):
         return await self._backend._run(_query)
 
 
-class _ThreadedReadWrite(ReadWriteTransaction):
+class _ThreadedReadWrite(_common.BaseReadWrite):
+    """Wraps a synchronous client ``Transaction``; every call runs in the thread pool."""
+
     def __init__(
         self,
         backend: ThreadedBackend,
@@ -331,21 +323,8 @@ class _ThreadedReadWrite(ReadWriteTransaction):
         options: TransactionOptions | None,
         release: Callable[[], Any],
     ) -> None:
+        super().__init__(txn, options, release)
         self._backend = backend
-        self._txn = txn
-        self._options = options
-        self._release: Callable[[], Any] | None = release
-        self._used = False
-        self._writes = False
-        self._done = False
-
-    @property
-    def has_writes(self) -> bool:
-        return self._writes
-
-    def _check_open(self) -> None:
-        if self._done:
-            raise InterfaceError("the transaction has already ended")
 
     async def execute_sql(
         self,
@@ -364,16 +343,13 @@ class _ThreadedReadWrite(ReadWriteTransaction):
                 sql,
                 params=values,
                 param_types=types,
-                request_options=_common.statement_request_options(self._options, request_tag),
+                request_options=self._statement_options(request_tag),
             )
             rows = list(streamed)
             return _common.result_set(streamed.fields, rows), getattr(streamed, "stats", None)
 
         result, stats = await self._backend._run(_query)
-        if stats is not None and "row_count_exact" in stats:
-            result.row_count = int(stats.row_count_exact)
-            self._writes = True
-        return result
+        return self._record_result(result, stats)
 
     async def execute_update(
         self,
@@ -392,7 +368,7 @@ class _ThreadedReadWrite(ReadWriteTransaction):
                 sql,
                 params=values,
                 param_types=types,
-                request_options=_common.statement_request_options(self._options, request_tag),
+                request_options=self._statement_options(request_tag),
             )
         )
         self._writes = True
@@ -400,64 +376,15 @@ class _ThreadedReadWrite(ReadWriteTransaction):
 
     async def batch_update(self, statements: Sequence[Statement]) -> list[int]:
         self._check_open()
-        prepared = []
-        for statement in statements:
-            values, types = prepare_params(statement.params, statement.param_types)
-            prepared.append((statement.sql, values or {}, types or {}))
+        prepared = _common.prepare_statements(statements)
         self._used = True
         status, counts = await self._backend._run(
-            partial(
-                self._txn.batch_update,
-                prepared,
-                request_options=_common.statement_request_options(self._options),
-            )
+            partial(self._txn.batch_update, prepared, request_options=self._statement_options())
         )
-        if counts:
-            self._writes = True
-        raise_batch_status(status, len(counts))
-        return [int(count) for count in counts]
+        return self._record_batch(status, counts)
 
-    def buffer(self, mutations: Sequence[Mutation]) -> None:
-        self._check_open()
-        if mutations:
-            self._used = True
-            self._writes = True
-            _common.apply_mutations(self._txn, mutations)
+    async def _client_commit(self, kwargs: dict[str, Any]) -> Any:
+        return await self._backend._run(partial(self._txn.commit, **kwargs))
 
-    async def commit(self) -> CommitResult:
-        self._check_open()
-        try:
-            if not self._used:
-                return CommitResult()
-            kwargs: dict[str, Any] = {}
-            req = _common.commit_request_options(self._options)
-            if req is not None:
-                kwargs["request_options"] = req
-            if self._options is not None and self._options.max_commit_delay is not None:
-                kwargs["max_commit_delay"] = self._options.max_commit_delay
-            try:
-                timestamp = await self._backend._run(partial(self._txn.commit, **kwargs))
-            except ValueError as exc:
-                # The client reports state errors, such as a transaction whose
-                # only statement failed and never began, with ValueError.
-                raise InterfaceError(f"cannot commit: {exc}") from exc
-            return CommitResult(commit_timestamp=timestamp)
-        finally:
-            await self._finish()
-
-    async def rollback(self) -> None:
-        if self._done:
-            return
-        try:
-            if self._used and self._txn.committed is None and not self._txn.rolled_back:
-                # Rollback is best effort: the server drops aborted transactions.
-                with contextlib.suppress(Exception):
-                    await self._backend._run(self._txn.rollback)
-        finally:
-            await self._finish()
-
-    async def _finish(self) -> None:
-        self._done = True
-        if self._release is not None:
-            release, self._release = self._release, None
-            await release()
+    async def _client_rollback(self) -> None:
+        await self._backend._run(self._txn.rollback)

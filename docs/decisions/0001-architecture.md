@@ -84,7 +84,7 @@ The design was validated against the Spanner emulator 1.5.59 with `google-cloud-
 
 ## Consequences
 
-- The dialect's SQL coverage is our responsibility. It is validated with `sqlalchemy.testing.suite`, and every skipped test is justified by a Spanner limitation in the dialect's `requirements.py`.
+- The dialect's SQL coverage is our responsibility. The plan is to validate it with `sqlalchemy.testing.suite`, justifying every skipped test by a Spanner limitation in the dialect's `requirements.py`. That compliance suite is not in the repository yet: today the dialect is covered by its own unit and integration tests.
 - The default backend uses an API that Google marks experimental. Only `aiospanner/backends/native.py` imports it, and the supported `google-cloud-spanner` range is `>=3.71,<4`.
 - A unit of work that hits `ABORTED` is retried as a whole by `run_transaction()`. Code with side effects outside the database must not run inside it.
 - DDL and DML cannot share a transaction. The DB-API enforces that instead of letting Spanner abort the commit.

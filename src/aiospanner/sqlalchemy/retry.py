@@ -28,13 +28,12 @@ from typing import Any, TypeVar, overload
 from sqlalchemy import exc
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker
 
+from aiospanner.backends.base import DEFAULT_TRANSACTION_TIMEOUT
 from aiospanner.errors import TransactionAbortedError, backoff_delay
 
 __all__ = ["is_aborted", "run_transaction"]
 
 T = TypeVar("T")
-
-DEFAULT_TIMEOUT = 120.0
 
 
 def is_aborted(error: BaseException) -> TransactionAbortedError | None:
@@ -77,7 +76,7 @@ async def run_transaction(
     target: async_sessionmaker[AsyncSession] | AsyncEngine,
     fn: Callable[[Any], Awaitable[T]],
     *,
-    timeout: float = DEFAULT_TIMEOUT,
+    timeout: float = DEFAULT_TRANSACTION_TIMEOUT,
     max_attempts: int | None = None,
 ) -> T:
     """Run ``fn`` in a transaction and commit, retrying from scratch when Spanner aborts.

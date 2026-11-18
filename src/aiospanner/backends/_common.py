@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator, Mapping, Sequence
+import contextlib
+from abc import abstractmethod
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any, TypeVar
 
@@ -13,24 +15,31 @@ from google.cloud.spanner_v1 import TransactionOptions as PbTransactionOptions
 from google.cloud.spanner_v1.types import Type
 
 from aiospanner.backends.base import (
+    DEFAULT_TRANSACTION_TIMEOUT,
     Backend,
     BatchWriteResult,
     Column,
+    CommitResult,
     Mutation,
     Priority,
     ReadOptions,
+    ReadWriteTransaction,
     ResultSet,
+    Statement,
     TransactionFn,
     TransactionOptions,
 )
 from aiospanner.config import DatabaseConfig
-from aiospanner.errors import TransactionAbortedError, backoff_delay, translate_error
-from aiospanner.params import row_normalizer, to_spanner_value
+from aiospanner.errors import (
+    InterfaceError,
+    ProgrammingError,
+    TransactionAbortedError,
+    backoff_delay,
+    translate_error,
+)
+from aiospanner.params import prepare_params, row_normalizer, to_spanner_value
 
 T = TypeVar("T")
-
-DEFAULT_TRANSACTION_TIMEOUT = 120.0
-"""Seconds a retried read-write transaction may run before the last abort is raised."""
 
 _PRIORITIES: Mapping[Priority, Any] = {
     "low": RequestOptions.Priority.PRIORITY_LOW,
@@ -142,6 +151,55 @@ def statement_request_options(
     return request_options(
         request_tag=request_tag, priority=options.priority if options is not None else None
     )
+
+
+def commit_kwargs(options: TransactionOptions | None) -> dict[str, Any]:
+    """Keyword arguments for ``Transaction.commit()``."""
+    kwargs: dict[str, Any] = {}
+    req = commit_request_options(options)
+    if req is not None:
+        kwargs["request_options"] = req
+    if options is not None and options.max_commit_delay is not None:
+        kwargs["max_commit_delay"] = options.max_commit_delay
+    return kwargs
+
+
+def batch_write_kwargs(options: TransactionOptions | None) -> dict[str, Any]:
+    """Keyword arguments for ``MutationGroups.batch_write()``."""
+    kwargs: dict[str, Any] = {}
+    req = commit_request_options(options)
+    if req is not None:
+        kwargs["request_options"] = req
+    if options is not None and options.exclude_txn_from_change_streams:
+        kwargs["exclude_txn_from_change_streams"] = True
+    return kwargs
+
+
+def multi_use_snapshot_kwargs(options: ReadOptions | None) -> dict[str, Any]:
+    """Keyword arguments for a multi-use ``Database.snapshot()``.
+
+    Raises:
+        ProgrammingError: If the options ask for bounded staleness, which
+            Spanner only allows in single-use reads.
+    """
+    if options is None:
+        return {"multi_use": True}
+    if options.is_bounded:
+        raise ProgrammingError(
+            "max_staleness and min_read_timestamp are only valid for single-use reads"
+        )
+    return {"multi_use": True, **options.snapshot_kwargs()}
+
+
+def prepare_statements(
+    statements: Sequence[Statement],
+) -> list[tuple[str, dict[str, Any], dict[str, Type]]]:
+    """Convert batch DML statements to the tuples ``Transaction.batch_update()`` takes."""
+    prepared = []
+    for statement in statements:
+        values, types = prepare_params(statement.params, statement.param_types)
+        prepared.append((statement.sql, values or {}, types or {}))
+    return prepared
 
 
 def configure_transaction(txn: Any, options: TransactionOptions | None) -> None:
@@ -323,3 +381,108 @@ def batch_write_result(response: Any) -> BatchWriteResult:
         message=getattr(status, "message", "") or "",
         commit_timestamp=getattr(response, "commit_timestamp", None) if code == 0 else None,
     )
+
+
+class BaseReadWrite(ReadWriteTransaction):
+    """State and lifecycle shared by the read-write transactions of both backends.
+
+    Subclasses run the statements, and implement :meth:`_client_commit` and
+    :meth:`_client_rollback` with their own way of calling the client.
+
+    Args:
+        txn: The client ``Transaction``.
+        options: The options the transaction was started with.
+        release: Coroutine function that gives the session back, called once
+            when the transaction ends, or ``None`` when the caller keeps it.
+    """
+
+    _rollback_errors: tuple[type[Exception], ...] = (Exception,)
+    """Errors a best-effort rollback swallows."""
+
+    def __init__(
+        self,
+        txn: Any,
+        options: TransactionOptions | None,
+        release: Callable[[], Awaitable[Any]] | None,
+    ) -> None:
+        self._txn = txn
+        self._options = options
+        self._release = release
+        self._used = False
+        self._writes = False
+        self._done = False
+
+    @property
+    def has_writes(self) -> bool:
+        return self._writes
+
+    def _check_open(self) -> None:
+        if self._done:
+            raise InterfaceError("the transaction has already ended")
+
+    def _statement_options(self, request_tag: str | None = None) -> RequestOptions | None:
+        return statement_request_options(self._options, request_tag)
+
+    def _record_result(self, result: ResultSet, stats: Any) -> ResultSet:
+        """Set the row count of a DML statement run through ``execute_sql``."""
+        if stats is not None and "row_count_exact" in stats:
+            result.row_count = int(stats.row_count_exact)
+            self._writes = True
+        return result
+
+    def _record_batch(
+        self, status: Any, counts: Sequence[Any], *, keep_aborted: bool = False
+    ) -> list[int]:
+        """Return the row counts of a batch, raising the error of a failed statement."""
+        if counts:
+            self._writes = True
+        raise_batch_status(status, len(counts), keep_aborted=keep_aborted)
+        return [int(count) for count in counts]
+
+    def buffer(self, mutations: Sequence[Mutation]) -> None:
+        self._check_open()
+        if mutations:
+            self._used = True
+            self._writes = True
+            apply_mutations(self._txn, mutations)
+
+    async def commit(self) -> CommitResult:
+        self._check_open()
+        try:
+            if not self._used:
+                return CommitResult()
+            try:
+                timestamp = await self._client_commit(commit_kwargs(self._options))
+            except ValueError as exc:
+                # The client reports state errors, such as a transaction whose
+                # only statement failed and never began, with ValueError.
+                raise InterfaceError(f"cannot commit: {exc}") from exc
+            return CommitResult(commit_timestamp=timestamp)
+        finally:
+            await self._finish()
+
+    async def rollback(self) -> None:
+        if self._done:
+            return
+        try:
+            if self._used and self._txn.committed is None and not self._txn.rolled_back:
+                # Rollback is best effort: an aborted or expired transaction is
+                # already gone on the server, and Spanner releases its locks.
+                with contextlib.suppress(*self._rollback_errors):
+                    await self._client_rollback()
+        finally:
+            await self._finish()
+
+    @abstractmethod
+    async def _client_commit(self, kwargs: dict[str, Any]) -> Any:
+        """Commit the client transaction and return the commit timestamp."""
+
+    @abstractmethod
+    async def _client_rollback(self) -> None:
+        """Roll the client transaction back."""
+
+    async def _finish(self) -> None:
+        self._done = True
+        if self._release is not None:
+            release, self._release = self._release, None
+            await release()

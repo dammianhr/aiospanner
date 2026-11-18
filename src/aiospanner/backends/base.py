@@ -21,6 +21,7 @@ from google.cloud.spanner_v1.types import Type
 from aiospanner.config import DatabaseConfig
 
 __all__ = [
+    "DEFAULT_TRANSACTION_TIMEOUT",
     "Backend",
     "BatchWriteResult",
     "Column",
@@ -37,6 +38,9 @@ __all__ = [
 ]
 
 T = TypeVar("T")
+
+DEFAULT_TRANSACTION_TIMEOUT = 120.0
+"""Seconds a retried read-write transaction may run before the last abort is raised."""
 
 Priority = Literal["low", "medium", "high"]
 MutationKind = Literal["insert", "update", "insert_or_update", "replace", "delete"]

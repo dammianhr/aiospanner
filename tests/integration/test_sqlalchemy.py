@@ -453,3 +453,26 @@ async def test_inspector_caches_existence_checks_until_cleared(engine: AsyncEngi
 
     async with engine.connect() as conn:
         assert await conn.run_sync(check) == (False, False, True, True)
+
+
+async def test_vector_indexes_are_reflected_apart_from_indexes(engine: AsyncEngine) -> None:
+    def reflect(sync_conn) -> tuple[list, list]:
+        dialect = sync_conn.dialect
+        return dialect.get_vector_indexes(sync_conn, "docs"), inspect(sync_conn).get_indexes("docs")
+
+    async with engine.connect() as conn:
+        auto = await conn.execution_options(isolation_level="AUTOCOMMIT")
+        await auto.exec_driver_sql(
+            "CREATE TABLE docs (id INT64 NOT NULL, title STRING(50), "
+            "embedding ARRAY<FLOAT32>(vector_length=>3) NOT NULL) PRIMARY KEY (id)"
+        )
+        await auto.exec_driver_sql(
+            "CREATE VECTOR INDEX docs_embedding ON docs (embedding) "
+            "STORING (title) OPTIONS (distance_type = 'COSINE')"
+        )
+        vector, regular = await auto.run_sync(reflect)
+
+    assert vector == [
+        {"name": "docs_embedding", "column_names": ["embedding"], "storing": ["title"]}
+    ]
+    assert regular == []

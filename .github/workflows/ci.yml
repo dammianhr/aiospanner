@@ -48,7 +48,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync --all-extras
-      - name: Unit, integration and compliance tests
+      - name: Unit and integration tests
         run: uv run pytest --cov --cov-report=term --cov-fail-under=90
 
   docs:
