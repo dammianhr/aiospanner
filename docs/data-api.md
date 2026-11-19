@@ -65,6 +65,8 @@ nearest = await db.execute(
 
 A numpy array of `float32` needs no declaration.
 
+A declared type also converts numbers of the other kind, which Spanner would reject: an `int` declared `FLOAT64` or `FLOAT32` is sent as a float, and a `float` declared `NUMERIC` as a `Decimal` rounded half away from zero to 9 decimal places from the float's shortest decimal representation, which can differ from `CAST(x AS NUMERIC)` in the last digit. Arrays of those types convert their elements the same way. Pass a `Decimal` to get exact values, or an error instead of rounding.
+
 ### Read several things at one point in time
 
 ```python

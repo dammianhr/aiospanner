@@ -9,11 +9,12 @@ import json
 import math
 import re
 import uuid
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 from google.cloud.spanner_v1 import TypeCode
 from google.cloud.spanner_v1.types import Type
-from sqlalchemy import exc, schema, true
+from sqlalchemy import exc, schema, true, util
 from sqlalchemy import types as sqltypes
 from sqlalchemy.sql import compiler
 
@@ -260,15 +261,71 @@ def render_typed_literal(value: Any, spanner_type: Type | None) -> str:
     return render_literal(value)
 
 
+_IDENTIFIER_ESCAPES = {
+    "\\": "\\\\",
+    "`": "\\`",
+    "\n": "\\n",
+    "\r": "\\r",
+    "\t": "\\t",
+    "\x00": "\\x00",
+}
+_IDENTIFIER_ESCAPE = re.compile("[\\\\`\n\r\t\x00]")
+_IDENTIFIER_UNESCAPE = re.compile(
+    r"\\([xX][0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[0-7]{3}|.)", re.DOTALL
+)
+_UNESCAPED_CHARACTERS = {
+    "a": "\a",
+    "b": "\b",
+    "f": "\f",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+    "v": "\v",
+}
+
+
+def _unescape_character(match: re.Match[str]) -> str:
+    r"""Decode one GoogleSQL escape sequence (the text after the backslash).
+
+    ``\xHH``, ``\uXXXX``, ``\UXXXXXXXX`` and ``\ooo`` (octal) give a code
+    point, the letters above a control character, and any other character
+    (a quote, ``?`` or a backslash) stands for itself.
+    """
+    sequence = match.group(1)
+    if len(sequence) == 1:
+        return _UNESCAPED_CHARACTERS.get(sequence, sequence)
+    if sequence[0] in "xXuU":
+        return chr(int(sequence[1:], 16))
+    return chr(int(sequence, 8))
+
+
 class SpannerIdentifierPreparer(compiler.IdentifierPreparer):
-    """Quotes identifiers with backticks when they are reserved or unusual."""
+    """Quotes identifiers with backticks when they are reserved or unusual.
+
+    A quoted GoogleSQL identifier takes the escape sequences of a string
+    literal, so backslashes, backticks and control characters inside a name
+    are escaped with a backslash; a name can never end its own quotes.
+    """
 
     reserved_words = RESERVED_WORDS
     illegal_initial_characters = compiler.ILLEGAL_INITIAL_CHARACTERS
     legal_characters = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
     def __init__(self, dialect: Any) -> None:
-        super().__init__(dialect, initial_quote="`", escape_quote="\\`")
+        super().__init__(dialect, initial_quote="`", escape_quote="`")
+        self.escape_to_quote = "\\`"
+
+    def _escape_identifier(self, value: str) -> str:
+        return _IDENTIFIER_ESCAPE.sub(lambda match: _IDENTIFIER_ESCAPES[match.group()], value)
+
+    def _unescape_identifier(self, value: str) -> str:
+        return _IDENTIFIER_UNESCAPE.sub(_unescape_character, value)
+
+    @util.memoized_property
+    def _r_identifiers(self) -> re.Pattern[str]:
+        # Splits "a.`b.c`" into its parts for unformat_identifiers(). Inside
+        # backticks, a backslash escapes the next character.
+        return re.compile(r"(?:(?:`((?:\\.|[^\\`])+)`|([^\.]+))(?=\.|$))+", re.DOTALL)
 
     def _requires_quotes(self, value: str) -> bool:
         lowered = value.lower()
@@ -279,13 +336,46 @@ class SpannerIdentifierPreparer(compiler.IdentifierPreparer):
         )
 
 
+_UNSAFE_BIND_NAME = re.compile(r"^(?=[0-9])|[^A-Za-z0-9_]")
+"""What a GoogleSQL parameter name cannot hold: a leading digit (matched as the
+empty string before it) or any character other than an ASCII letter, digit or
+underscore. Keywords are valid parameter names."""
+
+
+class _Underscores(Mapping[str, str]):
+    """Replacement of every match of ``_UNSAFE_BIND_NAME``: ``_``."""
+
+    def __getitem__(self, key: str) -> str:
+        return "_"
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(())
+
+    def __len__(self) -> int:
+        return 0
+
+
 class SpannerSQLCompiler(compiler.SQLCompiler):
-    """Compiles SQL expressions to GoogleSQL with ``@name`` parameters."""
+    """Compiles SQL expressions to GoogleSQL with ``@name`` parameters.
+
+    Parameter names come from column keys and ``bindparam()`` names, which can
+    hold any character. A name that GoogleSQL would not parse is rendered with
+    each disallowed character replaced by ``_`` and with ``_`` before a leading
+    digit; SQLAlchemy keeps the escaped names unique and uses them as the keys
+    of the parameters it sends.
+    """
 
     # SQLAlchemy assigns both attributes in __init__ from the dialect's
     # paramstyle; these data descriptors keep the GoogleSQL ``@name`` form.
     bindtemplate = property(lambda self: _BIND_TEMPLATE, lambda self, value: None)
     compilation_bindtemplate = property(lambda self: _BIND_TEMPLATE, lambda self, value: None)
+
+    @classmethod
+    def _init_bind_translate(cls) -> None:
+        # SQLAlchemy builds its pattern from bindname_escape_characters, a map of
+        # single characters; GoogleSQL needs an allowlist instead.
+        cls._bind_translate_re = _UNSAFE_BIND_NAME
+        cls._bind_translate_chars = _Underscores()
 
     def limit_clause(self, select: Any, **kw: Any) -> str:
         """Render ``LIMIT``/``OFFSET``; GoogleSQL needs a ``LIMIT`` before ``OFFSET``."""

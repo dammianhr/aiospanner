@@ -19,6 +19,7 @@ import base64
 import datetime as dt
 import decimal
 import json
+import math
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, cast
@@ -50,6 +51,15 @@ _SCALAR_TYPES: tuple[tuple[type, Type], ...] = (
 _PLAIN_TYPES = frozenset({int, float, bool, str, type(None), decimal.Decimal, dt.date, uuid.UUID})
 """Exact types the client sends as they are. ``datetime`` is not one of them:
 naive values need a time zone."""
+
+_FLOAT_CODES = frozenset({TypeCode.FLOAT64, TypeCode.FLOAT32})
+
+_NUMERIC_SCALE = 9
+"""Digits after the decimal point that a ``NUMERIC`` value keeps."""
+_NUMERIC_QUANTUM = decimal.Decimal(1).scaleb(-_NUMERIC_SCALE)
+_NUMERIC_CONTEXT = decimal.Context(prec=38, rounding=decimal.ROUND_HALF_UP)
+"""Rounding for ``NUMERIC`` values, independent of the caller's decimal context:
+38 digits of precision, as ``NUMERIC`` has, and half away from zero."""
 
 
 def infer_param_type(value: Any) -> Type | None:
@@ -96,7 +106,15 @@ def to_spanner_value(value: Any, spanner_type: Type | None = None) -> Any:
     Returns:
         The converted value: base64 for ``BYTES``, ``JsonObject`` for ``JSON``
         values given as ``dict`` or ``list``, plain ``list`` for numpy arrays,
-        and aware UTC ``datetime`` for naive datetimes.
+        and aware UTC ``datetime`` for naive datetimes. Under a declared
+        ``FLOAT64`` or ``FLOAT32`` type an ``int`` becomes a ``float``, and under
+        a declared ``NUMERIC`` type a ``float`` becomes a ``Decimal`` rounded
+        half away from zero to 9 decimal places from the float's shortest
+        decimal representation, which can differ from ``CAST(x AS NUMERIC)``
+        in the last digit; arrays of those types convert their elements the
+        same way. The client would otherwise send the number in a form Spanner
+        rejects. Pass a ``Decimal`` to get exact values, or an error instead
+        of rounding.
     """
     if value is None:
         return None
@@ -111,24 +129,85 @@ def to_spanner_value(value: Any, spanner_type: Type | None = None) -> Any:
         return JsonObject(dict(value))
     if isinstance(value, dt.datetime) and value.tzinfo is None:
         return value.replace(tzinfo=dt.UTC)
+    element_type = (
+        spanner_type.array_element_type if code == TypeCode.ARRAY and spanner_type else None
+    )
+    element_code = element_type.code if element_type is not None else None
     numpy_list = _numpy_tolist(value)
     if numpy_list is not None:
-        return numpy_list
+        return _coerce_numbers(numpy_list, set(map(type, numpy_list)), element_code)
     if isinstance(value, list | tuple):
-        element_type = (
-            spanner_type.array_element_type if code == TypeCode.ARRAY and spanner_type else None
-        )
         # An embedding has hundreds of elements, so an array of plain values is
         # copied in one step. Elements declared JSON still become JsonObject.
-        if _PLAIN_TYPES.issuperset(map(type, value)) and (
-            element_type is None or element_type.code != TypeCode.JSON
-        ):
-            return list(value)
+        kinds = set(map(type, value))
+        if _PLAIN_TYPES.issuperset(kinds) and element_code != TypeCode.JSON:
+            return _coerce_numbers(value, kinds, element_code)
         return [to_spanner_value(item, element_type) for item in value]
     numpy_scalar = _numpy_scalar(value)
     if numpy_scalar is not None:
-        return numpy_scalar
+        value = numpy_scalar
+    return _coerce_number(value, code)
+
+
+def _coerce_number(value: Any, code: TypeCode | None) -> Any:
+    """Give a number the Python type that the client encodes as ``code`` expects.
+
+    The client sends an ``int`` as a decimal string and a ``float`` as a JSON
+    number. Spanner parses a ``FLOAT64`` or ``FLOAT32`` parameter only from a
+    number and a ``NUMERIC`` parameter only from a string, so an ``int`` bound
+    to a float type or a ``float`` bound to ``NUMERIC`` is rejected unless it
+    is converted first. ``bool`` is left alone: it is an ``int`` subclass, but
+    not a number to Spanner.
+    """
+    kind = type(value)
+    if kind is int and code in _FLOAT_CODES:
+        return float(value)
+    if kind is float and code == TypeCode.NUMERIC:
+        return _float_to_numeric(value)
     return value
+
+
+def _coerce_numbers(
+    values: Sequence[Any], kinds: set[type], element_code: TypeCode | None
+) -> list[Any]:
+    """Apply :func:`_coerce_number` to the plain elements of an array.
+
+    Args:
+        values: The elements, all of plain types.
+        kinds: The types present in ``values``, already computed by the caller.
+        element_code: The declared element type code, or ``None``.
+
+    Returns:
+        A new list. Without anything to convert it is a plain copy, the fast
+        path for embeddings.
+    """
+    if (element_code in _FLOAT_CODES and int in kinds) or (
+        element_code == TypeCode.NUMERIC and float in kinds
+    ):
+        return [_coerce_number(item, element_code) for item in values]
+    return list(values)
+
+
+def _float_to_numeric(value: float) -> decimal.Decimal | float:
+    """Convert a ``float`` bound to ``NUMERIC`` to a ``Decimal``.
+
+    The conversion starts from the shortest decimal that round-trips the float
+    (its ``repr``), so ``0.1`` stays ``0.1`` instead of its binary expansion.
+    Digits past the ninth decimal place are rounded half away from zero; the
+    client would reject them otherwise. Rounding from the shortest
+    representation can differ from ``CAST(x AS NUMERIC)``, which rounds the
+    exact binary value, in the last digit (``1.5e-9`` gives ``0.000000002``
+    here and ``0.000000001`` there). ``NaN`` and infinities have no
+    ``NUMERIC`` value and are returned unchanged for Spanner to reject.
+    """
+    if not math.isfinite(value):
+        return value
+    # Building a Decimal from a string is exact and ignores the context.
+    number = decimal.Decimal(repr(value))
+    exponent = number.as_tuple().exponent
+    if isinstance(exponent, int) and exponent < -_NUMERIC_SCALE:
+        number = number.quantize(_NUMERIC_QUANTUM, context=_NUMERIC_CONTEXT)
+    return number
 
 
 def prepare_params(
