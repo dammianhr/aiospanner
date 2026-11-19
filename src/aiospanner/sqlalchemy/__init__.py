@@ -29,6 +29,14 @@ from aiospanner.sqlalchemy.types import (
     UUID,
     Vector,
 )
+from aiospanner.sqlalchemy.vector import (
+    approx_cosine_distance,
+    approx_dot_product,
+    approx_euclidean_distance,
+    cosine_distance,
+    dot_product,
+    euclidean_distance,
+)
 
 __all__ = [
     "ARRAY",
@@ -45,6 +53,12 @@ __all__ = [
     "UUID",
     "SpannerDialect",
     "Vector",
+    "approx_cosine_distance",
+    "approx_dot_product",
+    "approx_euclidean_distance",
+    "cosine_distance",
+    "dot_product",
+    "euclidean_distance",
     "force_index",
     "is_aborted",
     "run_transaction",

@@ -18,6 +18,7 @@ from google.cloud.spanner_v1 import param_types
 from google.cloud.spanner_v1.types import Type
 from sqlalchemy import types as sqltypes
 from sqlalchemy.engine.interfaces import Dialect
+from sqlalchemy.sql.operators import OperatorClass
 from sqlalchemy.sql.type_api import TypeEngine
 
 __all__ = [
@@ -142,6 +143,10 @@ class Vector(sqltypes.TypeEngine[list[float]]):
 
     __visit_name__ = "VECTOR"
     cache_ok = True
+    # IS [NOT] NULL, and the comparisons SQLAlchemy itself builds on columns
+    # (corresponding_column, ORM aliasing). Spanner cannot compare arrays: a
+    # query that does fails there, not here.
+    operator_classes = OperatorClass.BASE | OperatorClass.COMPARISON
 
     def __init__(self, dimensions: int, element: str = "FLOAT32") -> None:
         if dimensions < 1:

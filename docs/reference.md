@@ -32,6 +32,18 @@
 
 ::: aiospanner.sqlalchemy.types.Vector
 
+::: aiospanner.sqlalchemy.vector.cosine_distance
+
+::: aiospanner.sqlalchemy.vector.euclidean_distance
+
+::: aiospanner.sqlalchemy.vector.dot_product
+
+::: aiospanner.sqlalchemy.vector.approx_cosine_distance
+
+::: aiospanner.sqlalchemy.vector.approx_euclidean_distance
+
+::: aiospanner.sqlalchemy.vector.approx_dot_product
+
 ::: aiospanner.sqlalchemy.hints.force_index
 
 ::: aiospanner.sqlalchemy.hints.statement_hint
@@ -52,6 +64,7 @@
         - InternalError
         - InterfaceError
         - ConfigurationError
+        - InvalidVectorQueryError
 
 ## Testing
 
