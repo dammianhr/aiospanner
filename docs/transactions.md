@@ -169,6 +169,8 @@ Use keys generated in Python, such as the UUID of the `Singer` model above, for 
 
 Random keys also avoid the hotspots that sequential keys cause in Spanner; see [Schema design best practices](https://cloud.google.com/spanner/docs/schema-design).
 
+Every value is sent with the type of its column, whether SQLAlchemy inserts one row, runs `executemany` or sends several rows in one `INSERT` with `RETURNING`, as `session.add_all()` does. A list of Python floats therefore fits a `Vector` or `ARRAY(FLOAT32)` column, and a `dict` fits a `JSON` column. Numbers of the other kind are converted: an `int` for a `Float` or `FLOAT32` column is sent as a float, and a `float` for a `Numeric` column as a `Decimal` rounded half away from zero to 9 decimal places from the float's shortest decimal representation, which can differ from `CAST(x AS NUMERIC)` in the last digit. Pass a `Decimal` to get exact values, or an error instead of rounding.
+
 To insert or update in one statement, add the GoogleSQL prefix:
 
 ```python
@@ -240,6 +242,15 @@ async with Database.from_path(
 ```
 
 The engine never closes a backend it was given. Dispose the engine before the `Database` closes.
+
+## Name bound parameters
+
+GoogleSQL parameter names hold only ASCII letters, digits and underscores, so the dialect renders a column key or `bindparam()` name such as `"my-col"` as `@my_col`: any other character becomes `_`, and a leading digit gets a `_` before it. The keys you pass in Python do not change. When two names end up alike, SQLAlchemy appends `__<n>` to one of them.
+
+Two cases need names made of letters, digits and underscores only:
+
+- A bound parameter outside `VALUES` in a multi-row `INSERT`, such as one in `RETURNING`. Its escaped name can end up as `<column key>__<n>`, the name SQLAlchemy gives to row `n` of that column, and SQLAlchemy would overwrite its value with the row's. The dialect raises `CompileError` instead.
+- A `bindparam(..., literal_execute=True)`: SQLAlchemy fails with `KeyError` when its name needs escaping.
 
 ## What the dialect does not support
 

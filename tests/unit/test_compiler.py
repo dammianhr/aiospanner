@@ -31,6 +31,7 @@ from sqlalchemy import (
     TypeDecorator,
     UniqueConstraint,
     Uuid,
+    bindparam,
     delete,
     exc,
     func,
@@ -367,6 +368,75 @@ class TestReservedWords:
         assert dialect.identifier_preparer.quote("qualify") == "qualify"
 
 
+class TestIdentifierEscaping:
+    """Quoted GoogleSQL identifiers take the backslash escapes of string literals."""
+
+    preparer = dialect.identifier_preparer
+
+    @pytest.mark.parametrize(
+        ("name", "quoted"),
+        [
+            ("a`b", r"`a\`b`"),
+            ("a\\b", r"`a\\b`"),
+            ("a\\`b", r"`a\\\`b`"),  # an escaped backslash must not free the backtick
+            ("ends\\", r"`ends\\`"),
+            ("`", r"`\``"),
+            ("two\nlines\t\r\x00", r"`two\nlines\t\r\x00`"),
+        ],
+    )
+    def test_backticks_backslashes_and_control_characters_are_escaped(
+        self, name: str, quoted: str
+    ) -> None:
+        assert self.preparer.quote(name) == quoted
+
+    @pytest.mark.parametrize("name", ["a`b", "a\\b", "a\\`b", "ends\\", "x\ny\x00", "plain"])
+    def test_unescape_reverses_escape(self, name: str) -> None:
+        escaped = self.preparer._escape_identifier(name)
+        assert self.preparer._unescape_identifier(escaped) == name
+
+    @pytest.mark.parametrize(
+        ("escaped", "name"),
+        [
+            (r"\a\b\f\v", "\a\b\f\v"),
+            (r"\?\'\"", "?'\""),
+            (r"\101\x42\X43", "ABC"),
+            (r"\u00e9\U0001F600", "\u00e9\U0001f600"),
+        ],
+    )
+    def test_unescape_decodes_every_googlesql_escape(self, escaped: str, name: str) -> None:
+        assert self.preparer._unescape_identifier(escaped) == name
+
+    def test_unformat_identifiers_splits_escaped_names(self) -> None:
+        assert self.preparer.unformat_identifiers(r"`a\`.b`.`c\\`.d") == ["a`.b", "c\\", "d"]
+
+    def test_table_column_and_index_names_cannot_end_their_quotes(self) -> None:
+        local = MetaData()
+        table = Table(
+            "do`cs",
+            local,
+            Column("id", BigInteger, primary_key=True, autoincrement=False),
+            Column("ti`tle\\", String(10)),
+            Column("embedding", Vector(3)),
+        )
+        index = Index("ix`1", table.c["ti`tle\\"])
+        vector = Index(
+            "vx`1", table.c.embedding, spanner_vector=True, spanner_distance_type="COSINE"
+        )
+
+        assert ddl(CreateTable(table)) == (
+            r"CREATE TABLE `do\`cs` ( id INT64 NOT NULL, `ti\`tle\\` STRING(10), "
+            r"embedding ARRAY<FLOAT32>(vector_length=>3) ) PRIMARY KEY (id)"
+        )
+        assert ddl(CreateIndex(index)) == r"CREATE INDEX `ix\`1` ON `do\`cs` (`ti\`tle\\`)"
+        assert ddl(CreateIndex(vector)) == (
+            r"CREATE VECTOR INDEX `vx\`1` ON `do\`cs` (embedding) "
+            "WHERE embedding IS NOT NULL OPTIONS (distance_type = 'COSINE')"
+        )
+        assert sql(select(table.c["ti`tle\\"].label("a`b"))) == (
+            r"SELECT `do\`cs`.`ti\`tle\\` AS `a\`b` FROM `do\`cs`"
+        )
+
+
 class TestConnectArgs:
     URL = "spanner+aiospanner:///projects/p/instances/i/databases/d"
 
@@ -390,3 +460,72 @@ class TestConnectArgs:
 
         with pytest.raises(exc.ArgumentError):
             dialect.create_connect_args(make_url(f"{self.URL}?{query}"))
+
+
+class TestBindNames:
+    """Parameter names are made of ASCII letters, digits and underscores."""
+
+    @pytest.mark.parametrize(
+        ("key", "rendered"),
+        [
+            ("a`b,c", "a_b_c"),
+            ("my col", "my_col"),
+            ("my-col", "my_col"),
+            ("a.b", "a_b"),
+            ("caf\u00e9", "caf_"),
+            ("1st", "_1st"),
+            ("@x", "_x"),
+            ("select", "select"),  # keywords are valid parameter names
+        ],
+    )
+    def test_column_keys_render_safe_parameter_names(self, key: str, rendered: str) -> None:
+        table = Table("t", MetaData(), Column("v", String(5), key=key))
+        compiled = insert(table).compile(dialect=dialect)
+        assert compiled.string == f"INSERT INTO t (v) VALUES (@{rendered})"
+        assert compiled.construct_params({key: "x"}) == {rendered: "x"}
+
+    def test_names_that_escape_alike_stay_distinct(self) -> None:
+        table = Table(
+            "t",
+            MetaData(),
+            Column("a", String(5), key="a-b"),
+            Column("b", String(5), key="a.b"),
+            Column("c", String(5), key="a_b"),
+        )
+        compiled = insert(table).compile(dialect=dialect)
+        params = compiled.construct_params({"a-b": 1, "a.b": 2, "a_b": 3})
+        assert sorted(params.values()) == [1, 2, 3]
+        for name in params:
+            assert re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name), name
+            assert f"@{name}" in compiled.string
+
+    def test_bindparam_names_are_escaped_too(self) -> None:
+        compiled = (
+            select(parents.c.id)
+            .where(parents.c.name == bindparam("the name"))
+            .compile(dialect=dialect)
+        )
+        assert compiled.string.endswith("WHERE parents.name = @the_name")
+        assert compiled.construct_params({"the name": "x"}) == {"the_name": "x"}
+
+
+class TestForceIndex:
+    @pytest.mark.parametrize(
+        ("index", "rendered"),
+        [
+            ("ix_name", "ix_name"),
+            ("_BASE_TABLE", "_BASE_TABLE"),
+            ("where", "`where`"),
+            ("ix}; DROP", r"`ix}; DROP`"),
+            ("a`b", r"`a\`b`"),
+            ("100%", "`100%`"),
+        ],
+    )
+    def test_index_names_are_quoted(self, index: str, rendered: str) -> None:
+        assert sql(force_index(select(parents.c.id), parents, index)) == (
+            f"SELECT parents.id FROM parents@{{FORCE_INDEX={rendered}}}"
+        )
+
+    def test_empty_index_name_is_rejected(self) -> None:
+        with pytest.raises(exc.ArgumentError, match="index name"):
+            force_index(select(parents.c.id), parents, "")

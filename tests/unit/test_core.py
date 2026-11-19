@@ -129,6 +129,83 @@ class TestParams:
         assert types["b"].code == TypeCode.INT64
         assert prepare_params(None) == (None, None)
 
+    @pytest.mark.parametrize("declared", [param_types.FLOAT64, param_types.FLOAT32])
+    def test_int_under_a_float_type_becomes_a_float(self, declared) -> None:
+        converted = to_spanner_value(3, declared)
+        assert converted == 3.0
+        assert type(converted) is float
+
+    @pytest.mark.parametrize("element", [param_types.FLOAT64, param_types.FLOAT32])
+    def test_ints_in_a_float_array_become_floats(self, element) -> None:
+        converted = to_spanner_value((1, 2.5, None), param_types.Array(element))
+        assert converted == [1.0, 2.5, None]
+        assert [type(item) for item in converted] == [float, float, type(None)]
+
+    def test_numpy_ints_under_float_types_become_floats(self) -> None:
+        np = pytest.importorskip("numpy")
+        scalar = to_spanner_value(np.int64(4), param_types.FLOAT64)
+        assert scalar == 4.0
+        assert type(scalar) is float
+        array = to_spanner_value(np.array([1, 2]), param_types.Array(param_types.FLOAT32))
+        assert [type(item) for item in array] == [float, float]
+
+    def test_float_under_numeric_becomes_its_shortest_decimal(self) -> None:
+        assert to_spanner_value(0.1, param_types.NUMERIC) == decimal.Decimal("0.1")
+        assert to_spanner_value(-2.5, param_types.NUMERIC) == decimal.Decimal("-2.5")
+
+    def test_float_under_numeric_rounds_half_away_from_zero_to_nine_places(self) -> None:
+        assert to_spanner_value(1 / 3, param_types.NUMERIC) == decimal.Decimal("0.333333333")
+        assert to_spanner_value(-2.0000000005, param_types.NUMERIC) == decimal.Decimal(
+            "-2.000000001"
+        )
+
+    def test_float_under_numeric_rounds_from_its_shortest_representation(self) -> None:
+        # CAST(1.5e-9 AS NUMERIC) rounds the binary value, just below 1.5e-9, down.
+        assert to_spanner_value(1.5e-9, param_types.NUMERIC) == decimal.Decimal("0.000000002")
+        assert to_spanner_value(1e28, param_types.NUMERIC) == decimal.Decimal("1E+28")
+
+    @pytest.mark.parametrize("trap_inexact", [False, True])
+    def test_numeric_rounding_ignores_the_callers_decimal_context(self, trap_inexact) -> None:
+        with decimal.localcontext() as context:
+            context.prec = 10
+            context.traps[decimal.Inexact] = trap_inexact
+            converted = to_spanner_value(12345.6789012345, param_types.NUMERIC)
+        assert converted == decimal.Decimal("12345.678901235")
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf")])
+    def test_non_finite_float_under_numeric_is_left_for_spanner_to_reject(self, value) -> None:
+        converted = to_spanner_value(value, param_types.NUMERIC)
+        assert type(converted) is float
+
+    def test_floats_in_a_numeric_array_become_decimals(self) -> None:
+        converted = to_spanner_value(
+            [0.25, decimal.Decimal("1.5"), 3, None], param_types.Array(param_types.NUMERIC)
+        )
+        assert converted == [decimal.Decimal("0.25"), decimal.Decimal("1.5"), 3, None]
+        assert type(converted[0]) is decimal.Decimal
+
+    @pytest.mark.parametrize(
+        ("value", "declared", "expected_type"),
+        [
+            (True, param_types.FLOAT64, bool),  # bool is an int subclass, not a number here
+            (3, param_types.INT64, int),
+            (3, param_types.NUMERIC, int),  # the client sends ints as strings: NUMERIC parses them
+            (3, None, int),
+            (2.5, param_types.FLOAT64, float),
+            (2.5, None, float),
+        ],
+    )
+    def test_other_numbers_are_unchanged(self, value, declared, expected_type) -> None:
+        converted = to_spanner_value(value, declared)
+        assert converted == value
+        assert type(converted) is expected_type
+
+    def test_plain_float_array_is_copied_without_conversion(self) -> None:
+        embedding = [0.5, 1.5]
+        converted = to_spanner_value(embedding, param_types.Array(param_types.FLOAT32))
+        assert converted == embedding
+        assert converted is not embedding
+
     def test_normalize_bytes_json_and_arrays(self) -> None:
         assert value_normalizer(param_types.BYTES)(base64.b64encode(b"hi")) == b"hi"
         assert value_normalizer(param_types.JSON)(JsonObject({"a": 1})) == {"a": 1}

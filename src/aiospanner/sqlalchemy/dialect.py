@@ -32,8 +32,8 @@ transaction (reflection uses it, because Spanner does not allow
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any
+from collections.abc import Iterator, Mapping
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import exc, pool, util
 from sqlalchemy.connectors.asyncio import (
@@ -59,6 +59,16 @@ from aiospanner.sqlalchemy.compiler import (
     SpannerTypeCompiler,
 )
 from aiospanner.sqlalchemy.reflection import SpannerReflectionMixin
+
+if TYPE_CHECKING:
+    from sqlalchemy.engine import Connection
+    from sqlalchemy.engine.interfaces import (
+        DBAPICursor,
+        ExecutionContext,
+        _DBAPIMultiExecuteParams,
+        _GenericSetInputSizesType,
+    )
+    from sqlalchemy.sql.compiler import _InsertManyValuesBatch
 
 __all__ = ["SpannerDialect"]
 
@@ -225,6 +235,84 @@ class SpannerExecutionContext(default.DefaultExecutionContext):
         )
 
 
+def _batch_parameter_key(name: str, declared: Mapping[str, Any], batch_size: int) -> str:
+    """Return the statement parameter that a parameter of a multi-row batch comes from.
+
+    SQLAlchemy renames the parameters of each VALUES row to ``<key>__<row>``;
+    parameters outside VALUES keep their name. A row name wins over a declared
+    parameter of the same spelling, as in SQLAlchemy: with columns ``a`` and
+    ``a__1``, the parameter ``a__1`` of a two-row batch is row 1 of ``a``, and
+    ``a__1__0`` is row 0 of ``a__1``.
+
+    Args:
+        name: A parameter name of the batch.
+        declared: The declared statement parameters.
+        batch_size: The number of rows in the batch.
+
+    Returns:
+        The statement parameter name, which may not be declared.
+    """
+    prefix, _, row = name.rpartition("__")
+    if prefix in declared and row.isdecimal() and int(row) < batch_size:
+        return prefix
+    return name
+
+
+def _is_row_at_a_time(batch: _InsertManyValuesBatch) -> bool:
+    """Whether SQLAlchemy sends this batch as the statement with one row's parameters.
+
+    Such a batch executes one of the original parameter sets as it is, so its
+    names are the statement's own; a multi-row batch gets a new mapping.
+    """
+    return len(batch.batch) == 1 and batch.replaced_parameters is batch.batch[0]
+
+
+def _check_row_name_collisions(
+    context: ExecutionContext, parameters: _DBAPIMultiExecuteParams, batch_size: int
+) -> None:
+    """Refuse a multi-row INSERT in which a row parameter would replace another one.
+
+    SQLAlchemy names row ``i`` of a VALUES parameter ``<key>__<i>``, and also
+    makes escaped bound parameter names unique by appending ``__<n>``. When a
+    parameter outside VALUES (for example in ``RETURNING``) ends up named like
+    a row parameter, SQLAlchemy 2.1 silently overwrites its value with the
+    row's, and the statement returns wrong results. This finds that case from
+    the compiled VALUES keys and the statement's parameter names.
+
+    Args:
+        context: The execution context of the INSERT.
+        parameters: The parameter sets, keyed by the names in the SQL.
+        batch_size: The number of rows in the batch about to run.
+
+    Raises:
+        sqlalchemy.exc.CompileError: On a collision.
+    """
+    first = parameters[0] if parameters else None
+    if not isinstance(first, Mapping):
+        return
+    compiled: Any = context.compiled
+    imv = getattr(compiled, "_insertmanyvalues", None)
+    if imv is None:
+        return
+    escaped: Mapping[str, str] = compiled.escaped_bind_names or {}
+    values_keys = {
+        escaped.get(key, key) for *_, bind_keys in imv.insert_crud_params for key in bind_keys
+    }
+    for name in first:
+        if name in values_keys:
+            continue
+        prefix, _, row = name.rpartition("__")
+        if prefix in values_keys and row.isdecimal() and int(row) < batch_size:
+            original = next((key for key, value in escaped.items() if value == name), name)
+            raise exc.CompileError(
+                f"the bound parameter {original!r} is sent as @{name}, the name of row "
+                f"{row} of the VALUES parameter @{prefix} in a multi-row INSERT, so its "
+                "value would be replaced. Rename the bound parameter using letters, "
+                f"digits and underscores, not in the form {prefix}__<number>, or insert "
+                "the rows one at a time"
+            )
+
+
 class SpannerDialect(SpannerReflectionMixin, default.DefaultDialect):
     """SQLAlchemy 2.1 asyncio dialect for Cloud Spanner (GoogleSQL)."""
 
@@ -376,6 +464,57 @@ class SpannerDialect(SpannerReflectionMixin, default.DefaultDialect):
     def do_set_input_sizes(self, cursor: Any, list_of_tuples: Any, context: Any) -> None:
         """Pass the Spanner type of every parameter to the cursor."""
         cursor.setinputsizes({key: dbtype for key, dbtype, _ in list_of_tuples})
+
+    def _deliver_insertmanyvalues_batches(
+        self,
+        connection: Connection,
+        cursor: DBAPICursor,
+        statement: str,
+        parameters: _DBAPIMultiExecuteParams,
+        generic_setinputsizes: _GenericSetInputSizesType | None,
+        context: ExecutionContext,
+    ) -> Iterator[_InsertManyValuesBatch]:
+        """Key the input sizes of each insertmanyvalues batch by its real parameter names.
+
+        Workaround for SQLAlchemy 2.1 (private API; the dependency is pinned
+        below 2.2): for named paramstyles, ``SQLCompiler`` renames the bound
+        parameters of row ``i`` of a batch to ``<key>__<i>`` but names their
+        input sizes ``<key>_<i>``. The names never match, so every value of a
+        multi-row ``INSERT`` would reach Spanner with an inferred type instead of
+        its declared one (``ARRAY<FLOAT64>`` for a ``FLOAT32`` vector, ``STRING``
+        for ``JSON``). This rebuilds the input sizes from the parameter names
+        the batch actually executes with.
+
+        Batches that SQLAlchemy sends one row at a time keep the statement's
+        parameter names and its input sizes, and pass through unchanged. The
+        base generator fetches the ``RETURNING`` rows of a batch after the
+        batch is yielded, so batches are passed on one at a time.
+
+        Raises:
+            sqlalchemy.exc.CompileError: If a parameter outside VALUES has the
+                name SQLAlchemy gives to a row of a VALUES parameter (see
+                :func:`_check_row_name_collisions`).
+        """
+        by_key = {key: (dbtype, sqltype) for key, dbtype, sqltype in generic_setinputsizes or ()}
+        batches = super()._deliver_insertmanyvalues_batches(
+            connection, cursor, statement, parameters, generic_setinputsizes, context
+        )
+        for batch in batches:
+            names = batch.replaced_parameters
+            if not isinstance(names, Mapping) or _is_row_at_a_time(batch):
+                yield batch
+                continue
+            _check_row_name_collisions(context, parameters, batch.current_batch_size)
+            if not by_key:
+                yield batch
+                continue
+            sizes: _GenericSetInputSizesType = []
+            for name in names:
+                key = _batch_parameter_key(name, by_key, batch.current_batch_size)
+                if key in by_key:
+                    dbtype, sqltype = by_key[key]
+                    sizes.append((name, dbtype, sqltype))
+            yield batch._replace(processed_setinputsizes=sizes)
 
     def get_isolation_level_values(self, dbapi_conn: Any) -> list[str]:
         """``SERIALIZABLE``, ``REPEATABLE READ`` and ``AUTOCOMMIT``."""
