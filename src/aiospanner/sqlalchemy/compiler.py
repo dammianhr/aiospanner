@@ -17,9 +17,15 @@ from sqlalchemy import exc, schema, true
 from sqlalchemy import types as sqltypes
 from sqlalchemy.sql import compiler
 
-from aiospanner.sqlalchemy.types import BYTES_MAX_LENGTH, STRING_MAX_LENGTH, spanner_param_type
+from aiospanner.sqlalchemy.types import (
+    BYTES_MAX_LENGTH,
+    STRING_MAX_LENGTH,
+    Vector,
+    spanner_param_type,
+)
 
 __all__ = [
+    "DISTANCE_TYPES",
     "RESERVED_WORDS",
     "SpannerDDLCompiler",
     "SpannerIdentifierPreparer",
@@ -31,7 +37,21 @@ __all__ = [
 ]
 
 _BIND_TEMPLATE = "@%(name)s"
-_INT64_MAX = 9_223_372_036_854_775_807
+INT64_MAX = 9_223_372_036_854_775_807
+"""Largest ``INT64`` value."""
+
+DISTANCE_TYPES = ("COSINE", "EUCLIDEAN", "DOT_PRODUCT")
+"""Values of ``spanner_distance_type`` for a vector index."""
+
+VECTOR_INDEX_OPTIONS = (
+    "distance_type",
+    "tree_depth",
+    "num_leaves",
+    "num_branches",
+    "disable_search",
+    "null_filtered_columns",
+)
+"""``spanner_*`` index options that only vector indexes take."""
 
 RESERVED_WORDS = frozenset(
     [
@@ -274,7 +294,7 @@ class SpannerSQLCompiler(compiler.SQLCompiler):
             text += "\n LIMIT " + self.process(select._limit_clause, **kw)
         if select._offset_clause is not None:
             if select._limit_clause is None:
-                text += f"\n LIMIT {_INT64_MAX}"
+                text += f"\n LIMIT {INT64_MAX}"
             text += " OFFSET " + self.process(select._offset_clause, **kw)
         return text
 
@@ -661,12 +681,24 @@ class SpannerDDLCompiler(compiler.DDLCompiler):
         return ""
 
     def visit_create_index(self, create: Any, **kw: Any) -> str:
-        """``CREATE [UNIQUE] [NULL_FILTERED] INDEX`` with ``STORING`` and ``INTERLEAVE IN``."""
+        """``CREATE [UNIQUE] [NULL_FILTERED] INDEX`` with ``STORING`` and ``INTERLEAVE IN``.
+
+        An index with ``spanner_vector=True`` renders ``CREATE VECTOR INDEX``
+        instead (see :meth:`_create_vector_index`).
+        """
         index = create.element
         self._verify_index_table(index)
         if index.name is None:
             raise exc.CompileError("CREATE INDEX requires that the index have a name")
         options = index.dialect_options["spanner"]
+        if options["vector"]:
+            return self._create_vector_index(create, index, options)
+        vector_only = [f"spanner_{key}" for key in VECTOR_INDEX_OPTIONS if options[key] is not None]
+        if vector_only:
+            raise exc.CompileError(
+                f"index {index.name!r}: {', '.join(vector_only)} apply to vector indexes "
+                "only; add spanner_vector=True"
+            )
         text = "CREATE "
         if index.unique:
             text += "UNIQUE "
@@ -690,6 +722,136 @@ class SpannerDDLCompiler(compiler.DDLCompiler):
         if parent is not None:
             text += f", INTERLEAVE IN {self.preparer.quote(_name(parent))}"
         return text
+
+    def _create_vector_index(self, create: Any, index: Any, options: Any) -> str:
+        """``CREATE VECTOR INDEX ... [STORING (...)] [WHERE ... IS NOT NULL] OPTIONS (...)``.
+
+        The first indexed column is the embedding: a ``Vector``, which Spanner
+        requires to have a ``vector_length``. Further key columns are plain
+        columns that are not arrays, vectors or ``JSON``. A nullable embedding
+        gets ``WHERE embedding IS NOT NULL``, which Spanner requires, followed
+        by ``AND col IS NOT NULL`` for each of ``spanner_null_filtered_columns``,
+        which must be key or ``STORING`` columns. ``spanner_distance_type`` is
+        required; ``spanner_tree_depth`` is 2 or 3, ``spanner_num_leaves`` and
+        ``spanner_num_branches`` are positive, ``spanner_num_branches`` needs
+        ``spanner_tree_depth=3`` and must be fewer than ``spanner_num_leaves``,
+        and ``spanner_disable_search`` is a bool. Option values are validated
+        and rendered as literals: DDL takes no parameters.
+
+        Raises:
+            sqlalchemy.exc.CompileError: For an invalid option or column, or a
+                ``UNIQUE``, ``NULL_FILTERED`` or interleaved vector index.
+        """
+
+        def invalid(message: str) -> exc.CompileError:
+            return exc.CompileError(f"vector index {index.name!r}: {message}")
+
+        if index.unique:
+            raise invalid("a vector index cannot be UNIQUE")
+        if options["null_filtered"]:
+            raise invalid(
+                "a vector index cannot be NULL_FILTERED; a nullable embedding gets "
+                "WHERE ... IS NOT NULL, and spanner_null_filtered_columns filters others"
+            )
+        if options["interleave_in"] is not None:
+            raise invalid("a vector index cannot be interleaved")
+        expressions = list(index.expressions)
+        if not expressions or not all(isinstance(e, schema.Column) for e in expressions):
+            raise invalid("a vector index takes plain columns, without ordering or expressions")
+        column, *key_columns = expressions
+        if not isinstance(column.type._unwrapped_dialect_impl(self.dialect), Vector):
+            raise invalid(
+                f"its first column {column.name!r} must be a Vector: Spanner indexes only "
+                "ARRAY<FLOAT32|FLOAT64>(vector_length=>N) columns"
+            )
+        for key in key_columns:
+            impl = key.type._unwrapped_dialect_impl(self.dialect)
+            if isinstance(impl, Vector | sqltypes.ARRAY | sqltypes.JSON):
+                raise invalid(
+                    f"key column {key.name!r} cannot be an array, a vector or JSON; "
+                    "only the first column is the embedding"
+                )
+
+        rendered = self._vector_index_options(options, invalid)
+
+        storing = [_name(c) for c in options["storing"] or ()]
+        filtered = options["null_filtered_columns"]
+        if filtered is not None and (
+            isinstance(filtered, str) or not isinstance(filtered, list | tuple)
+        ):
+            raise invalid("spanner_null_filtered_columns must be a list of columns")
+        allowed = [c.name for c in expressions] + storing
+        predicates = [column.name] if column.nullable else []
+        for name in (_name(c) for c in filtered or ()):
+            if name not in allowed:
+                raise invalid(
+                    f"spanner_null_filtered_columns names {name!r}, which is neither "
+                    "an indexed nor a STORING column"
+                )
+            if name not in predicates:
+                predicates.append(name)
+
+        text = "CREATE VECTOR INDEX "
+        if create.if_not_exists:
+            text += "IF NOT EXISTS "
+        columns = ", ".join(self.preparer.format_column(c) for c in expressions)
+        text += (
+            f"{self._prepared_index_name(index)} ON "
+            f"{self.preparer.format_table(index.table)} ({columns})"
+        )
+        if storing:
+            text += " STORING (" + ", ".join(self.preparer.quote(c) for c in storing) + ")"
+        if predicates:
+            text += " WHERE " + " AND ".join(
+                f"{self.preparer.quote(name)} IS NOT NULL" for name in predicates
+            )
+        return text + " OPTIONS (" + ", ".join(rendered) + ")"
+
+    @staticmethod
+    def _vector_index_options(options: Any, invalid: Any) -> list[str]:
+        """Validate the ``OPTIONS (...)`` values of a vector index and render them."""
+        distance_type = options["distance_type"]
+        if distance_type is None:
+            raise invalid("spanner_distance_type is required")
+        if not isinstance(distance_type, str) or distance_type.upper() not in DISTANCE_TYPES:
+            raise invalid(
+                f"spanner_distance_type must be one of {', '.join(DISTANCE_TYPES)}, "
+                f"got {distance_type!r}"
+            )
+        rendered = [f"distance_type = {quote_string(distance_type.upper())}"]
+        tree_depth = options["tree_depth"]
+        if tree_depth is not None:
+            if (
+                not isinstance(tree_depth, int)
+                or isinstance(tree_depth, bool)
+                or tree_depth not in (2, 3)
+            ):
+                raise invalid(f"spanner_tree_depth must be 2 or 3, got {tree_depth!r}")
+            rendered.append(f"tree_depth = {int(tree_depth)}")
+        for key in ("num_leaves", "num_branches"):
+            value = options[key]
+            if value is None:
+                continue
+            if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= INT64_MAX:
+                raise invalid(
+                    f"spanner_{key} must be a positive int of at most {INT64_MAX}, got {value!r}"
+                )
+            rendered.append(f"{key} = {int(value)}")
+        num_leaves, num_branches = options["num_leaves"], options["num_branches"]
+        if num_branches is not None:
+            if tree_depth != 3:
+                raise invalid("spanner_num_branches needs spanner_tree_depth=3")
+            if num_leaves is not None and num_branches >= num_leaves:
+                raise invalid(
+                    f"spanner_num_branches ({num_branches}) must be fewer than "
+                    f"spanner_num_leaves ({num_leaves})"
+                )
+        disable_search = options["disable_search"]
+        if disable_search is not None:
+            if not isinstance(disable_search, bool):
+                raise invalid(f"spanner_disable_search must be a bool, got {disable_search!r}")
+            rendered.append(f"disable_search = {'true' if disable_search else 'false'}")
+        return rendered
 
     def visit_create_sequence(self, create: Any, prefix: Any = None, **kw: Any) -> str:
         """``CREATE SEQUENCE ... OPTIONS (sequence_kind = 'bit_reversed_positive')``."""

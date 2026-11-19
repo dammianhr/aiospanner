@@ -289,7 +289,21 @@ class SpannerDialect(SpannerReflectionMixin, default.DefaultDialect):
                 "row_deletion_policy": None,
             },
         ),
-        (Index, {"storing": None, "null_filtered": False, "interleave_in": None}),
+        (
+            Index,
+            {
+                "storing": None,
+                "null_filtered": False,
+                "interleave_in": None,
+                "vector": False,
+                "distance_type": None,
+                "tree_depth": None,
+                "num_leaves": None,
+                "num_branches": None,
+                "disable_search": None,
+                "null_filtered_columns": None,
+            },
+        ),
         (schema.Column, {"allow_commit_timestamp": False}),
         (ForeignKeyConstraint, {"not_enforced": False}),
     ]

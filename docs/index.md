@@ -8,6 +8,7 @@ The README of the repository has the install steps and a quick start.
 
 - [Transactions with SQLAlchemy](transactions.md): which kind of connection to use, how to retry aborted transactions, how schema changes run and how to size the pool.
 - [Data API](data-api.md): queries, transactions, mutations, bulk writes and errors without an ORM.
+- [Vector search](vector-search.md): vector columns and indexes, exact and approximate nearest neighbor queries, and how to measure recall.
 
 ## Reference
 

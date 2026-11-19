@@ -16,7 +16,7 @@ Experimental. Pre-release builds are published on [TestPyPI](https://test.pypi.o
 | Native and threaded backends | Implemented |
 | `Vector` column type and vector index reflection | Implemented |
 | pytest plugin and emulator helpers (`aiospanner.testing`) | Implemented |
-| Vector search helpers: distance functions and vector index DDL | Not implemented |
+| Vector search helpers: distance functions and vector index DDL | Implemented |
 | Alembic integration | Not implemented; the `alembic` extra only installs Alembic |
 | FastAPI dependencies | Not implemented; the `fastapi` extra only installs FastAPI |
 

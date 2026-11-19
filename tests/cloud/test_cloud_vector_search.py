@@ -9,10 +9,11 @@ import pytest
 import pytest_asyncio
 from google.api_core import exceptions as gexc
 from google.cloud.spanner_v1 import param_types
-from sqlalchemy import inspect
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy import BigInteger, Column, Index, MetaData, Table, insert, inspect, select, text
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from aiospanner import Database, DatabasePath, ProgrammingError
+from aiospanner.sqlalchemy import Vector, approx_cosine_distance, cosine_distance, force_index
 
 pytestmark = pytest.mark.cloud
 
@@ -52,6 +53,25 @@ REJECTED_SHAPES = {
     "no-limit": f"SELECT id FROM docs@{{FORCE_INDEX={INDEX}}} ORDER BY {APPROX}",
     "second-key": f"SELECT id FROM docs@{{FORCE_INDEX={INDEX}}} ORDER BY {APPROX}, id LIMIT {TOP_K}",
 }
+VECTOR_INDEX_STATES = text(
+    "SELECT INDEX_NAME, INDEX_TYPE, INDEX_STATE FROM INFORMATION_SCHEMA.INDEXES "
+    "WHERE TABLE_SCHEMA = '' AND TABLE_NAME = :table_name AND INDEX_TYPE = 'VECTOR'"
+)
+"""The readiness query of ``test_vector_index_is_ready``, for any table, through SQLAlchemy."""
+
+docs = Table(
+    "docs",
+    MetaData(),
+    Column("id", BigInteger, primary_key=True, autoincrement=False),
+    Column("cluster", BigInteger, nullable=False),
+    Column("embedding", Vector(DIMENSIONS), nullable=False),
+)
+"""The ``docs`` table of ``SCHEMA``, for SQLAlchemy statements; never created from here."""
+
+SCRATCH_ROWS = 20
+"""Rows of the table the metadata test creates: one per cluster."""
+SCRATCH_LEAVES = 2
+"""``num_leaves`` of its vector index; ANN queries search every leaf."""
 
 
 def _dataset() -> tuple[list[tuple[int, int, list[float]]], list[list[float]]]:
@@ -79,12 +99,30 @@ async def vector_path(cloud_database_factory: Factory, open_cloud_database: Open
     return path
 
 
-@pytest_asyncio.fixture(scope="module", params=BACKENDS)
+@pytest.fixture(scope="module", params=BACKENDS)
+def backend(request: pytest.FixtureRequest) -> str:
+    """The backend of ``db`` and ``engine``, so a test using both compares one backend."""
+    return str(request.param)
+
+
+@pytest_asyncio.fixture(scope="module")
 async def db(
-    request: pytest.FixtureRequest, vector_path: DatabasePath, open_cloud_database: Opener
+    backend: str, vector_path: DatabasePath, open_cloud_database: Opener
 ) -> AsyncIterator[Database]:
-    async with open_cloud_database(vector_path, request.param) as database:
+    async with open_cloud_database(vector_path, backend) as database:
         yield database
+
+
+@pytest_asyncio.fixture(scope="module")
+async def engine(backend: str, vector_path: DatabasePath) -> AsyncIterator[AsyncEngine]:
+    """A SQLAlchemy engine on the module's database.
+
+    The URL carries no emulator host: the ``cloud_instance`` fixture removed
+    ``SPANNER_EMULATOR_HOST`` for the session, as ``test_cloud_sqlalchemy`` relies on.
+    """
+    engine = create_async_engine(f"spanner+aiospanner:///{vector_path}?backend={backend}")
+    yield engine
+    await engine.dispose()
 
 
 FLOAT32_VECTOR = {"q": param_types.Array(param_types.FLOAT32)}
@@ -125,7 +163,9 @@ async def test_ann_recall_against_exact_knn(db: Database) -> None:
     explicit = await db.execute(ANN, {"q": QUERIES[0]}, param_types=FLOAT32_VECTOR)
     query, types = _query_args(QUERIES[0])
     inferred = await db.execute(ANN, query, param_types=types)
-    assert explicit.scalars() == inferred.scalars()
+    # Two ANN searches that search fewer leaves than the index has: compare the
+    # neighbors found, not their approximate order.
+    assert sorted(explicit.scalars()) == sorted(inferred.scalars())
     exact = await db.execute(KNN, {"q": QUERIES[0]}, param_types=FLOAT32_VECTOR)
     clusters = await db.execute(
         "SELECT DISTINCT cluster FROM docs WHERE id IN UNNEST(@ids)", {"ids": exact.scalars()}
@@ -154,3 +194,164 @@ async def test_vector_index_reflection(backend: str, vector_path: DatabasePath) 
         await engine.dispose()
     assert indexes == [{"name": INDEX, "column_names": ["embedding"], "storing": []}]
     assert regular == []
+
+
+async def test_sqlalchemy_ann_matches_raw_sql_and_keeps_recall(
+    db: Database, engine: AsyncEngine
+) -> None:
+    recalls = []
+    async with engine.connect() as conn:
+        for values in QUERIES:
+            ann = force_index(
+                select(docs.c.id)
+                .order_by(
+                    approx_cosine_distance(
+                        docs.c.embedding, values, num_leaves_to_search=LEAVES_TO_SEARCH
+                    )
+                )
+                .limit(TOP_K),
+                docs,
+                INDEX,
+            )
+            knn = (
+                select(docs.c.id)
+                .order_by(cosine_distance(docs.c.embedding, values), docs.c.id)
+                .limit(TOP_K)
+            )
+            approx = (await conn.scalars(ann)).all()
+            exact = (await conn.scalars(knn)).all()
+
+            query, types = _query_args(values)
+            raw_approx = await db.execute(ANN, query, param_types=types)
+            raw_exact = await db.execute(KNN, query, param_types=types)
+            assert sorted(approx) == sorted(raw_approx.scalars())  # ANN: same neighbors
+            assert list(exact) == raw_exact.scalars()
+            assert len(approx) == len(exact) == TOP_K
+            recalls.append(len(set(exact) & set(approx)) / TOP_K)
+    assert sum(recalls) / len(recalls) >= MIN_RECALL, recalls
+
+
+async def test_vector_index_from_metadata_is_ready_and_dropped(
+    engine: AsyncEngine, backend: str
+) -> None:
+    metadata = MetaData()
+    table = Table(
+        f"scratch_docs_{backend}",  # one table per backend: both share the module's database
+        metadata,
+        Column("id", BigInteger, primary_key=True, autoincrement=False),
+        Column("embedding", Vector(DIMENSIONS), nullable=False),
+    )
+    index_name = f"scratch_docs_{backend}_by_embedding"
+
+    def build_index() -> Index:
+        """The vector index, attached to the table only after the rows are loaded.
+
+        Spanner trains the index tree when it creates the index, so it is created
+        after the load; attached earlier, ``create_all`` would create it on an
+        empty table.
+        """
+        return Index(
+            index_name,
+            table.c.embedding,
+            spanner_vector=True,
+            spanner_distance_type="COSINE",
+            spanner_tree_depth=2,
+            spanner_num_leaves=SCRATCH_LEAVES,
+        )
+
+    rows = [{"id": id_, "embedding": values} for id_, _, values in ROWS_DATA[:SCRATCH_ROWS]]
+    target = rows[3]
+    ann = force_index(
+        select(table.c.id)
+        .order_by(
+            approx_cosine_distance(
+                table.c.embedding, target["embedding"], num_leaves_to_search=SCRATCH_LEAVES
+            )
+        )
+        .limit(1),
+        table,
+        index_name,
+    )
+
+    def index_exists(sync_conn: Any) -> bool:
+        return bool(sync_conn.dialect.has_index(sync_conn, table.name, index_name))
+
+    index: Index | None = None
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(metadata.create_all)  # CREATE TABLE only: no index yet
+        async with engine.begin() as conn:
+            await conn.execute(insert(table), rows)
+        index = build_index()
+        async with engine.begin() as conn:
+            await conn.run_sync(index.create)  # CREATE VECTOR INDEX, trained on the rows
+        async with engine.connect() as conn:
+            states = (await conn.execute(VECTOR_INDEX_STATES, {"table_name": table.name})).all()
+            nearest = await conn.scalar(ann)  # every leaf searched: the stored vector itself
+        assert [tuple(row) for row in states] == [(index_name, "VECTOR", "READ_WRITE")]
+        assert nearest == target["id"]
+
+        async with engine.begin() as conn:
+            await conn.run_sync(index.drop)
+        async with engine.connect() as conn:
+            states = (await conn.execute(VECTOR_INDEX_STATES, {"table_name": table.name})).all()
+            exists = await conn.run_sync(index_exists)
+        assert states == []
+        assert not exists
+    finally:
+        async with engine.begin() as conn:  # Spanner drops a table only once its indexes are gone
+            if index is not None:
+                await conn.run_sync(index.drop, checkfirst=True)
+            await conn.run_sync(table.drop, checkfirst=True)
+
+
+async def test_pct_leaves_to_search_finds_the_stored_vector(
+    engine: AsyncEngine, backend: str
+) -> None:
+    """``pct_leaves_to_search=100.0`` searches every leaf of an index created after the load.
+
+    The emulator rejects ``pct_leaves_to_search``, so only a real instance checks it.
+    """
+    table = Table(
+        f"pct_docs_{backend}",  # one table per backend: both share the module's database
+        MetaData(),
+        Column("id", BigInteger, primary_key=True, autoincrement=False),
+        Column("embedding", Vector(DIMENSIONS), nullable=False),
+    )
+    index_name = f"pct_docs_{backend}_by_embedding"
+    rows = [{"id": id_, "embedding": values} for id_, _, values in ROWS_DATA[:SCRATCH_ROWS]]
+    target = rows[5]
+    ann = force_index(
+        select(table.c.id)
+        .order_by(
+            approx_cosine_distance(
+                table.c.embedding, target["embedding"], pct_leaves_to_search=100.0
+            )
+        )
+        .limit(1),
+        table,
+        index_name,
+    )
+    index: Index | None = None
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(table.create)
+        async with engine.begin() as conn:
+            await conn.execute(insert(table), rows)
+        index = Index(  # built after the load, so the index trains on the rows
+            index_name,
+            table.c.embedding,
+            spanner_vector=True,
+            spanner_distance_type="COSINE",
+            spanner_tree_depth=2,
+            spanner_num_leaves=SCRATCH_LEAVES,
+        )
+        async with engine.begin() as conn:
+            await conn.run_sync(index.create)
+        async with engine.connect() as conn:
+            assert await conn.scalar(ann) == target["id"]
+    finally:
+        async with engine.begin() as conn:  # Spanner drops a table only once its indexes are gone
+            if index is not None:
+                await conn.run_sync(index.drop, checkfirst=True)
+            await conn.run_sync(table.drop, checkfirst=True)

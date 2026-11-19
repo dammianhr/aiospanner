@@ -49,6 +49,7 @@ Where to look for what:
 | URL parsing, execution options, pool and isolation levels | `src/aiospanner/sqlalchemy/dialect.py` |
 | SQL, DDL and type rendering for GoogleSQL | `src/aiospanner/sqlalchemy/compiler.py` |
 | SQLAlchemy types and their Spanner parameter types | `src/aiospanner/sqlalchemy/types.py` |
+| Vector distance functions; vector index DDL is in `compiler.py` | `src/aiospanner/sqlalchemy/vector.py` |
 | Reflection over `INFORMATION_SCHEMA` | `src/aiospanner/sqlalchemy/reflection.py` |
 | Retrying a SQLAlchemy unit of work | `src/aiospanner/sqlalchemy/retry.py` |
 | Emulator helpers and the pytest plugin; they create databases with the synchronous client | `src/aiospanner/testing/` |

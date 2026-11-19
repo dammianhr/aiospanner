@@ -56,6 +56,7 @@ nav:
   - Guides:
       - Transactions with SQLAlchemy: transactions.md
       - Data API: data-api.md
+      - Vector search: vector-search.md
   - API reference: reference.md
   - Decisions:
       - Architecture: decisions/0001-architecture.md
