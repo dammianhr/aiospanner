@@ -9,7 +9,7 @@ All notable changes to this project are documented in this file. The format foll
 - The documentation site is reorganized: a home page with a feature overview and a comparison with other Spanner libraries, a features page, an async concepts page, a ten-chapter tutorial, an advanced user guide, how-to recipes (other async frameworks and workers, vector recall, migrating from `sqlalchemy-spanner`), a reference page per module (now including the async DB-API, the backends, the Spanner types and the pytest plugin) and an alternatives page.
 - Every example in the documentation is a file under `docs_src/`, included in the pages and run by `tests/docs` against the emulator on both backends. The FastAPI example in `examples/fastapi` is covered by the same tests.
 - The site publishes `llms.txt` and `llms-full.txt`, and a page for coding agents lists the rules that prevent most bugs.
-- The site includes `SECURITY.md` and a workflow, `docs.yml`, publishes it to GitHub Pages on every push to `main`.
+- The site includes `SECURITY.md`. A workflow, `docs.yml`, builds it on every push to `main` and publishes it to GitHub Pages when the repository variable `PAGES_DEPLOY` is `true`.
 - `SECURITY.md` also lists `execute_sql()`, `execute_update()` and `batch_update()` of data API transactions among the APIs that take SQL as written, and the docstring of `force_index()` says to pass the table, not an alias.
 
 ## [0.1.0.dev3] - 2026-12-08
