@@ -1,6 +1,6 @@
 # SQLAlchemy dialect
 
-The `spanner+aiospanner` dialect, its types, retries and query hints. Learn it in the [Tutorial](../tutorial/index.md), starting with [First steps](../tutorial/first-steps.md), and in [Engine and pool options](../advanced/engine-options.md).
+The `spanner+aiospanner` dialect, its types, retries and query hints. Learn it in the [Tutorial](../tutorial/index.md), starting with [First steps](../tutorial/first-steps.md), and in [Engine and pool options](../advanced/engine-options.md). [Configuration and execution options](configuration.md) lists every setting.
 
 ```python
 from aiospanner.sqlalchemy import run_transaction, is_aborted, force_index, statement_hint

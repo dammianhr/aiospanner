@@ -10,15 +10,7 @@ spanner+aiospanner:///projects/<project>/instances/<instance>/databases/<databas
 
 The resource name goes in the path, after three slashes. The URL has no host, user or password: the emulator host comes from `SPANNER_EMULATOR_HOST` and credentials from Application Default Credentials or `connect_args`.
 
-The query string takes these options, and no others:
-
-| Option | Value | Default |
-|---|---|---|
-| `backend` | `native` or `threaded`; see [Backends](backends.md) | `native` |
-| `emulator_host` | `host:port` of the Spanner emulator | `SPANNER_EMULATOR_HOST` |
-| `database_role` | A fine-grained access control role; see [Connect to Cloud Spanner](cloud.md) | None |
-| `max_workers` | Thread pool size of the threaded backend | `min(32, cpu_count + 4)` |
-| `dialect` | `googlesql` or `postgresql`, the dialect of the database; see [PostgreSQL-dialect databases](postgresql.md) | `googlesql` |
+The query string takes `backend`, `dialect`, `emulator_host`, `database_role` and `max_workers`, and no others. [Configuration and execution options](../reference/configuration.md#connection-settings) lists their values and defaults.
 
 `create_async_engine` checks the URL and raises `sqlalchemy.exc.ArgumentError` when it is wrong:
 
@@ -50,12 +42,7 @@ credentials = impersonated_credentials.Credentials(
 engine = create_async_engine(url, connect_args={"credentials": credentials})
 ```
 
-| Key | Use |
-|---|---|
-| `credentials` | Explicit `google.auth` credentials instead of Application Default Credentials |
-| `client_options` | A mapping of extra keyword arguments for the `google.cloud.spanner_v1.Client` constructor, such as `{"route_to_leader_enabled": False}` |
-| `backend` | A backend name, or an open backend to share; see [Share one client between an engine and a Database](backends.md#share-one-client-between-an-engine-and-a-database) |
-| `emulator_host`, `database_role`, `max_workers` | As in the URL |
+The keys are the settings of [Configuration and execution options](../reference/configuration.md#connection-settings). Two of them have no URL form: `credentials`, explicit `google.auth` credentials instead of Application Default Credentials, and `client_options`, a mapping of extra keyword arguments for the `google.cloud.spanner_v1.Client` constructor, such as `{"route_to_leader_enabled": False}`. `backend` also takes an open backend to share; see [Share one client between an engine and a Database](backends.md#share-one-client-between-an-engine-and-a-database).
 
 A key that is not a `DatabaseConfig` field fails at the first connection with `sqlalchemy.exc.InterfaceError: invalid connection option`.
 
@@ -86,17 +73,7 @@ async with engine.connect() as conn:
 
 Connection options are reset when the connection returns to the pool, so they never leak into the next checkout.
 
-| Option | Level | Value | Effect |
-|---|---|---|---|
-| `isolation_level` | Connection | `"SERIALIZABLE"` (default), `"REPEATABLE READ"`, `"AUTOCOMMIT"` | See [Isolation, autocommit and partitioned DML](isolation.md) |
-| `read_only` | Connection | `True` or `False` | Run transactions as read-only snapshots without locks; DML and DDL raise `ProgrammingError` |
-| `staleness` | Connection | A `ReadOptions` or a dict with one of `exact_staleness`, `read_timestamp`, `max_staleness`, `min_read_timestamp` | Read at an earlier timestamp, on read-only and `AUTOCOMMIT` connections only (a read-write connection ignores it); `max_staleness` and `min_read_timestamp` only with `AUTOCOMMIT` |
-| `request_priority` | Connection | `"low"`, `"medium"`, `"high"` | Priority of the statements and commits of the connection; see [Request priority and tags](request-options.md) |
-| `transaction_tag` | Connection | A string | Tag of its read-write transactions |
-| `retry_of` | Connection | The `transaction_id` of an aborted transaction | The next read-write transaction retries it and gets a higher lock priority; `run_transaction` sets it for you |
-| `autocommit_dml_mode` | Connection | `"transactional"` (default) or `"partitioned_non_atomic"` | How DML runs under `AUTOCOMMIT` |
-| `request_tag` | Statement | A string | Tag of one statement |
-| `single_use_read` | Statement | `True` | Run a query as a single read, even inside a read-write transaction |
+[Configuration and execution options](../reference/configuration.md#execution-options) lists every option with its values: `isolation_level`, `read_only`, `staleness`, `request_priority`, `transaction_tag`, `retry_of` and `autocommit_dml_mode` on a connection, and `request_tag` and `single_use_read` on a statement.
 
 Set statement options on the statement:
 
