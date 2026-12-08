@@ -11,6 +11,11 @@ hooks:
 
 theme:
   name: material
+  logo: assets/brand/isotype-white.svg
+  favicon: assets/brand/favicon.svg
+  font:
+    text: IBM Plex Sans
+    code: JetBrains Mono
   features:
     - content.code.annotate
     - content.code.copy
@@ -25,14 +30,21 @@ theme:
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-7
         name: Switch to dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-4
         name: Switch to light mode
+
+extra_css:
+  - stylesheets/brand.css
 
 markdown_extensions:
   - admonition
@@ -156,6 +168,7 @@ nav:
       - Testing: reference/testing.md
   - About:
       - Alternatives and comparisons: about/alternatives.md
+      - Brand: about/brand.md
       - "ADR-0001: Architecture": decisions/0001-architecture.md
       - "ADR-0002: Retry priority": decisions/0002-retry-priority.md
       - "ADR-0003: PostgreSQL dialect": decisions/0003-postgresql-dialect.md
