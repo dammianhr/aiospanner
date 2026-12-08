@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import sys
+import threading
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -175,9 +176,17 @@ class ThreadedBackend(Backend):
                 checkout.__exit__(*sys.exc_info())
                 raise
 
+        # A consumer cancelled while a chunk is being read leaves that thread
+        # running: closing the snapshot waits for it instead of racing it.
+        reading = threading.Lock()
+
         def _next_chunk() -> list[Any]:
-            with _common.decoding_results():
+            with reading, _common.decoding_results():
                 return list(itertools.islice(rows, _STREAM_CHUNK))
+
+        def _close() -> None:
+            with reading:
+                checkout.__exit__(None, None, None)
 
         checkout, streamed, rows = await self._run(_open)
         try:
@@ -191,7 +200,7 @@ class ThreadedBackend(Backend):
                 for row in chunk:
                     yield normalize(row)
         finally:
-            await self._run(checkout.__exit__, None, None, None)
+            await self._run(_close)
 
     def read_only_transaction(
         self, options: ReadOptions | None = None

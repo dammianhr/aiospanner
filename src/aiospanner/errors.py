@@ -211,6 +211,9 @@ def translate_error(exc: BaseException) -> Error:
         | TimeoutError,
     ):
         return OperationalError(message)
+    if isinstance(exc, gexc.RetryError):
+        # The client gave up retrying a transient failure; its message names the cause.
+        return OperationalError(message)
     if isinstance(exc, gexc.GoogleAPICallError):
         return DatabaseError(message)
     if isinstance(exc, ValueError | TypeError):

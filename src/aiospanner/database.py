@@ -200,7 +200,10 @@ class Database:
             options: Staleness, tag and priority.
 
         Returns:
-            An async iterator of row tuples.
+            An async iterator of row tuples. It holds a read-only snapshot open
+            until it is exhausted or closed. To stop before the end, wrap it in
+            ``contextlib.aclosing()`` or call ``aclose()``: abandoning it leaves
+            the snapshot to the garbage collector.
         """
         return self._backend.stream_query(sql, params, param_types, options)
 

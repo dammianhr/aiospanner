@@ -101,12 +101,14 @@ class RecordingTransaction:
 
     def __init__(self) -> None:
         self.statements: list[tuple[str, dict, dict]] = []
+        self.tags: list[str | None] = []
 
-    def _record(self, sql, params, param_types) -> None:
+    def _record(self, sql, params, param_types, request_tag=None) -> None:
         self.statements.append((sql, dict(params or {}), dict(param_types or {})))
+        self.tags.append(request_tag)
 
     async def execute_sql(self, sql, params=None, param_types=None, *, request_tag=None):
-        self._record(sql, params, param_types)
+        self._record(sql, params, param_types, request_tag)
         # THEN RETURN gives the key of each row, once per returned column
         # (SQLAlchemy adds the key again as the sentinel that orders rows).
         returned = sql.partition("THEN RETURN")[2].split(",")
@@ -120,7 +122,7 @@ class RecordingTransaction:
         return ResultSet(columns=columns, rows=rows, row_count=len(rows))
 
     async def execute_update(self, sql, params=None, param_types=None, *, request_tag=None):
-        self._record(sql, params, param_types)
+        self._record(sql, params, param_types, request_tag)
         return 1
 
     async def batch_update(self, statements) -> list[int]:
@@ -216,6 +218,20 @@ async def test_batches_split_by_page_size_each_declare_their_parameters(
     statements = backend.txn.statements
     assert len(statements) == 3
     assert_every_parameter_is_declared(statements)
+
+
+async def test_request_tag_reaches_every_batch(
+    engine: AsyncEngine, backend: RecordingBackend
+) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(
+            insert(typed).returning(typed.c.id, sort_by_parameter_order=True),
+            [row(number) for number in range(5)],
+            execution_options={"insertmanyvalues_page_size": 2, "request_tag": "bulk"},
+        )
+        await conn.execute(insert(typed), row(9))  # a later statement has no tag
+
+    assert backend.txn.tags == ["bulk", "bulk", "bulk", None]
 
 
 async def test_orm_add_all_with_python_side_key_declares_every_parameter(
