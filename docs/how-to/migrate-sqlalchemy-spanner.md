@@ -108,6 +108,22 @@ The `client_options` mapping holds extra keyword arguments for the constructor o
 
 In aiospanner, DDL in a transaction is collected and applied in one schema change when the transaction commits, or before the next statement that is not DDL. Code that mixed DDL and DML in one transaction fails with `ProgrammingError` when the DDL would run after DML: commit the DML first. `metadata.create_all` inside `engine.begin()` creates every table in one schema change.
 
+## Install both packages in one environment
+
+During a migration you can keep both packages installed, for example to move services one at a time. Each one has its own URL scheme, and they do not take over each other's:
+
+| URL scheme | Dialect |
+|---|---|
+| `spanner+spanner://` | `sqlalchemy-spanner` |
+| `spanner+aiospanner://` | aiospanner |
+
+aiospanner also registers the bare name `spanner`, which SQLAlchemy uses to check the `spanner_*` arguments of tables, columns and indexes, such as `spanner_interleave_in` or `spanner_storing`. `sqlalchemy-spanner` registers only `spanner.spanner`. With both installed, those arguments are checked against aiospanner's list, and two things follow:
+
+- Every `spanner_*` argument that `sqlalchemy-spanner` documents is on that list, so models written for it keep working, and its DDL does not change.
+- An argument that is on neither list used to produce a warning (`Can't validate argument`) when only `sqlalchemy-spanner` was installed. It now raises `sqlalchemy.exc.ArgumentError`, which catches typos in an option name.
+
+Do not use the bare `spanner://` URL: with aiospanner installed it selects the aiospanner dialect, which needs `create_async_engine`.
+
 ## Use what aiospanner adds
 
 - The [data API](../advanced/data-api.md) for bulk loads with mutations, `BatchWrite`, partitioned DML and schema changes without an ORM, on the same client as the engine.
