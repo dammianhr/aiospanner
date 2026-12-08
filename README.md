@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/dammianhr/aiospanner/main/docs/assets/brand/isotype-dark.svg">
+    <img src="https://raw.githubusercontent.com/dammianhr/aiospanner/main/docs/assets/brand/isotype.svg" alt="The aiospanner isotype" width="96">
+  </picture>
+</p>
+
 # aiospanner
 
 Unofficial async toolkit for [Cloud Spanner](https://cloud.google.com/spanner). It gives you a SQLAlchemy 2.1 asyncio dialect (`spanner+aiospanner`) for GoogleSQL and PostgreSQL-dialect databases, vector search helpers, and a data API for the bulk work that SQL is a poor fit for: mutations, `BatchWrite`, partitioned DML and schema changes.

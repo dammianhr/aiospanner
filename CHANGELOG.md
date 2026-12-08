@@ -48,6 +48,7 @@ All notable changes to this project are documented in this file. The format foll
 - `SECURITY.md` also lists `execute_sql()`, `execute_update()` and `batch_update()` of data API transactions among the APIs that take SQL as written.
 - The project has a visual identity: an isotype, a favicon and a petrol color palette with light and dark tokens, under `docs/assets/brand/` and `docs/stylesheets/brand.css`.
 - The documentation site uses the isotype, the favicon, the petrol palette in both themes and the IBM Plex Sans and JetBrains Mono fonts. A Brand page under About lists the files, the colors with their measured contrast and the usage rules.
+- The README shows the isotype above the title, in a light and a dark version.
 
 ## [0.1.0.dev3] - 2026-12-08
 
