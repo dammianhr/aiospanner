@@ -4,6 +4,17 @@ Thank you for helping. To propose a change, open an issue for anything larger th
 
 By submitting a contribution you license it under the Apache License 2.0 of this project, as section 5 of that license says. Everyone interacting with the project follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
+## Report an issue
+
+Search the open and closed issues first. Use the bug report form for something that does not work as the documentation says: it asks for the versions, the backend, the dialect of the database and the smallest code that shows the problem. Use the feature request form for a new capability, and describe the job you want to do before the API you imagine. Test against the Spanner emulator when you can, and never paste credentials or real data.
+
+## Open a pull request
+
+- One change per pull request, small enough to review. Open an issue first for anything that adds public API or changes behavior.
+- Fill in the pull request template. It repeats the [change checklist](#change-checklist): a test, a `CHANGELOG.md` entry and the docs page.
+- The CI checks must pass: lint, types, the tests on Python 3.11 to 3.14 and the docs build.
+- Expect review comments. Push follow-up commits to the same branch.
+
 ## Set up
 
 You need [uv](https://docs.astral.sh/uv/) and Docker. All commands run from the repository root.
