@@ -39,3 +39,10 @@ class Doc(SQLModel, table=True):
 Use random keys such as `uuid.uuid4` rather than sequential integers: they spread writes across key ranges, and SQLAlchemy can insert many rows in one statement when it does not wait for generated keys.
 
 `datetime.time` and `datetime.timedelta` fields fail when the table is created, because Spanner has no `TIME` or `INTERVAL` type; see [Limits and unsupported features](limitations.md).
+
+## Related
+
+- [Models and tables](../tutorial/models.md)
+- [Transactions and retries](../tutorial/transactions.md)
+- [Type mapping](../reference/types.md)
+- [Use it in a web app](../tutorial/web-app.md)

@@ -104,3 +104,10 @@ The dialect builds on SQLAlchemy's PostgreSQL compiler, so `RETURNING`, `ILIKE`,
 - The emulator reports a vector column as `ARRAY<FLOAT32>(vector_length=>3)`. The dialect reads that form and `real[] vector length 3`.
 
 `get_vector_indexes()` looks for indexes of type `ScaNN`. The emulator cannot create a vector index, so that index type name has not been checked against a database.
+
+## Related
+
+- [Type mapping](../reference/types.md)
+- [Schema options](../reference/schema-options.md)
+- [Limits and unsupported features](limitations.md)
+- [Versions and compatibility](../reference/compatibility.md)

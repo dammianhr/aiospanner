@@ -46,3 +46,10 @@ A new column is `NULL` in every existing row. To give it a value across a large 
 ## Track changes yourself
 
 Nothing records which changes ran. Keep each change idempotent, as the script does by checking reflection first, or store a version number in a table of your own and apply the changes above it. For versioned migrations with Alembic, [sqlalchemy-spanner](../about/alternatives.md) is the library to use; aiospanner leaves the schema to your code.
+
+## Related
+
+- [Models and tables](../tutorial/models.md)
+- [Schema options](../reference/schema-options.md)
+- [Change the schema with the data API](../advanced/data-api.md#change-the-schema)
+- [Limits and unsupported features](../advanced/limitations.md)

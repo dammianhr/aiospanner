@@ -86,3 +86,10 @@ It prints:
 ```
 
 `retry_of` is cleared when the next transaction ends, whether it used it or not. [ADR-0002](../decisions/0002-retry-priority.md) explains why the link is explicit.
+
+## Related
+
+- [Async DB-API reference](../reference/dbapi.md)
+- [Isolation, autocommit and partitioned DML](isolation.md)
+- [Errors](errors.md)
+- [Choose an API](../learn/index.md#choose-an-api)

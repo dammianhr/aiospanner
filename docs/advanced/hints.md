@@ -86,3 +86,10 @@ The helper sends the hint text as you wrote it: it accepts any hint and checks n
     `statement_hint` inserts the hint into the SQL as written, without quoting or parameters, like SQLAlchemy's `with_statement_hint()`. Use fixed hint strings in your code; never build one from user input. [SECURITY.md](https://github.com/dammianhr/aiospanner/blob/main/SECURITY.md) lists every API that takes SQL as written.
 
 A statement hint is rendered only on the outermost `SELECT`. On a subquery it is dropped without an error, so add it to the statement you execute.
+
+## Related
+
+- [SQLAlchemy dialect reference](../reference/sqlalchemy.md)
+- [Values and identifiers](../security.md#values-and-identifiers)
+- [Read-only and stale reads](../tutorial/reads.md)
+- [Limits and unsupported features](limitations.md)

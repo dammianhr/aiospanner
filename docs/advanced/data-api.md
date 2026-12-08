@@ -233,3 +233,10 @@ await db.update_ddl(
 ```
 
 The call waits until Spanner finishes. Send related statements together: one call is one schema change, and Spanner validates and applies the statements in order. If a statement fails, the ones before it can stay applied.
+
+## Related
+
+- [Bulk writes with the data API](../tutorial/data-api.md)
+- [Database reference](../reference/database.md)
+- [Request priority and tags](request-options.md)
+- [Migrate from the google-cloud-spanner client](../how-to/migrate-google-cloud-spanner.md)

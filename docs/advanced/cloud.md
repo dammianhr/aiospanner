@@ -89,3 +89,10 @@ Two things the emulator cannot tell you:
 ## Expect different contention behavior
 
 The emulator aborts one of two conflicting transactions at random. Cloud Spanner aborts by lock priority, and a retry run by `run_transaction` or `run_in_transaction` gets a higher priority than a new transaction; see [ADR-0002](../decisions/0002-retry-priority.md). Load-test contention on a real instance, and use [request tags and transaction tags](request-options.md) to find the transactions that conflict in Spanner's lock statistics.
+
+## Related
+
+- [Test with the emulator](../tutorial/testing.md)
+- [Engine and pool options](engine-options.md)
+- [Security policy](../security.md)
+- [Errors](errors.md)
