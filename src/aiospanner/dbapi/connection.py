@@ -368,8 +368,8 @@ class AsyncCursor:
             parameters: Parameter values by name.
 
         Raises:
-            ProgrammingError: For positional parameters, DML in a read-only
-                transaction, or DDL after DML in one transaction.
+            ProgrammingError: For positional parameters, DML or DDL on a
+                read-only connection, or DDL after DML in one transaction.
             TransactionAbortedError: When Spanner aborts the transaction.
         """
         conn = self._connection
@@ -382,6 +382,8 @@ class AsyncCursor:
         backend = conn.backend
 
         if kind is StatementKind.DDL:
+            if conn.read_only:
+                raise ProgrammingError("a read-only connection cannot run DDL")
             statements = split_statements(operation)
             if conn.autocommit:
                 await conn.flush_ddl()

@@ -129,6 +129,10 @@ Two Spanner behaviors differ from other databases and shape how you use the dial
 - [ADR-0002](https://github.com/dammianhr/aiospanner/blob/main/docs/decisions/0002-retry-priority.md): how a retried transaction keeps its lock priority.
 - [CONTRIBUTING.md](https://github.com/dammianhr/aiospanner/blob/main/CONTRIBUTING.md): development setup, tests and conventions.
 
+## Security
+
+To report a vulnerability, see [SECURITY.md](https://github.com/dammianhr/aiospanner/blob/main/SECURITY.md). It also explains which APIs take SQL as written and must never receive untrusted input.
+
 ## License
 
 Apache-2.0. See [LICENSE](https://github.com/dammianhr/aiospanner/blob/main/LICENSE).

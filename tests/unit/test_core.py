@@ -56,6 +56,18 @@ class TestDatabasePath:
         with pytest.raises(ConfigurationError, match="max_workers"):
             DatabaseConfig(DatabasePath("p", "i", "d"), max_workers=0)
 
+    def test_config_repr_leaves_out_credentials_and_client_options(self) -> None:
+        config = DatabaseConfig(
+            DatabasePath("p", "i", "d"),
+            credentials="secret-credentials",
+            client_options={"client_options": {"api_key": "secret-key"}},
+        )
+        text = repr(config)
+        assert "secret" not in text
+        assert "credentials=" not in text
+        assert "client_options=" not in text
+        assert "database='d'" in text
+
     def test_config_reads_emulator_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("SPANNER_EMULATOR_HOST", "localhost:1234")
         config = DatabaseConfig.from_path("projects/p/instances/i/databases/d", backend="threaded")

@@ -55,7 +55,7 @@ For a session, bind the factory to that engine:
 read_sessions = async_sessionmaker(reads, expire_on_commit=False)
 ```
 
-DML on a read-only connection raises `ProgrammingError`.
+DML and DDL on a read-only connection raise `ProgrammingError`.
 
 ## Read slightly stale data
 

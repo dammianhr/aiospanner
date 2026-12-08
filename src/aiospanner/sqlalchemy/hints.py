@@ -42,6 +42,9 @@ def force_index(statement: S, table: FromClause, index: str) -> S:
 def statement_hint(statement: S, hint: str) -> S:
     """Add a statement hint, rendered as a leading ``@{hint}``.
 
+    The hint is inserted into the SQL as written, like SQLAlchemy's
+    ``with_statement_hint()``: never build it from untrusted input.
+
     Args:
         statement: The SELECT.
         hint: For example ``USE_ADDITIONAL_PARALLELISM=TRUE``.
