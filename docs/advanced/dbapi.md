@@ -63,7 +63,7 @@ A DDL string can hold several statements separated by semicolons. Spanner cannot
 
 ## Connection and cursor behavior
 
-You set `autocommit`, `read_only`, `staleness`, `isolation_level`, `autocommit_dml_mode`, `request_priority`, `transaction_tag` and `retry_of` on the connection between transactions; changing `autocommit` or `read_only` while a transaction is pending raises `ProgrammingError`. `autocommit_dml_mode = "partitioned_non_atomic"` runs each autocommit DML statement as [partitioned DML](isolation.md#update-or-delete-a-whole-table). `in_transaction`, `backend` and `dialect` (`"googlesql"` or `"postgresql"`) are read-only. The [Async DB-API reference](../reference/dbapi.md) lists every attribute and method.
+You set `autocommit`, `read_only`, `staleness`, `isolation_level`, `autocommit_dml_mode`, `request_priority`, `transaction_tag` and `retry_of` on the connection between transactions; changing `autocommit` or `read_only` while a transaction is pending raises `ProgrammingError`. `autocommit_dml_mode = "partitioned_non_atomic"` runs each autocommit DML statement without `THEN RETURN` as [partitioned DML](isolation.md#update-or-delete-a-whole-table). `in_transaction`, `backend` and `dialect` (`"googlesql"` or `"postgresql"`) are read-only. The [Async DB-API reference](../reference/dbapi.md) lists every attribute and method.
 
 `async with conn:` closes the connection when the block ends; it does not commit. `close()` rolls back and releases the backend, and is safe to call twice. `terminate()` marks the connection closed without awaiting, for code that cannot await.
 
