@@ -40,6 +40,7 @@ Two things to know about the emulator:
 
 - When two read-write transactions conflict, it aborts one of them at random: sometimes the one holding the lock, sometimes the one asking for it. A test of a conflict must accept either outcome.
 - It reports an aborted batch DML statement as an RPC error. Spanner reports it in the response body. Code paths that depend on that difference need a unit test with a fake.
+- It allows 100 databases per instance. A fixture that creates a database for every test drops it in its teardown with `await spanner_database_factory.drop(path)`, as `spanner_database_path` does; otherwise a full run fails with `429 Too many databases for instance` once it passes 100 tests.
 
 Test files need unique names across `tests/unit` and `tests/integration`: pytest imports them by base name.
 
