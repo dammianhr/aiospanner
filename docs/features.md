@@ -7,7 +7,7 @@ Everything aiospanner does, grouped by the job it helps with. Each item links to
 - **Native asyncio backend.** The default backend runs on the asyncio client of `google-cloud-spanner`. Queries, commits and result streams wait on the event loop, with no thread per connection or per request. See [Async and Spanner](learn/async.md).
 - **Threaded fallback.** `?backend=threaded` in the URL runs the stable synchronous client in a bounded thread pool instead. Your code does not change. See [Backends](advanced/backends.md).
 - **One client per event loop.** Every connection of an engine in the same event loop shares one Spanner client and gRPC channel. Pooled connections are small objects, and the pool size only limits how many transactions run at once. See [Engine and pool options](advanced/engine-options.md).
-- **Any asyncio framework or workload.** FastAPI, Starlette, Litestar, aiohttp, queue consumers and `asyncio.run` scripts all use the same pattern: create the engine when the loop starts, dispose it when it stops. See [Use it in a web app](tutorial/web-app.md) and [Other async frameworks and workers](how-to/async-workloads.md).
+- **Any asyncio framework or workload.** FastAPI, Starlette, Litestar, aiohttp, queue consumers and `asyncio.run` scripts all use the same pattern: create the engine when the loop starts, dispose it when it stops. See [Use it in a web app](tutorial/web-app.md) and [Use aiospanner in other async applications](how-to/async-workloads.md).
 - **Streaming results.** `Database.stream()` yields rows as Spanner sends them, for results that do not fit in memory. See [Data API in depth](advanced/data-api.md).
 
 ## SQLAlchemy 2.1 asyncio dialect
@@ -62,3 +62,5 @@ Everything aiospanner does, grouped by the job it helps with. Each item links to
 - **Two dependencies.** `google-cloud-spanner` and `sqlalchemy[asyncio]`. numpy, pytest and FastAPI (for the example app) are optional extras.
 - **Typed.** The package ships `py.typed` and passes `mypy --strict`.
 - **Spanner's own errors, translated.** Errors follow the PEP 249 hierarchy (`IntegrityError`, `ProgrammingError`, `OperationalError`...) with the client's exception kept as `__cause__`. See [Errors](advanced/errors.md).
+
+Not sure where to start? [Choose your path](learn/index.md) lists the pages to read for each kind of project.

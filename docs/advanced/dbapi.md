@@ -1,6 +1,6 @@
 # Async DB-API
 
-`aiospanner.dbapi` is the driver under the SQLAlchemy dialect: a [PEP 249](https://peps.python.org/pep-0249/) connection and cursor whose methods are coroutines. Use it when another library wants a DB-API connection, or when you build your own layer on Spanner. For application code, the [SQLAlchemy dialect](../tutorial/index.md) or the [data API](data-api.md) give you more with less code: the DB-API has no retry helper, no mutations and no streaming.
+`aiospanner.dbapi` is the driver under the SQLAlchemy dialect: a [PEP 249](https://peps.python.org/pep-0249/) connection and cursor whose methods are coroutines. Use it when another library wants a DB-API connection, or when you build your own layer on Spanner. For application code, the SQLAlchemy dialect, which the [tutorial](../tutorial/index.md) teaches, or the [data API](data-api.md) give you more with less code: the DB-API has no retry helper, no mutations and no streaming.
 
 ## Connect and run statements
 
@@ -61,40 +61,13 @@ A DDL string can hold several statements separated by semicolons. Spanner cannot
 
 `executemany` of a DML statement without `THEN RETURN` sends the rows as batch DML, 500 statements per round trip; other statements run once per parameter set.
 
-## Reference: connection and cursor
+## Connection and cursor behavior
 
-`AsyncConnection` attributes, which you set between transactions:
+You set `autocommit`, `read_only`, `staleness`, `isolation_level`, `autocommit_dml_mode`, `request_priority`, `transaction_tag` and `retry_of` on the connection between transactions; changing `autocommit` or `read_only` while a transaction is pending raises `ProgrammingError`. `autocommit_dml_mode = "partitioned_non_atomic"` runs each autocommit DML statement as [partitioned DML](isolation.md#update-or-delete-a-whole-table). `in_transaction`, `backend` and `dialect` (`"googlesql"` or `"postgresql"`) are read-only. The [Async DB-API reference](../reference/dbapi.md) lists every attribute and method.
 
-| Attribute | Value |
-|---|---|
-| `autocommit` | `True` or `False` (default) |
-| `read_only` | `True` or `False` (default) |
-| `staleness` | A `ReadOptions`, a dict of its staleness fields, or `None` (strong reads) |
-| `isolation_level` | `"serializable"`, `"repeatable_read"` or `None` (Spanner's default, serializable) |
-| `autocommit_dml_mode` | `"transactional"` (default) or `"partitioned_non_atomic"`; see [partitioned DML](isolation.md#update-or-delete-a-whole-table) |
-| `request_priority` | `"low"`, `"medium"`, `"high"` or `None` |
-| `transaction_tag` | Tag of the next read-write transactions |
-| `retry_of` | `transaction_id` of an aborted transaction that the next one retries |
-| `in_transaction` | Read-only: whether a transaction, snapshot or DDL batch is pending |
-| `backend` | Read-only: the backend the connection runs on |
-| `dialect` | Read-only: `"googlesql"` or `"postgresql"`, the dialect of the database |
+`async with conn:` closes the connection when the block ends; it does not commit. `close()` rolls back and releases the backend, and is safe to call twice. `terminate()` marks the connection closed without awaiting, for code that cannot await.
 
-Changing `autocommit` or `read_only` while a transaction is pending raises `ProgrammingError`.
-
-`AsyncConnection` methods: `cursor()`, `await commit()`, `await rollback()`, `await flush_ddl()`, `await close()` (rolls back and releases the backend; safe to call twice) and `terminate()`, which marks the connection closed without awaiting, for code that cannot await. `async with conn:` closes the connection when the block ends; it does not commit.
-
-`AsyncCursor` members:
-
-| Member | Use |
-|---|---|
-| `await execute(sql, params)` | Run one statement. The whole result is fetched at once. |
-| `await executemany(sql, seq_of_params)` | Run a statement once per mapping (or, on a PostgreSQL-dialect database, per sequence) |
-| `await fetchone()`, `await fetchmany(size)`, `await fetchall()` | Read the fetched rows as tuples |
-| `description` | One tuple per column, with the name first and the Spanner type code second; `None` after DML |
-| `rowcount` | Rows changed by DML, or rows returned by a query |
-| `await setinputsizes(types)` | Declare parameter types for the next statement |
-| `request_tag` | Tag for the next statement |
-| `single_use_read` | Run the next query in its own read-only transaction, outside the open one |
+A cursor fetches the whole result when you call `execute()`, and `fetchone()`, `fetchmany()` and `fetchall()` read it as tuples. `description` has one tuple per column, with the name first and the Spanner type code second, and is `None` after DML. `rowcount` is the number of rows a DML statement changed, or the number a query returned. `await setinputsizes(types)` declares parameter types for the next statement. Set `request_tag` or `single_use_read` on the cursor before the statement they apply to; `single_use_read` runs the next query as a single read outside the open transaction.
 
 The module also has the PEP 249 globals (`apilevel = "2.0"`, `threadsafety = 1`, `paramstyle = "named"`), the type objects `STRING`, `BINARY`, `NUMBER`, `DATETIME` and `ROWID`, and the [exception classes](errors.md). `threadsafety = 1` means threads may share the module but not connections.
 
@@ -102,19 +75,21 @@ The module also has the PEP 249 globals (`apilevel = "2.0"`, `threadsafety = 1`,
 
 When Spanner aborts the transaction, the statement or `commit()` raises `TransactionAbortedError`, and every later statement raises it again until you call `rollback()`. Roll back, set `retry_of` to the error's `transaction_id`, and run the whole unit of work again:
 
-```python
-from aiospanner.dbapi import TransactionAbortedError
+```python title="docs_src/advanced/dbapi_retry.py" hl_lines="25-35"
+--8<-- "advanced/dbapi_retry.py"
+```
 
-while True:
-    try:
-        await cur.execute(
-            "UPDATE labels SET name = @name WHERE id = @id", {"name": "Verve Records", "id": 3}
-        )
-        await conn.commit()
-        break
-    except TransactionAbortedError as error:
-        await conn.rollback()
-        conn.retry_of = error.transaction_id  # the retry gets a higher lock priority
+It prints:
+
+```text
+[('Verve Records',)]
 ```
 
 `retry_of` is cleared when the next transaction ends, whether it used it or not. [ADR-0002](../decisions/0002-retry-priority.md) explains why the link is explicit.
+
+## Related
+
+- [Async DB-API reference](../reference/dbapi.md)
+- [Isolation, autocommit and partitioned DML](isolation.md)
+- [Errors](errors.md)
+- [Choose an API](../learn/index.md#choose-an-api)

@@ -1,6 +1,6 @@
 # Errors
 
-Every error that comes from Spanner is raised as a subclass of `aiospanner.Error`, whichever API you use. This page shows how the classes fit together, how they reach you through SQLAlchemy, and what to do about the errors you are most likely to see.
+Every error that comes from Spanner is raised as a subclass of `aiospanner.Error`, whichever API you use. This page shows how the classes fit together, how they reach you through SQLAlchemy, and what to do about the errors you are most likely to see. If you start from a message, [Troubleshoot an error](../how-to/troubleshooting.md) points to the right page.
 
 ## How the classes fit together
 
@@ -29,7 +29,7 @@ Every class is importable from `aiospanner` and from `aiospanner.dbapi`, except 
 
 `TransactionAbortedError` is a subclass of `OperationalError`, so catch it first when you handle both.
 
-No error protects you from SQL built out of untrusted input: `text()`, `literal_column()`, `Select.with_hint()`, `statement_hint()`, the data API's `execute()`, `stream()`, `execute_partitioned_dml()` and `update_ddl()`, the `execute_sql()`, `execute_update()` and `batch_update()` methods of its transactions, and the DB-API cursor take SQL as written. [SECURITY.md](https://github.com/dammianhr/aiospanner/blob/main/SECURITY.md) lists those APIs and how to pass values as parameters instead.
+No error protects you from SQL built out of untrusted input. APIs such as `text()`, the data API's SQL methods and the DB-API cursor take SQL as written; [Values and identifiers](../security.md#values-and-identifiers) lists them and shows how to pass values as parameters instead.
 
 ## Catch errors raised through SQLAlchemy
 
@@ -57,7 +57,7 @@ The two `ValueError` subclasses are not wrapped: `ConfigurationError` from a con
 
 **What to do:** run units of work with `run_transaction` (SQLAlchemy) or `run_in_transaction` (data API); they retry from the start, with a wait and a higher lock priority on each attempt. To write the loop yourself, see the tutorial's [transactions chapter](../tutorial/transactions.md).
 
-When retries run out, after `timeout` seconds (120 by default) or `max_attempts`, the last abort is raised. Frequent aborts mean many transactions write, or read in read-write transactions, the same rows: move reads that do not need locks to read-only connections, keep transactions short, and avoid sequential keys that concentrate writes on one split.
+When retries run out, after `timeout` seconds (120 by default) or `max_attempts`, the last abort is raised. Frequent aborts mean many transactions write, or read in read-write transactions, the same rows: move reads that do not need locks to read-only connections, keep transactions short, and avoid sequential keys that concentrate writes on one key range.
 
 ### `IntegrityError`
 
@@ -136,3 +136,10 @@ When retries run out, after `timeout` seconds (120 by default) or `max_attempts`
 | `sqlalchemy.exc.CompileError` | A construct Spanner does not have, such as a `TIME` column or an explicit `SetTableComment` | See [Limits and unsupported features](limitations.md) |
 | `sqlalchemy.exc.InvalidRequestError: Can't use stream or stream_scalars ...` | The dialect has no server-side cursors | Use `execute`, or `Database.stream` for large results |
 | `RuntimeError: Event loop is closed` | An engine created in one event loop was used in another | Create one engine per event loop; see [Backends](backends.md#run-in-more-than-one-event-loop) |
+
+## Related
+
+- [Errors reference](../reference/errors.md)
+- [Transactions and retries](../tutorial/transactions.md)
+- [Limits and unsupported features](limitations.md)
+- [Connect to Cloud Spanner](cloud.md)

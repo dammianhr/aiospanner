@@ -24,7 +24,7 @@ async with repeatable.begin() as conn:
 
 An abort can still happen under repeatable read, so keep units of work in `run_transaction`.
 
-The isolation level applies to read-write transactions. Read-only connections (`read_only=True`) and `AUTOCOMMIT` reads take no locks and are not affected. A read-only connection rejects DML and DDL to catch mistakes, but it is not access control: the same credentials can write through another connection. Restrict writes with IAM or a `database_role`; see [Connect to Cloud Spanner](cloud.md#use-a-database-role).
+The isolation level applies to read-write transactions. Read-only connections (`read_only=True`) and `AUTOCOMMIT` reads take no locks and are not affected. A read-only connection rejects DML and DDL to catch mistakes; it is not [access control](../security.md#access-control).
 
 In the data API, set the level in `TransactionOptions`:
 
@@ -51,7 +51,7 @@ With `AUTOCOMMIT`, each kind of statement runs on its own:
 
 | Statement | How it runs |
 |---|---|
-| Query | A single-use read-only read: no locks. It can use every `staleness` option, including `max_staleness` and `min_read_timestamp`. |
+| Query | A single read: no locks. It can use every `staleness` option, including `max_staleness` and `min_read_timestamp`. |
 | DML, with or without `RETURNING` | Its own read-write transaction, committed at once and retried when Spanner aborts it, for up to 120 seconds. |
 | `executemany` of one DML statement | One read-write transaction that sends the rows as batch DML, 500 statements per round trip, retried as a whole. |
 | DDL | Applied at once, one schema change per statement. |
@@ -90,3 +90,10 @@ Rules:
 - An `UPDATE` or `DELETE` without a `WHERE` clause gets `WHERE TRUE`, which GoogleSQL requires.
 
 The data API runs the same operation with [`execute_partitioned_dml`](data-api.md#update-or-delete-a-whole-table).
+
+## Related
+
+- [Transactions and retries](../tutorial/transactions.md)
+- [Read-only and stale reads](../tutorial/reads.md)
+- [Engine and pool options](engine-options.md)
+- [Spanner for SQLAlchemy users](../learn/spanner.md)

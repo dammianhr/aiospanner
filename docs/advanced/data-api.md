@@ -8,15 +8,7 @@ The examples are complete scripts. They read `DATABASE_URL`, a SQLAlchemy URL su
 
 `Database.from_path(path, **options)` builds an unopened database. Open it with `async with`, or call `await db.open()` at startup and `await db.close()` at shutdown.
 
-| Option | Use |
-|---|---|
-| `backend` | `"native"` (default) or `"threaded"`; see [Backends](backends.md) |
-| `credentials` | Explicit `google.auth` credentials. Without it, the client uses Application Default Credentials. |
-| `emulator_host` | `host:port` of the Spanner emulator. Defaults to the `SPANNER_EMULATOR_HOST` environment variable. |
-| `database_role` | A fine-grained access control role |
-| `max_workers` | Size of the thread pool of the threaded backend |
-| `dialect` | `"googlesql"` (default) or `"postgresql"`; see [PostgreSQL-dialect databases](postgresql.md) |
-| `client_options` | Extra keyword arguments for the `google-cloud-spanner` client constructor |
+The options are the fields of `DatabaseConfig`: `backend`, `dialect`, `emulator_host`, `database_role`, `max_workers`, `credentials` and `client_options`. [Configuration and execution options](../reference/configuration.md#connection-settings) lists their values and defaults.
 
 An unknown option raises `TypeError`, and an invalid value, such as a malformed path or an unknown backend, raises `ConfigurationError`, before anything connects. `open()` raises `OperationalError` when no credentials are found; see [Errors](errors.md).
 
@@ -27,7 +19,7 @@ An unknown option raises `TypeError`, and an invalid value, such as a malformed 
 !!! warning "SQL is sent as written"
     `execute`, `stream`, `execute_partitioned_dml`, `update_ddl`, and the `execute_sql`, `execute_update` and `batch_update` methods of transactions send your SQL to Spanner as written. Pass values as `@name` parameters, never build the text from untrusted input, and check a table or column name that comes from a user against a fixed list of allowed names. See [SECURITY.md](https://github.com/dammianhr/aiospanner/blob/main/SECURITY.md).
 
-`execute` runs a query in a single-use read-only transaction, without locks, and returns a `ResultSet` with every row in memory:
+`execute` runs a query as a single read, a read-only transaction that takes no locks, and returns a `ResultSet` with every row in memory:
 
 ```python title="docs_src/advanced/data_api_reads.py" hl_lines="32-37"
 --8<-- "advanced/data_api_reads.py"
@@ -57,7 +49,7 @@ A `ResultSet` gives you the rows in several shapes:
 | `len(result)` | The number of rows |
 | `row_count` | Rows changed by a DML statement; `None` for queries |
 
-Values come back as plain Python: `BYTES` as `bytes`, `JSON` as `dict`, `list` and scalars, `NUMERIC` as `Decimal`, `DATE` as `date`, `TIMESTAMP` as a `datetime` in UTC.
+Values come back as plain Python, such as `NUMERIC` as `Decimal` and `TIMESTAMP` as a `datetime` in UTC: see [Type mapping](../reference/types.md#values-read-back).
 
 ### Stream a large result
 
@@ -79,11 +71,11 @@ nearest = await db.execute(
 )
 ```
 
-A declared type also converts numbers of the other kind, which Spanner would reject: an `int` declared `FLOAT64` or `FLOAT32` is sent as a float, and a `float` declared `NUMERIC` as a `Decimal` rounded half away from zero to 9 decimal places from the float's shortest decimal representation, which can differ from `CAST(x AS NUMERIC)` in the last digit. Arrays of those types convert their elements the same way. Pass a `Decimal` to get exact values, or an error instead of rounding.
+A declared type also converts numbers of the other kind, which Spanner would reject: an `int` declared `FLOAT64` becomes a float, and a `float` declared `NUMERIC` is rounded to 9 decimal places. Pass a `Decimal` to get exact values. [Type mapping](../reference/types.md#value-conversion) has the rules.
 
 ### Read several queries at one timestamp
 
-`snapshot()` opens a multi-use read-only transaction: every query in the block sees the data at the same timestamp, whatever is written in between, and takes no locks. Pass `ReadOptions` to read in the past:
+`snapshot()` opens a snapshot, a multi-use read-only transaction: every query in the block sees the data at the same timestamp, whatever is written in between, and takes no locks. Pass `ReadOptions` to read in the past:
 
 ```python
 import datetime as dt
@@ -227,7 +219,7 @@ updated = await db.execute_partitioned_dml(
 )
 ```
 
-It is not atomic across the table, and Spanner can apply the statement to a row more than once, so write statements that give the same result when repeated. The returned count is a lower bound. `INSERT` is not allowed. See [Partitioned DML](https://cloud.google.com/spanner/docs/dml-partitioned).
+`INSERT` is not allowed. The statement is not atomic across the table and Spanner can apply it to a row more than once, so write it to give the same result when repeated; [Isolation, autocommit and partitioned DML](isolation.md#update-or-delete-a-whole-table) lists the rules.
 
 ## Change the schema
 
@@ -241,3 +233,10 @@ await db.update_ddl(
 ```
 
 The call waits until Spanner finishes. Send related statements together: one call is one schema change, and Spanner validates and applies the statements in order. If a statement fails, the ones before it can stay applied.
+
+## Related
+
+- [Bulk writes with the data API](../tutorial/data-api.md)
+- [Database reference](../reference/database.md)
+- [Request priority and tags](request-options.md)
+- [Migrate from the google-cloud-spanner client](../how-to/migrate-google-cloud-spanner.md)

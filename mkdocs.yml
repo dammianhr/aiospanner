@@ -9,8 +9,17 @@ strict: true
 hooks:
   - docs_hooks/sphinx_roles.py
 
+validation:
+  links:
+    anchors: warn
+
 theme:
   name: material
+  logo: assets/brand/isotype-white.svg
+  favicon: assets/brand/favicon.svg
+  font:
+    text: IBM Plex Sans
+    code: JetBrains Mono
   features:
     - content.code.annotate
     - content.code.copy
@@ -25,14 +34,21 @@ theme:
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-7
         name: Switch to dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-4
         name: Switch to light mode
+
+extra_css:
+  - stylesheets/brand.css
 
 markdown_extensions:
   - admonition
@@ -83,8 +99,10 @@ plugins:
         Start here:
           - agents.md: Rules, API choice and pitfalls for code that uses aiospanner
           - index.md: What aiospanner is, install and a first example
+          - learn/index.md: Reading paths by goal, and which API to use
           - features.md: Everything aiospanner does, in one list
           - learn/async.md: How async, the event loop and the two backends fit together
+          - learn/spanner.md: How Spanner transactions, writes, schema changes and keys differ from other databases
         Tutorial:
           - tutorial/index.md
           - tutorial/first-steps.md
@@ -112,6 +130,7 @@ nav:
   - Learn:
       - learn/index.md
       - Async and Spanner: learn/async.md
+      - Spanner for SQLAlchemy users: learn/spanner.md
       - Tutorial - User Guide:
           - tutorial/index.md
           - First steps: tutorial/first-steps.md
@@ -140,22 +159,34 @@ nav:
           - Connect to Cloud Spanner: advanced/cloud.md
       - How-to recipes:
           - how-to/index.md
-          - Other async frameworks and workers: how-to/async-workloads.md
+          - Use aiospanner in other async applications: how-to/async-workloads.md
           - Measure vector recall: how-to/vector-recall.md
+          - Apply schema changes: how-to/schema-changes.md
           - Migrate from sqlalchemy-spanner: how-to/migrate-sqlalchemy-spanner.md
+          - Migrate from the google-cloud-spanner client: how-to/migrate-google-cloud-spanner.md
+          - Troubleshoot an error: how-to/troubleshooting.md
       - Use with coding agents: agents.md
   - Reference:
       - reference/index.md
-      - Database: reference/database.md
-      - Options and results: reference/options.md
-      - SQLAlchemy dialect: reference/sqlalchemy.md
-      - Vector search: reference/vector.md
-      - Async DB-API: reference/dbapi.md
-      - Backends: reference/backends.md
-      - Errors: reference/errors.md
-      - Testing: reference/testing.md
+      - Configuration and execution options: reference/configuration.md
+      - Type mapping: reference/types.md
+      - Schema options: reference/schema-options.md
+      - Python API:
+          - Database: reference/database.md
+          - Options and results: reference/options.md
+          - SQLAlchemy dialect: reference/sqlalchemy.md
+          - Vector search: reference/vector.md
+          - Async DB-API: reference/dbapi.md
+          - Backends: reference/backends.md
+          - Errors: reference/errors.md
+          - Testing: reference/testing.md
+      - Versions and compatibility: reference/compatibility.md
+      - Glossary: reference/glossary.md
   - About:
       - Alternatives and comparisons: about/alternatives.md
+      - Brand: about/brand.md
+      - Contributing: https://github.com/dammianhr/aiospanner/blob/main/CONTRIBUTING.md
+      - Architecture: https://github.com/dammianhr/aiospanner/blob/main/ARCHITECTURE.md
       - "ADR-0001: Architecture": decisions/0001-architecture.md
       - "ADR-0002: Retry priority": decisions/0002-retry-priority.md
       - "ADR-0003: PostgreSQL dialect": decisions/0003-postgresql-dialect.md

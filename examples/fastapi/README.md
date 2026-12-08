@@ -1,6 +1,6 @@
 # FastAPI example
 
-A small FastAPI app on the aiospanner SQLAlchemy dialect. aiospanner has no FastAPI integration yet, so this shows the plain pattern: one `AsyncEngine` created in the lifespan, one `AsyncSession` per request through a dependency, and `run_transaction` for work that Spanner may abort.
+A small FastAPI app on the aiospanner SQLAlchemy dialect. aiospanner has no FastAPI integration, so this shows the plain pattern: one `AsyncEngine` created in the lifespan, one `AsyncSession` per request through a dependency, and `run_transaction` for work that Spanner may abort.
 
 | Route | What it shows |
 |---|---|

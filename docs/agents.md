@@ -2,6 +2,8 @@
 
 This page is for coding agents, and for developers who review their output. It packs the rules that prevent most aiospanner bugs into one page. Each rule links to the page that explains it.
 
+To work on aiospanner itself with a coding agent, read `AGENTS.md` in the [repository](https://github.com/dammianhr/aiospanner/blob/main/AGENTS.md) instead.
+
 ## Machine-readable docs
 
 - [`llms.txt`](https://dammianhr.github.io/aiospanner/llms.txt): an index of the documentation pages, each with a one-line description.
@@ -74,7 +76,7 @@ Both are generated from these pages when the site is built.
 | `ConfigurationError` when the backend opens, about `SPANNER_EMULATOR_HOST` | The variable is set but `emulator_host` is not, or they differ | Unset the variable to reach Cloud Spanner, or make both name the same emulator |
 | `IntegrityError` with `partial_result` | A split mutation write failed part way | Rerun the load with `insert_or_update` |
 
-[Errors](advanced/errors.md) has the full hierarchy.
+[Errors](advanced/errors.md) has the full hierarchy, and [Troubleshoot an error](how-to/troubleshooting.md) maps a message to the page that explains it.
 
 ## Canonical snippets
 

@@ -30,11 +30,11 @@ aiospanner has no FastAPI dependencies and no Alembic migration environment; the
 - **`UPDATE` and `DELETE` need a `WHERE`.** The dialect adds `WHERE TRUE` to statements without one. In text SQL, write it yourself.
 - **Untyped float arrays are `FLOAT64`.** A list of Python floats in `text()` SQL or a data API call is sent as `ARRAY<FLOAT64>`, which Spanner rejects for a `FLOAT32` vector column. Declare the type: a `bindparam` with `type_=Vector(n)`, or `param_types.Array(param_types.FLOAT32)` in the data API. Statements built from a `Vector` column carry the type already.
 - **Spanner has no unique constraints.** A `UniqueConstraint` becomes a `UNIQUE NULL_FILTERED` index which, like a SQL unique constraint, allows several rows with `NULL`.
-- **Sequential keys concentrate writes.** Spanner splits tables by key range, so an increasing key sends every insert to the same split. Use UUIDs or a bit-reversed sequence; see [Schema design best practices](https://cloud.google.com/spanner/docs/schema-design).
+- **Sequential keys concentrate writes.** Spanner divides tables by key range, so an increasing key sends every insert to the same key range. Use UUIDs or a bit-reversed sequence; see [Schema design best practices](https://cloud.google.com/spanner/docs/schema-design).
 
 ## APIs that take SQL as written
 
-The dialect binds every value as a query parameter, but these APIs send your text to Spanner as written: `sqlalchemy.text()`, `literal_column()`, `Select.with_hint()`, `aiospanner.sqlalchemy.statement_hint()`, `Database.execute()`, `Database.stream()`, `Database.execute_partitioned_dml()`, `Database.update_ddl()`, `execute_sql()`, `execute_update()` and `batch_update()` of the transactions from `Database.transaction()`, `run_in_transaction()` and `snapshot()`, and the DB-API's `cursor.execute()` and `cursor.executemany()`. Never build their text from untrusted input; pass values as parameters (`@name`, or `$1`, `$2`... on PostgreSQL-dialect databases). Parameters cannot hold table or column names, so check a name that comes from a user against a fixed list of allowed names. See [SECURITY.md](https://github.com/dammianhr/aiospanner/blob/main/SECURITY.md).
+The dialect binds every value as a query parameter, but `text()`, `literal_column()`, hints, the data API's SQL methods, the `execute_sql()` family of transactions and the DB-API cursor send your text to Spanner as written. Never build that text from untrusted input; pass values as parameters. [Values and identifiers](../security.md#values-and-identifiers) lists every API and shows how to bind values and check names.
 
 ## Where the emulator differs from Cloud Spanner
 
@@ -47,6 +47,18 @@ Test against the emulator, but know what it cannot tell you:
 | Vector indexes and approximate searches | Accepted, and the query shape rules are enforced, but results say nothing about recall | Needs an Enterprise or Enterprise Plus edition instance |
 | `pct_leaves_to_search` | Rejected | Accepted by vector indexes that support it |
 | Statistics tables (`SPANNER_SYS`) | Missing | Available |
+| Data | Kept in memory: restarting the emulator deletes every database | Persistent |
+| Databases per instance | At most 100; a suite that creates one per test must drop them | Limited by Spanner's quotas |
+| Bounded staleness (`max_staleness`, `min_read_timestamp`) | Returns the latest data | May return data up to the bound old |
+| Statement hints on PostgreSQL-dialect databases | Rejected | Accepted |
+| `USING scann` indexes and `spanner.approx_*` functions on PostgreSQL-dialect databases | Rejected by emulator 1.5.59 | Accepted on Enterprise and Enterprise Plus editions |
 | Authentication | None: aiospanner connects with anonymous credentials, so never load real data into it | Application Default Credentials or explicit credentials, plus IAM permissions |
 
 Measure vector recall on Cloud Spanner with your own data; [Measure vector recall](../how-to/vector-recall.md) shows how. [Connect to Cloud Spanner](cloud.md) covers the move from the emulator.
+
+## Related
+
+- [Spanner for SQLAlchemy users](../learn/spanner.md)
+- [Type mapping](../reference/types.md)
+- [Versions and compatibility](../reference/compatibility.md)
+- [Troubleshoot an error](../how-to/troubleshooting.md)

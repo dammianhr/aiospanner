@@ -13,3 +13,5 @@ These pages assume you finished the [tutorial](../tutorial/index.md): you can cr
 - [SQLModel](sqlmodel.md): use SQLModel models, sessions and `run_transaction`.
 - [Limits and unsupported features](limitations.md): what the dialect does not do, Spanner behaviors that surprise, and how the emulator differs from Cloud Spanner.
 - [Connect to Cloud Spanner](cloud.md): move from the emulator to a real instance.
+
+Tables of options, types and schema arguments are in the [Reference](../reference/index.md). If you start from an error message, [Troubleshoot an error](../how-to/troubleshooting.md) points to the page that explains it. [Choose your path](../learn/index.md) lists pages in reading order for each kind of project.

@@ -131,7 +131,7 @@ Because every test gets its own database, tests do not see each other's rows:
 
 Use it for a schema written in DDL rather than SQLAlchemy models, or for several databases in one test.
 
-The emulator allows 100 databases per instance. If a fixture of yours creates a database for every test, drop it in the fixture's teardown with `await spanner_database_factory.drop(path)`, or a suite of more than about 100 such tests fails with `429 Too many databases for instance`.
+The emulator allows 100 databases per instance, one of several [differences from Cloud Spanner](../advanced/limitations.md#where-the-emulator-differs-from-cloud-spanner). If a fixture of yours creates a database for every test, drop it in the fixture's teardown with `await spanner_database_factory.drop(path)`, or a suite of more than about 100 such tests fails with `429 Too many databases for instance`.
 
 ## Create databases outside pytest
 
@@ -145,4 +145,4 @@ The functions behind the fixtures are in `aiospanner.testing`: `create_database(
 - `spanner_database_path` gives each test an empty database; `spanner_database_factory` creates databases with a schema.
 - Parametrize an engine fixture with `["native", "threaded"]` to test both backends.
 
-That is the end of the tutorial. The [Advanced User Guide](../advanced/index.md) continues with backends, engine options, request priority, the async DB-API and the limits of the dialect.
+That is the end of the tutorial. Before you deploy, read [Connect to Cloud Spanner](../advanced/cloud.md). The [Advanced User Guide](../advanced/index.md) continues with backends, engine options, request priority, the async DB-API and the limits of the dialect.

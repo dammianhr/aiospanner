@@ -46,6 +46,23 @@ All notable changes to this project are documented in this file. The format foll
 - The site publishes `llms.txt` and `llms-full.txt`, and a page for coding agents lists the rules that prevent most bugs.
 - The site includes `SECURITY.md`.
 - `SECURITY.md` also lists `execute_sql()`, `execute_update()` and `batch_update()` of data API transactions among the APIs that take SQL as written.
+- The project has a visual identity: an isotype, a favicon and a petrol color palette with light and dark tokens, under `docs/assets/brand/` and `docs/stylesheets/brand.css`.
+- The documentation site uses the isotype, the favicon, the petrol palette in both themes and the IBM Plex Sans and JetBrains Mono fonts. A Brand page under About lists the files, the colors with their measured contrast and the usage rules.
+- The README shows the isotype above the title, in a light and a dark version.
+- The documentation build checks the anchors of internal links, so a moved or renamed section fails the build.
+- The web app tutorial says that the `fastapi` extra installs only FastAPI, the FastAPI example no longer says there is no integration "yet", the home page no longer gives a wrong line count for the quickstart, and the page for coding agents points contributors to `AGENTS.md`. The recipe for other async frameworks has one title in the navigation and in every link.
+- The guides use one term per Spanner concept: a single read for a one-statement read-only transaction, a snapshot for a multi-statement one, and a key range for what Spanner calls a split of a table.
+- A Type mapping page in the reference lists the Spanner column type of every Python and SQLAlchemy type on GoogleSQL and PostgreSQL-dialect databases, the exact Spanner types, how values are read back and converted, and the types Spanner does not have. The tutorial, the data API, SQLModel and PostgreSQL pages link to it instead of repeating the tables. An `Interval` column no longer appears to fail with `CompileError`: it is stored as a timestamp.
+- A Schema options page in the reference lists the 15 `spanner_*` arguments of tables, columns, foreign keys, indexes and vector indexes, what each renders on GoogleSQL and PostgreSQL-dialect databases, and what reflection returns. The reference for the SQLAlchemy dialect documents `get_vector_indexes()`.
+- A Configuration and execution options page in the reference lists the settings of a connection for the URL, `connect_args`, `Database.from_path` and `dbapi.connect`, the pool options and every execution option. The engine options and data API pages link to it instead of repeating the tables.
+- A Versions and compatibility page in the reference states the supported Python, SQLAlchemy, `google-cloud-spanner` and emulator versions and includes the status table of the README. A test fails when the page and `pyproject.toml` or `docker/compose.yml` disagree. A Glossary page defines the terms the documentation uses.
+- A Spanner for SQLAlchemy users page under Learn explains the transaction kinds, aborts, sessions, DML and mutations, commit limits, schema changes, keys and the emulator, and links each topic to the page that covers it. The emulator table of the limitations page lists five more differences.
+- Each repeated explanation now lives on one page and the others link to it: partitioned DML rules, the backend comparison, impersonated credentials, the list of APIs that take SQL as written, and why `read_only=True` is not access control.
+- The DB-API page includes its retry example from a tested script in `docs_src/` and no longer repeats the connection and cursor tables of the reference.
+- Two how-to recipes: apply schema changes (add a column and an index to a table that holds data, with a tested script) and migrate from the google-cloud-spanner client (a table of equivalent calls and the ones with no counterpart).
+- A Troubleshoot an error page lists the messages you can see, grouped by task, and links each to the page that explains it.
+- The Learn page is now Choose your path: six reading lists by kind of project and a table to choose between the ORM, Core, the data API and the DB-API. The home page puts the install and the first example before the feature list and ends with one card per path, and the README, features page, advanced guide and testing chapter link to the paths.
+- Each advanced guide and how-to recipe ends with a Related section of up to four links: the tutorial chapter, sibling guides and the reference page for its topic.
 
 ## [0.1.0.dev3] - 2026-12-08
 

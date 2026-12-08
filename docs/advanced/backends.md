@@ -59,3 +59,10 @@ Create each engine or `Database` inside the loop that uses it and dispose it bef
 
 ??? info "Technical details"
     The threaded backend reads a streamed query from a worker thread in chunks of 500 rows, so a stream holds no worker thread while your code processes a chunk. Both backends use the client's multiplexed session, so aiospanner has no session pool to size. [ADR-0001](../decisions/0001-architecture.md) records why both backends exist.
+
+## Related
+
+- [Engine and pool options](engine-options.md)
+- [Async and Spanner](../learn/async.md)
+- [Backends reference](../reference/backends.md)
+- [Use aiospanner in other async applications](../how-to/async-workloads.md)

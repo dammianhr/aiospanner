@@ -23,18 +23,7 @@ It prints:
 
 ## Choose column types
 
-SQLModel picks the SQLAlchemy type from the annotation, and the dialect maps it to a Spanner type:
-
-| Annotation | Spanner column |
-|---|---|
-| `uuid.UUID` | `UUID` |
-| `str` with `Field(max_length=100)` | `STRING(100)` |
-| `str` without `max_length` | `STRING(MAX)` |
-| `int` | `INT64` |
-| `float` | `FLOAT64` |
-| `bool` | `BOOL` |
-| `datetime.datetime` | `TIMESTAMP` |
-| `decimal.Decimal` | `NUMERIC` |
+SQLModel picks the SQLAlchemy type from the annotation, and the dialect maps it to a Spanner type as [Type mapping](../reference/types.md#column-types) lists: `uuid.UUID` is `UUID`, `str` is `STRING(MAX)` and, with `Field(max_length=100)`, `STRING(100)`.
 
 For a column SQLModel cannot infer, such as a vector, pass the type explicitly with `sa_type`:
 
@@ -47,6 +36,13 @@ class Doc(SQLModel, table=True):
     embedding: list[float] | None = Field(default=None, sa_type=Vector(3))
 ```
 
-Use random keys such as `uuid.uuid4` rather than sequential integers: they spread writes across Spanner's splits, and SQLAlchemy can insert many rows in one statement when it does not wait for generated keys.
+Use random keys such as `uuid.uuid4` rather than sequential integers: they spread writes across key ranges, and SQLAlchemy can insert many rows in one statement when it does not wait for generated keys.
 
 `datetime.time` and `datetime.timedelta` fields fail when the table is created, because Spanner has no `TIME` or `INTERVAL` type; see [Limits and unsupported features](limitations.md).
+
+## Related
+
+- [Models and tables](../tutorial/models.md)
+- [Transactions and retries](../tutorial/transactions.md)
+- [Type mapping](../reference/types.md)
+- [Use it in a web app](../tutorial/web-app.md)

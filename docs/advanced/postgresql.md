@@ -42,22 +42,7 @@ aiospanner infers the Spanner type of each value, and for the types that Postgre
 
 ## Types
 
-| SQLAlchemy | PostgreSQL-dialect type |
-|---|---|
-| `BigInteger`, `Integer`, `SmallInteger` | `bigint` (Spanner rejects `integer` and `smallint`) |
-| `Float`, `FLOAT64` | `double precision` |
-| `FLOAT32` | `real` |
-| `Numeric(p, s)` | `numeric` (Spanner takes no precision or scale) |
-| `String(n)` | `character varying(n)`; `String()` is `character varying`, and a length above 2,621,440 is `text` |
-| `Text` | `text` |
-| `LargeBinary` | `bytea` |
-| `Boolean` | `boolean` |
-| `Date` | `date` |
-| `DateTime(timezone=True)` | `timestamptz` |
-| `JSON` | `jsonb` |
-| `Uuid` | `uuid` |
-| `ARRAY(T)` | `T[]` |
-| `Vector(n)` | `real[] vector length n` |
+[Type mapping](../reference/types.md#column-types) lists the PostgreSQL-dialect type of every SQLAlchemy type, such as `bigint` for every integer, `timestamptz` for `DateTime` and `jsonb` for `JSON`.
 
 `Time` raises `CompileError`: Spanner has no time-of-day type.
 
@@ -78,13 +63,10 @@ events = Table(
 )
 ```
 
-This renders `INTERLEAVE IN PARENT users ON DELETE CASCADE` and `TTL INTERVAL '30 days' ON at`. The differences from GoogleSQL:
+This renders `INTERLEAVE IN PARENT users ON DELETE CASCADE` and `TTL INTERVAL '30 days' ON at`. [Schema options](../reference/schema-options.md) lists what every `spanner_*` option renders on each dialect. Three more differences from GoogleSQL:
 
-- `spanner_allow_commit_timestamp=True` gives the column the type `spanner.commit_timestamp`.
-- `spanner_storing` becomes `INCLUDE (...)`.
-- `spanner_null_filtered=True` and unique constraints become a `WHERE column IS NOT NULL` filter on a unique index, which is how PostgreSQL-dialect Spanner expresses a null-filtered index.
+- Unique constraints become a unique index with a `WHERE column IS NOT NULL` filter, which is how PostgreSQL-dialect Spanner expresses a null-filtered index.
 - `Sequence` and identity columns render `BIT_REVERSED_POSITIVE`, with `START COUNTER WITH n` for a start value. `nextval('name')` reads a sequence.
-- A foreign key supports `ON DELETE CASCADE`, `SET NULL` and `NO ACTION`. `ON UPDATE` and `spanner_not_enforced` raise `CompileError`: PostgreSQL-dialect Spanner has neither.
 - A computed column renders `GENERATED ALWAYS AS (...) STORED`, or `VIRTUAL` with `persisted=False`.
 
 A PostgreSQL-dialect database takes no schema when it is created. `aiospanner.testing.create_database(ddl, dialect="postgresql")` creates it and then applies the statements with `update_ddl`, and you do the same when you create one by hand.
@@ -122,3 +104,10 @@ The dialect builds on SQLAlchemy's PostgreSQL compiler, so `RETURNING`, `ILIKE`,
 - The emulator reports a vector column as `ARRAY<FLOAT32>(vector_length=>3)`. The dialect reads that form and `real[] vector length 3`.
 
 `get_vector_indexes()` looks for indexes of type `ScaNN`. The emulator cannot create a vector index, so that index type name has not been checked against a database.
+
+## Related
+
+- [Type mapping](../reference/types.md)
+- [Schema options](../reference/schema-options.md)
+- [Limits and unsupported features](limitations.md)
+- [Versions and compatibility](../reference/compatibility.md)

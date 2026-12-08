@@ -41,3 +41,10 @@ How the script works:
 3. Raise `num_leaves_to_search` until recall is good enough for your use. When even searching every leaf is too slow, change the index instead: more `spanner_num_leaves`, or `spanner_tree_depth=3` for large tables.
 
 `pct_leaves_to_search`, a percentage of leaves, replaces `num_leaves_to_search` on Cloud Spanner for indexes that support it. The emulator rejects it, so keep `num_leaves_to_search` in code you also run there.
+
+## Related
+
+- [Vector search](../tutorial/vector-search.md)
+- [Vector indexes](../tutorial/vector-indexes.md)
+- [Vector index options](../reference/schema-options.md#vector-index-options)
+- [Connect to Cloud Spanner](../advanced/cloud.md#run-vector-indexes-and-approximate-searches)

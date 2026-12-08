@@ -166,3 +166,10 @@ Each process has its own event loops, and an engine cannot cross a process bound
     Every `runner.run()` call runs on the same loop, so the engine and its pooled connections stay valid between tasks. At process exit, run `runner.run(engine.dispose())` and `runner.close()`.
 
 - **A one-off call** where keeping a loop is not worth it can create and dispose the engine inside the coroutine it passes to `asyncio.run()`, as the script above does. Creating an engine costs a client and a channel, so do not do this per request in a busy process.
+
+## Related
+
+- [Async and Spanner](../learn/async.md)
+- [Backends](../advanced/backends.md)
+- [Use it in a web app](../tutorial/web-app.md)
+- [Size the connection pool](../advanced/engine-options.md#size-the-connection-pool)
