@@ -210,8 +210,13 @@ class _ConnectionAttribute(characteristics.ConnectionCharacteristic):
 class SpannerExecutionContext(default.DefaultExecutionContext):
     """Passes the statement kind and request tag to the DB-API cursor."""
 
-    def pre_exec(self) -> None:
-        cursor: Any = self.cursor
+    def apply_statement_state(self, cursor: Any) -> None:
+        """Set the statement kind, request tag and read mode on the cursor.
+
+        The cursor clears these attributes when a statement runs, and SQLAlchemy
+        runs a multi-row ``INSERT`` as several statements (insertmanyvalues), so
+        the dialect applies them again before each one.
+        """
         tag = self.execution_options.get("request_tag")
         if tag:
             cursor.request_tag = tag
@@ -460,6 +465,20 @@ class SpannerDialect(SpannerReflectionMixin, default.DefaultDialect):
     def get_driver_connection(self, connection: Any) -> Any:
         """Return the :class:`aiospanner.dbapi.AsyncConnection` behind an adapted connection."""
         return connection._connection
+
+    def do_execute(self, cursor: Any, statement: str, parameters: Any, context: Any = None) -> None:
+        """Run a statement, applying the tag and kind of its execution context first."""
+        if isinstance(context, SpannerExecutionContext):
+            context.apply_statement_state(cursor)
+        super().do_execute(cursor, statement, parameters, context)
+
+    def do_executemany(
+        self, cursor: Any, statement: str, parameters: Any, context: Any = None
+    ) -> None:
+        """Run a statement once per parameter set, applying the tag and kind first."""
+        if isinstance(context, SpannerExecutionContext):
+            context.apply_statement_state(cursor)
+        super().do_executemany(cursor, statement, parameters, context)
 
     def do_set_input_sizes(self, cursor: Any, list_of_tuples: Any, context: Any) -> None:
         """Pass the Spanner type of every parameter to the cursor."""

@@ -1,4 +1,6 @@
+import asyncio
 import datetime as dt
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
@@ -151,6 +153,48 @@ class TestThreadedLifecycle:
         assert created[0]._shutdown
         with pytest.raises(InterfaceError, match="not open"):
             await backend.execute_query("SELECT 1")
+
+    async def test_cancelled_stream_closes_the_snapshot_after_the_running_read(self) -> None:
+        events: list[str] = []
+        started, release = threading.Event(), threading.Event()
+
+        class Streamed:
+            fields = ()
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                events.append("read")
+                started.set()
+                release.wait(5)
+                events.append("read finished")
+                raise StopIteration
+
+        class Checkout:
+            def __enter__(self):
+                return SimpleNamespace(execute_sql=lambda *args, **kwargs: Streamed())
+
+            def __exit__(self, *exc_info) -> None:
+                events.append("snapshot closed")
+
+        backend = ThreadedBackend(config())
+        backend._executor = ThreadPoolExecutor(max_workers=2)
+        backend._database = SimpleNamespace(snapshot=lambda **kwargs: Checkout())
+
+        async def consume() -> None:
+            async for _ in backend.stream_query("SELECT 1"):
+                pass
+
+        task = asyncio.create_task(consume())
+        await asyncio.to_thread(started.wait, 5)
+        task.cancel()
+        asyncio.get_running_loop().call_later(0.1, release.set)
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        assert events == ["read", "read finished", "snapshot closed"]
+        backend._executor.shutdown()
 
     async def test_close_closes_the_grpc_transport(self) -> None:
         closed: list[bool] = []

@@ -420,6 +420,10 @@ class TestErrors:
         [
             (gexc.InternalServerError("x"), "InternalError"),
             (gexc.Unknown("x"), "DatabaseError"),  # a client error with no closer class
+            (
+                gexc.RetryError("Deadline of 30.0s exceeded", cause=gexc.ServiceUnavailable("x")),
+                "OperationalError",
+            ),
             (ValueError("x"), "ProgrammingError"),
             (RuntimeError("x"), "InterfaceError"),
         ],
