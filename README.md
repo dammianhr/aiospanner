@@ -1,8 +1,17 @@
 # aiospanner
 
-Async toolkit for [Cloud Spanner](https://cloud.google.com/spanner). It gives you a SQLAlchemy 2.1 asyncio dialect (`spanner+aiospanner`) and a data API for the bulk work that SQL is a poor fit for: mutations, `BatchWrite`, partitioned DML and schema changes.
+Async toolkit for [Cloud Spanner](https://cloud.google.com/spanner). It gives you a SQLAlchemy 2.1 asyncio dialect (`spanner+aiospanner`), vector search helpers, and a data API for the bulk work that SQL is a poor fit for: mutations, `BatchWrite`, partitioned DML and schema changes.
 
 It runs on the official `google-cloud-spanner` client and depends only on that package and `sqlalchemy[asyncio]`.
+
+**Documentation: [dammianhr.github.io/aiospanner](https://dammianhr.github.io/aiospanner/)**
+
+- **Native async**: the asyncio Spanner client by default, with a threaded fallback behind one URL option.
+- **Fits any asyncio app**: FastAPI, Starlette, Litestar, aiohttp, workers and scripts. Connections of an engine share one client and gRPC channel.
+- **SQLAlchemy 2.1**: Core, ORM, reflection, `THEN RETURN`, sequences, identity columns and SQLModel.
+- **Vector search**: a `Vector(n)` column type, exact and approximate distance functions, vector index DDL and reflection, numpy support.
+- **Retries that work with Spanner**: `run_transaction` reruns aborted units of work and keeps their lock priority.
+- **Tests without a cloud project**: a pytest plugin and emulator helpers.
 
 ## Status
 
@@ -34,7 +43,7 @@ Extras, installed as `"aiospanner[numpy]"`:
 
 - `numpy`: bind numpy arrays as vectors and query parameters.
 - `testing`: the pytest plugin in `aiospanner.testing` (installs `pytest` and `pytest-asyncio`).
-- `fastapi` and `alembic`: reserved for integrations that are not implemented yet; today they only install FastAPI with `pydantic-settings`, and Alembic.
+- `fastapi` and `alembic`: reserved for integrations aiospanner does not have; they only install FastAPI with `pydantic-settings`, and Alembic.
 
 Runnable examples are in [`examples/`](https://github.com/dammianhr/aiospanner/tree/main/examples): a FastAPI app that runs against the emulator.
 
@@ -45,7 +54,7 @@ To work on aiospanner itself, install it from a checkout as described in [CONTRI
 This example runs against the Spanner emulator, so it needs no Google Cloud project. Start the emulator with Docker and point the client at it:
 
 ```bash
-docker run -d -p 9010:9010 -p 9020:9020 gcr.io/cloud-spanner-emulator/emulator
+docker run -d -p 127.0.0.1:9010:9010 -p 127.0.0.1:9020:9020 gcr.io/cloud-spanner-emulator/emulator
 ```
 
 From a checkout, `docker compose -f docker/compose.yml up -d` starts the emulator version the tests use, pinned in [docker/compose.yml](https://github.com/dammianhr/aiospanner/blob/main/docker/compose.yml).
@@ -118,15 +127,13 @@ Two Spanner behaviors differ from other databases and shape how you use the dial
 - A SQLAlchemy connection opens a read-write transaction by default, and its reads take locks. Use a read-only connection for work that only reads.
 - Spanner aborts read-write transactions to resolve lock conflicts and expects you to run them again. Wrap units of work in `run_transaction`.
 
-[Transactions with SQLAlchemy](https://github.com/dammianhr/aiospanner/blob/main/docs/transactions.md) covers both.
+[Transactions and retries](https://dammianhr.github.io/aiospanner/tutorial/transactions/) and [Read-only and stale reads](https://dammianhr.github.io/aiospanner/tutorial/reads/) cover both.
 
 ## Documentation
 
-- [Transactions with SQLAlchemy](https://github.com/dammianhr/aiospanner/blob/main/docs/transactions.md): read-only and autocommit connections, retries, schema changes, pool size.
-- [Data API](https://github.com/dammianhr/aiospanner/blob/main/docs/data-api.md): queries, mutations, `BatchWrite`, partitioned DML and errors without an ORM.
+The [documentation site](https://dammianhr.github.io/aiospanner/) has a tutorial, an advanced user guide, how-to recipes, the API reference and a [comparison with other Spanner libraries](https://dammianhr.github.io/aiospanner/about/alternatives/). Its sources are in [`docs/`](https://github.com/dammianhr/aiospanner/tree/main/docs), and every example is a tested file in [`docs_src/`](https://github.com/dammianhr/aiospanner/tree/main/docs_src).
+
 - [ARCHITECTURE.md](https://github.com/dammianhr/aiospanner/blob/main/ARCHITECTURE.md): layers, where each thing lives and the invariants.
-- [ADR-0001](https://github.com/dammianhr/aiospanner/blob/main/docs/decisions/0001-architecture.md): why the dialect and the DB-API are our own.
-- [ADR-0002](https://github.com/dammianhr/aiospanner/blob/main/docs/decisions/0002-retry-priority.md): how a retried transaction keeps its lock priority.
 - [CONTRIBUTING.md](https://github.com/dammianhr/aiospanner/blob/main/CONTRIBUTING.md): development setup, tests and conventions.
 
 ## Security

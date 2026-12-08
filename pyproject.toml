@@ -37,7 +37,7 @@ Homepage = "https://github.com/dammianhr/aiospanner"
 Repository = "https://github.com/dammianhr/aiospanner"
 Issues = "https://github.com/dammianhr/aiospanner/issues"
 Changelog = "https://github.com/dammianhr/aiospanner/blob/main/CHANGELOG.md"
-Documentation = "https://github.com/dammianhr/aiospanner/tree/main/docs"
+Documentation = "https://dammianhr.github.io/aiospanner/"
 
 [project.optional-dependencies]
 fastapi = ["fastapi>=0.162,<1", "pydantic-settings>=2.16,<3"]
@@ -64,6 +64,7 @@ lint = [
     "mypy>=2.4.1",
 ]
 docs = [
+    "mkdocs-llmstxt>=0.3",
     "mkdocs-material>=9.8",
     "mkdocstrings[python]>=1.0.8",
 ]
@@ -80,12 +81,17 @@ default-groups = ["dev"]
 packages = ["src/aiospanner"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/aiospanner", "tests", "README.md", "CHANGELOG.md", "LICENSE"]
+include = ["src/aiospanner", "tests", "docs_src", "examples", "README.md", "CHANGELOG.md", "LICENSE"]
 
 [tool.ruff]
 line-length = 100
 target-version = "py311"
 src = ["src", "tests"]
+
+[tool.ruff.format]
+# Code blocks in the docs include files from docs_src/ with `--8<--` lines,
+# which are not Python; docs_src/ itself is formatted.
+exclude = ["docs/**/*.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "ASYNC", "BLE", "PT", "D", "C4", "PIE", "RET"]
@@ -103,6 +109,7 @@ convention = "google"
 "tests/**" = ["D", "PT012", "E501"]
 "examples/**" = ["D"]
 "docs/**" = ["D"]
+"docs_src/**" = ["D"]
 
 [tool.mypy]
 python_version = "3.11"

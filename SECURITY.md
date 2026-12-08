@@ -52,6 +52,7 @@ These APIs take SQL as written. Never build their text from untrusted input with
 - `sqlalchemy.text()`, `literal_column()` and `Select.with_hint()`.
 - `aiospanner.sqlalchemy.statement_hint()`.
 - `Database.execute()`, `Database.stream()`, `Database.execute_partitioned_dml()` and `Database.update_ddl()`.
+- `execute_sql()`, `execute_update()` and `batch_update()` of the transactions that `Database.transaction()`, `Database.run_in_transaction()` and `Database.snapshot()` give you.
 - `cursor.execute()` and `cursor.executemany()` of the DB-API.
 
 ```python

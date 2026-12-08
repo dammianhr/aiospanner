@@ -23,7 +23,7 @@ def force_index(statement: S, table: FromClause, index: str) -> S:
 
     Args:
         statement: The SELECT.
-        table: The table or alias the hint applies to.
+        table: The table the hint applies to. Pass the table, not an alias.
         index: Index name, or ``_BASE_TABLE`` to force a base table scan.
 
     Returns:

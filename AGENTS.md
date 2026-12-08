@@ -23,7 +23,7 @@ SPANNER_EMULATOR_HOST=localhost:9010 uv run pytest
 uv run mkdocs build --strict
 ```
 
-Integration and compliance tests are skipped when `SPANNER_EMULATOR_HOST` is unset. Tests marked `cloud` run only with `--run-cloud` and need a real instance: never run them without explicit confirmation from a maintainer.
+Integration tests (`tests/integration`, and the runs in `tests/docs`) are skipped when `SPANNER_EMULATOR_HOST` is unset. Tests marked `cloud` run only with `--run-cloud` and need a real instance: never run them without explicit confirmation from a maintainer.
 
 ## Rules
 
@@ -33,6 +33,7 @@ Integration and compliance tests are skipped when `SPANNER_EMULATOR_HOST` is uns
 - Bind every value as a query parameter. Identifiers cannot be bound: quote them with the dialect's identifier preparer.
 - Public functions and classes have Google-style docstrings (`Args:`, `Returns:`, `Raises:`) and full type hints. `mypy --strict` must pass.
 - A behavior change ships with tests and a `CHANGELOG.md` entry under `Unreleased`. A user-visible change updates the matching page in `docs/`.
+- Code examples in the docs longer than a few lines live in `docs_src/` as complete scripts (`async def main()` reading `DATABASE_URL`) and are included with `--8<--`. `tests/docs` imports each one and runs it against the emulator on both backends.
 - Dependency ranges live in `pyproject.toml`; `uv.lock` pins the dev environment. Change both together with `uv lock`.
 - Python floor is 3.11 (SQLAlchemy 2.1 requires it): no `type X = ...`, PEP 695 generics, `typing.override` or `itertools.batched`.
 
