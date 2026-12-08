@@ -15,3 +15,5 @@ The reference lists every public class and function, generated from the docstrin
 | [Backends](backends.md) | The `Backend` interface, `NativeBackend`, `ThreadedBackend` | [Backends](../advanced/backends.md) |
 | [Errors](errors.md) | The exception hierarchy | [Errors](../advanced/errors.md) |
 | [Testing](testing.md) | Emulator helpers and the pytest plugin | [Test with the emulator](../tutorial/testing.md) |
+| [Versions and compatibility](compatibility.md) | Supported Python, SQLAlchemy, client and emulator versions, and what is implemented | [Connect to Cloud Spanner](../advanced/cloud.md) |
+| [Glossary](glossary.md) | The terms the documentation uses | [Tutorial](../tutorial/index.md) |

@@ -26,6 +26,8 @@ It runs on the official `google-cloud-spanner` client and depends only on that p
 
 Experimental. Pre-release builds are published on [TestPyPI](https://test.pypi.org/project/aiospanner/), and the API can change between them.
 
+<!-- --8<-- [start:status] -->
+
 | Area | State |
 |---|---|
 | SQLAlchemy dialect: Core, ORM, reflection, `THEN RETURN`, sequences and identity columns | Implemented |
@@ -38,6 +40,8 @@ Experimental. Pre-release builds are published on [TestPyPI](https://test.pypi.o
 | PostgreSQL-dialect databases (`?dialect=postgresql`) in the dialect, the DB-API and the data API | Implemented; vector indexes and `approx_*` functions are not run against the emulator |
 | Alembic integration | Not implemented |
 | FastAPI dependencies | Not implemented; [`examples/fastapi`](https://github.com/dammianhr/aiospanner/tree/main/examples/fastapi) shows the plain pattern |
+
+<!-- --8<-- [end:status] -->
 
 ## Install
 

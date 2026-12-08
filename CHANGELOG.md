@@ -55,6 +55,7 @@ All notable changes to this project are documented in this file. The format foll
 - A Type mapping page in the reference lists the Spanner column type of every Python and SQLAlchemy type on GoogleSQL and PostgreSQL-dialect databases, the exact Spanner types, how values are read back and converted, and the types Spanner does not have. The tutorial, the data API, SQLModel and PostgreSQL pages link to it instead of repeating the tables. An `Interval` column no longer appears to fail with `CompileError`: it is stored as a timestamp.
 - A Schema options page in the reference lists the 15 `spanner_*` arguments of tables, columns, foreign keys, indexes and vector indexes, what each renders on GoogleSQL and PostgreSQL-dialect databases, and what reflection returns. The reference for the SQLAlchemy dialect documents `get_vector_indexes()`.
 - A Configuration and execution options page in the reference lists the settings of a connection for the URL, `connect_args`, `Database.from_path` and `dbapi.connect`, the pool options and every execution option. The engine options and data API pages link to it instead of repeating the tables.
+- A Versions and compatibility page in the reference states the supported Python, SQLAlchemy, `google-cloud-spanner` and emulator versions and includes the status table of the README. A test fails when the page and `pyproject.toml` or `docker/compose.yml` disagree. A Glossary page defines the terms the documentation uses.
 
 ## [0.1.0.dev3] - 2026-12-08
 
