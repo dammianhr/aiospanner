@@ -34,7 +34,7 @@ aiospanner has no FastAPI dependencies and no Alembic migration environment; the
 
 ## APIs that take SQL as written
 
-The dialect binds every value as a query parameter, but these APIs send your text to Spanner as written: `sqlalchemy.text()`, `literal_column()`, `Select.with_hint()`, `aiospanner.sqlalchemy.statement_hint()`, `Database.execute()`, `Database.stream()`, `Database.execute_partitioned_dml()`, `Database.update_ddl()`, `execute_sql()`, `execute_update()` and `batch_update()` of the transactions from `Database.transaction()`, `run_in_transaction()` and `snapshot()`, and the DB-API's `cursor.execute()` and `cursor.executemany()`. Never build their text from untrusted input; pass values as parameters (`@name`, or `$1`, `$2`... on PostgreSQL-dialect databases). Parameters cannot hold table or column names, so check a name that comes from a user against a fixed list of allowed names. See [SECURITY.md](https://github.com/dammianhr/aiospanner/blob/main/SECURITY.md).
+The dialect binds every value as a query parameter, but `text()`, `literal_column()`, hints, the data API's SQL methods, the `execute_sql()` family of transactions and the DB-API cursor send your text to Spanner as written. Never build that text from untrusted input; pass values as parameters. [Values and identifiers](../security.md#values-and-identifiers) lists every API and shows how to bind values and check names.
 
 ## Where the emulator differs from Cloud Spanner
 

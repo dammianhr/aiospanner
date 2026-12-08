@@ -219,7 +219,7 @@ updated = await db.execute_partitioned_dml(
 )
 ```
 
-It is not atomic across the table, and Spanner can apply the statement to a row more than once, so write statements that give the same result when repeated. The returned count is a lower bound. `INSERT` is not allowed. See [Partitioned DML](https://cloud.google.com/spanner/docs/dml-partitioned).
+`INSERT` is not allowed. The statement is not atomic across the table and Spanner can apply it to a row more than once, so write it to give the same result when repeated; [Isolation, autocommit and partitioned DML](isolation.md#update-or-delete-a-whole-table) lists the rules.
 
 ## Change the schema
 

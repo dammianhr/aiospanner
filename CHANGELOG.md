@@ -57,6 +57,7 @@ All notable changes to this project are documented in this file. The format foll
 - A Configuration and execution options page in the reference lists the settings of a connection for the URL, `connect_args`, `Database.from_path` and `dbapi.connect`, the pool options and every execution option. The engine options and data API pages link to it instead of repeating the tables.
 - A Versions and compatibility page in the reference states the supported Python, SQLAlchemy, `google-cloud-spanner` and emulator versions and includes the status table of the README. A test fails when the page and `pyproject.toml` or `docker/compose.yml` disagree. A Glossary page defines the terms the documentation uses.
 - A Spanner for SQLAlchemy users page under Learn explains the transaction kinds, aborts, sessions, DML and mutations, commit limits, schema changes, keys and the emulator, and links each topic to the page that covers it. The emulator table of the limitations page lists five more differences.
+- Each repeated explanation now lives on one page and the others link to it: partitioned DML rules, the backend comparison, impersonated credentials, the list of APIs that take SQL as written, and why `read_only=True` is not access control.
 
 ## [0.1.0.dev3] - 2026-12-08
 

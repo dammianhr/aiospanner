@@ -25,22 +25,9 @@ The query string takes `backend`, `dialect`, `emulator_host`, `database_role` an
 
 ## Pass credentials and client options
 
-Credentials never go in the URL or its query string: pass them in `connect_args`. The example acts as a service account through impersonation, without a key file.
+Credentials never go in the URL or its query string: pass them in `connect_args`, for example `create_async_engine(url, connect_args={"credentials": credentials})`. [Connect to Cloud Spanner](cloud.md#authenticate) shows how to build the credentials, including impersonation.
 
 `connect_args` takes any field of [`DatabaseConfig`](../reference/options.md) except the path. Values there replace the ones from the URL.
-
-```python
-import google.auth
-from google.auth import impersonated_credentials
-
-source, _ = google.auth.default()
-credentials = impersonated_credentials.Credentials(
-    source_credentials=source,
-    target_principal="spanner-app@my-project.iam.gserviceaccount.com",
-    target_scopes=["https://www.googleapis.com/auth/spanner.data"],
-)
-engine = create_async_engine(url, connect_args={"credentials": credentials})
-```
 
 The keys are the settings of [Configuration and execution options](../reference/configuration.md#connection-settings). Two of them have no URL form: `credentials`, explicit `google.auth` credentials instead of Application Default Credentials, and `client_options`, a mapping of extra keyword arguments for the `google.cloud.spanner_v1.Client` constructor, such as `{"route_to_leader_enabled": False}`. `backend` also takes an open backend to share; see [Share one client between an engine and a Database](backends.md#share-one-client-between-an-engine-and-a-database).
 
@@ -84,7 +71,7 @@ count = select(func.count()).select_from(Singer)
 await conn.execute(count.execution_options(request_tag="report=totals"))
 ```
 
-`read_only=True` catches code that writes by mistake, but it is not access control: the same credentials can still write through another connection. To stop an application from writing, grant it only read permissions in IAM, or use a `database_role`; see [Connect to Cloud Spanner](cloud.md#use-a-database-role).
+`read_only=True` catches code that writes by mistake; it is not [access control](../security.md#access-control).
 
 Set `read_only`, `staleness` and `isolation_level` before a transaction begins on the connection: changing them while one is open raises an error.
 

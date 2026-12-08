@@ -24,7 +24,7 @@ async with repeatable.begin() as conn:
 
 An abort can still happen under repeatable read, so keep units of work in `run_transaction`.
 
-The isolation level applies to read-write transactions. Read-only connections (`read_only=True`) and `AUTOCOMMIT` reads take no locks and are not affected. A read-only connection rejects DML and DDL to catch mistakes, but it is not access control: the same credentials can write through another connection. Restrict writes with IAM or a `database_role`; see [Connect to Cloud Spanner](cloud.md#use-a-database-role).
+The isolation level applies to read-write transactions. Read-only connections (`read_only=True`) and `AUTOCOMMIT` reads take no locks and are not affected. A read-only connection rejects DML and DDL to catch mistakes; it is not [access control](../security.md#access-control).
 
 In the data API, set the level in `TransactionOptions`:
 

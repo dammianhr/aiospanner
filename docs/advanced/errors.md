@@ -29,7 +29,7 @@ Every class is importable from `aiospanner` and from `aiospanner.dbapi`, except 
 
 `TransactionAbortedError` is a subclass of `OperationalError`, so catch it first when you handle both.
 
-No error protects you from SQL built out of untrusted input: `text()`, `literal_column()`, `Select.with_hint()`, `statement_hint()`, the data API's `execute()`, `stream()`, `execute_partitioned_dml()` and `update_ddl()`, the `execute_sql()`, `execute_update()` and `batch_update()` methods of its transactions, and the DB-API cursor take SQL as written. [SECURITY.md](https://github.com/dammianhr/aiospanner/blob/main/SECURITY.md) lists those APIs and how to pass values as parameters instead.
+No error protects you from SQL built out of untrusted input. APIs such as `text()`, the data API's SQL methods and the DB-API cursor take SQL as written; [Values and identifiers](../security.md#values-and-identifiers) lists them and shows how to pass values as parameters instead.
 
 ## Catch errors raised through SQLAlchemy
 
