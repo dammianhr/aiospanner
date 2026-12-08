@@ -96,10 +96,11 @@ class DATE(sqltypes.Date):
 
 
 class TIMESTAMP(sqltypes.DateTime):
-    """Spanner ``TIMESTAMP``, always timezone-aware.
+    """Spanner ``TIMESTAMP``, an absolute point in time.
 
     Args:
-        timezone: ``True`` (default) returns aware UTC datetimes.
+        timezone: ``True`` (default) returns aware UTC datetimes; ``False``
+            returns naive datetimes in UTC.
     """
 
     __visit_name__ = "TIMESTAMP"

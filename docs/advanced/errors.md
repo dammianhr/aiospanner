@@ -70,6 +70,7 @@ When retries run out, after `timeout` seconds (120 by default) or `max_attempts`
 **Cause**, one of:
 
 - Invalid SQL, or an unknown table, column or index.
+- A schema change that creates an object whose name is taken (`Duplicate name in schema`).
 - Missing permission (`PERMISSION_DENIED`), or a database that does not exist.
 - An `update` mutation for a row that does not exist.
 - An operation the connection state does not allow: DML or DDL on a read-only connection, DDL after DML in one transaction, `max_staleness` or `min_read_timestamp` outside a single read, a savepoint.
@@ -96,7 +97,7 @@ When retries run out, after `timeout` seconds (120 by default) or `max_attempts`
 
 ### `ConfigurationError`
 
-**Cause:** an invalid database path, an unknown backend, `max_workers` below 1, or an emulator setting that contradicts `SPANNER_EMULATOR_HOST`. The last one is raised when the backend opens: the Spanner client reads the variable itself and ignores any other host, so aiospanner refuses to open a connection that would go somewhere other than the configuration says.
+**Cause:** an invalid database path, an unknown backend or dialect, `max_workers` below 1, or an emulator setting that contradicts `SPANNER_EMULATOR_HOST`. The last one is raised when the backend opens: the Spanner client reads the variable itself and ignores any other host, so aiospanner refuses to open a connection that would go somewhere other than the configuration says.
 
 | Message starts with | Cause |
 |---|---|
@@ -132,6 +133,6 @@ When retries run out, after `timeout` seconds (120 by default) or `max_attempts`
 | What you see | Cause | What to do |
 |---|---|---|
 | `sqlalchemy.exc.TimeoutError: QueuePool limit ... reached` | Every pooled connection is in use and none came back within `pool_timeout` | Raise `pool_size` and `max_overflow`; see [Size the connection pool](engine-options.md#size-the-connection-pool) |
-| `sqlalchemy.exc.CompileError` | A construct Spanner does not have, such as a `TIME` column or a table comment | See [Limits and unsupported features](limitations.md) |
+| `sqlalchemy.exc.CompileError` | A construct Spanner does not have, such as a `TIME` column or an explicit `SetTableComment` | See [Limits and unsupported features](limitations.md) |
 | `sqlalchemy.exc.InvalidRequestError: Can't use stream or stream_scalars ...` | The dialect has no server-side cursors | Use `execute`, or `Database.stream` for large results |
 | `RuntimeError: Event loop is closed` | An engine created in one event loop was used in another | Create one engine per event loop; see [Backends](backends.md#run-in-more-than-one-event-loop) |

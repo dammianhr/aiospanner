@@ -141,7 +141,8 @@ class DatabaseConfig:
             The configuration.
 
         Raises:
-            ConfigurationError: If the path or an option is invalid.
+            ConfigurationError: If the path or the value of an option is invalid.
+            TypeError: If ``options`` names a field that ``DatabaseConfig`` does not have.
         """
         parsed = path if isinstance(path, DatabasePath) else DatabasePath.parse(path)
         # __post_init__ rejects a name that is not a backend.

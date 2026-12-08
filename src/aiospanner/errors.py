@@ -138,6 +138,8 @@ _INTEGRITY_HINTS = (
     "not null column",
 )
 _DATA_HINTS = ("exceeds the maximum size",)
+# "Duplicate name in schema: t" answers a CREATE of an existing object: a DDL mistake, not data.
+_SCHEMA_NAME_CLASH = "in schema"
 _UNREACHABLE_AUTH_HINT = "could not reach the credentials endpoint"
 # The first class that matches gives the hint; the groups do not overlap in google-auth.
 _AUTH_HINTS: tuple[tuple[type[Exception], str], ...] = (
@@ -162,8 +164,9 @@ def translate_error(exc: BaseException) -> Error:
             or ``google-auth``.
 
     Returns:
-        A new :class:`Error` instance. The caller raises it ``from exc`` so the
-        original exception stays available as ``__cause__``. A ``google-auth``
+        An :class:`Error`: ``exc`` itself when it already is one, otherwise a new
+        instance. The caller raises it ``from exc`` so the original exception
+        stays available as ``__cause__``. A ``google-auth``
         error becomes an :class:`OperationalError`; for missing credentials, a
         failed refresh or an unreachable credentials endpoint the message adds
         a hint.
@@ -186,6 +189,8 @@ def translate_error(exc: BaseException) -> Error:
         return IntegrityError(message)
     if isinstance(exc, gexc.FailedPrecondition):
         lowered = message.lower()
+        if _SCHEMA_NAME_CLASH in lowered:
+            return ProgrammingError(message)
         if any(hint in lowered for hint in _INTEGRITY_HINTS):
             return IntegrityError(message)
         if any(hint in lowered for hint in _DATA_HINTS):
@@ -257,7 +262,7 @@ def retry_delay_for(exc: BaseException) -> float | None:
     return None
 
 
-def backoff_delay(attempt: int, *, base: float = 0.05, cap: float = 5.0) -> float:
+def _backoff_delay(attempt: int, *, base: float = 0.05, cap: float = 5.0) -> float:
     """Exponential backoff with full jitter, used when Spanner gives no delay.
 
     Args:

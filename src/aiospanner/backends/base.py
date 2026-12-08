@@ -34,6 +34,7 @@ __all__ = [
     "ReadWriteTransaction",
     "ResultSet",
     "Statement",
+    "TransactionFn",
     "TransactionOptions",
 ]
 
@@ -104,7 +105,7 @@ class Statement:
 
     Attributes:
         sql: The statement, with ``@name`` parameters (``$1`` on a PostgreSQL-dialect
-                database, with the values under ``p1``).
+            database, with the values under ``p1``).
         params: Parameter values by name.
         param_types: Parameter types by name; missing ones are inferred.
     """
@@ -127,6 +128,9 @@ class ReadOptions:
         min_read_timestamp: Read at a timestamp no older than this; single-use reads only.
         request_tag: Tag attached to the request for query statistics.
         priority: Request priority.
+
+    Raises:
+        ValueError: If more than one staleness option is set.
     """
 
     exact_staleness: dt.timedelta | None = None
@@ -206,35 +210,83 @@ class Mutation:
     def insert(
         cls, table: str, columns: Sequence[str], values: Sequence[Sequence[Any]]
     ) -> Mutation:
-        """Insert rows; fails if a row already exists."""
+        """Insert rows; fails if a row already exists.
+
+        Args:
+            table: Table name.
+            columns: Column names, in the order of each row's values.
+            values: One sequence of values per row.
+
+        Returns:
+            The mutation.
+        """
         return cls("insert", table, tuple(columns), values)
 
     @classmethod
     def update(
         cls, table: str, columns: Sequence[str], values: Sequence[Sequence[Any]]
     ) -> Mutation:
-        """Update existing rows; fails if a row does not exist."""
+        """Update existing rows; fails if a row does not exist.
+
+        Args:
+            table: Table name.
+            columns: Column names, in the order of each row's values.
+            values: One sequence of values per row.
+
+        Returns:
+            The mutation.
+        """
         return cls("update", table, tuple(columns), values)
 
     @classmethod
     def insert_or_update(
         cls, table: str, columns: Sequence[str], values: Sequence[Sequence[Any]]
     ) -> Mutation:
-        """Insert rows or update the given columns of existing ones."""
+        """Insert rows or update the given columns of existing ones.
+
+        Args:
+            table: Table name.
+            columns: Column names, in the order of each row's values.
+            values: One sequence of values per row.
+
+        Returns:
+            The mutation.
+        """
         return cls("insert_or_update", table, tuple(columns), values)
 
     @classmethod
     def replace(
         cls, table: str, columns: Sequence[str], values: Sequence[Sequence[Any]]
     ) -> Mutation:
-        """Insert rows, or delete and re-insert existing ones (unset columns become NULL)."""
+        """Insert rows, or delete and re-insert existing ones (unset columns become NULL).
+
+        Args:
+            table: Table name.
+            columns: Column names, in the order of each row's values.
+            values: One sequence of values per row.
+
+        Returns:
+            The mutation.
+        """
         return cls("replace", table, tuple(columns), values)
 
     @classmethod
     def delete(
         cls, table: str, keys: Sequence[Sequence[Any]] = (), *, all_keys: bool = False
     ) -> Mutation:
-        """Delete rows by primary key, or every row with ``all_keys=True``."""
+        """Delete rows by primary key, or every row with ``all_keys=True``.
+
+        Args:
+            table: Table name.
+            keys: Primary keys, each a sequence of key column values.
+            all_keys: Delete every row of the table.
+
+        Returns:
+            The mutation.
+
+        Raises:
+            ValueError: If ``keys`` is empty and ``all_keys`` is false.
+        """
         if not keys and not all_keys:
             raise ValueError("delete needs keys or all_keys=True")
         return cls("delete", table, keys=keys, all_keys=all_keys)

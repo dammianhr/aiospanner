@@ -1,6 +1,6 @@
 # Architecture
 
-aiospanner is a set of layers over the official `google-cloud-spanner` client. Each layer talks only to the one below it, and exactly one layer talks to the client. This document says where things live and which rules hold across the code. [ADR-0001](docs/decisions/0001-architecture.md) records why it is built this way, and [ADR-0002](docs/decisions/0002-retry-priority.md) how retries keep their lock priority.
+aiospanner is a set of layers over the official `google-cloud-spanner` client. Each layer talks only to the one below it, and exactly one layer talks to the client. This document says where things live and which rules hold across the code. [ADR-0001](docs/decisions/0001-architecture.md) records why it is built this way, [ADR-0002](docs/decisions/0002-retry-priority.md) how retries keep their lock priority, and [ADR-0003](docs/decisions/0003-postgresql-dialect.md) how the PostgreSQL dialect is added.
 
 ## Layers
 
@@ -50,6 +50,7 @@ Where to look for what:
 | SQL, DDL and type rendering for GoogleSQL | `src/aiospanner/sqlalchemy/compiler.py` |
 | SQL, DDL, type and literal rendering for PostgreSQL-dialect databases; `SpannerPGDialect` | `src/aiospanner/sqlalchemy/postgresql.py` |
 | SQLAlchemy types and their Spanner parameter types | `src/aiospanner/sqlalchemy/types.py` |
+| Index and statement hints: `force_index`, `statement_hint` | `src/aiospanner/sqlalchemy/hints.py` |
 | Vector distance functions; vector index DDL is in `compiler.py` | `src/aiospanner/sqlalchemy/vector.py` |
 | Reflection over `INFORMATION_SCHEMA` | `src/aiospanner/sqlalchemy/reflection.py` |
 | Retrying a SQLAlchemy unit of work | `src/aiospanner/sqlalchemy/retry.py` |

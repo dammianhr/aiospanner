@@ -113,7 +113,7 @@ An async app is only as concurrent as its slowest blocking call. Inside `async d
     SQLAlchemy's asyncio extension runs its synchronous core inside a greenlet and switches back to the event loop whenever the driver awaits. That is why `metadata.create_all` and reflection go through `await conn.run_sync(...)`: they are synchronous SQLAlchemy APIs that run inside that bridge. aiospanner's dialect is an asyncio dialect (`is_async = True`) over its own async DB-API, so every database call underneath is a coroutine of the backend.
 
 ??? info "Technical details: what is shared, and when it closes"
-    DB-API connections with equal settings in the same event loop share one backend: the same path, backend kind, emulator host, credentials object, database role, `max_workers` and client options. The backend counts its connections and closes when the last one closes, which happens when you dispose the engine. If a loop ends without closing its connections, its backends are dropped, because a backend cannot be closed from another loop. [ADR-0001](../decisions/0001-architecture.md) records the design.
+    DB-API connections with equal settings in the same event loop share one backend: the same path, backend kind, emulator host, credentials object, database role, `max_workers`, SQL dialect and client options. The backend counts its connections and closes when the last one closes, which happens when you dispose the engine. If a loop ends without closing its connections, its backends are dropped, because a backend cannot be closed from another loop. [ADR-0001](../decisions/0001-architecture.md) records the design.
 
 ## Recap
 

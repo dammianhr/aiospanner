@@ -5,8 +5,7 @@ name: Docs
 #
 # Publishing to GitHub Pages is off until the repository variable PAGES_DEPLOY
 # is "true". Before setting it, enable Pages in the repository settings with
-# "GitHub Actions" as the source (a private repository needs a plan that
-# supports Pages).
+# "GitHub Actions" as the source.
 on:
   push:
     branches: [main]
@@ -26,6 +25,7 @@ jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,6 +43,7 @@ jobs:
   deploy:
     name: Deploy
     needs: build
+    timeout-minutes: 15
     if: vars.PAGES_DEPLOY == 'true'
     runs-on: ubuntu-latest
     permissions:

@@ -77,6 +77,7 @@ A DDL string can hold several statements separated by semicolons. Spanner cannot
 | `retry_of` | `transaction_id` of an aborted transaction that the next one retries |
 | `in_transaction` | Read-only: whether a transaction, snapshot or DDL batch is pending |
 | `backend` | Read-only: the backend the connection runs on |
+| `dialect` | Read-only: `"googlesql"` or `"postgresql"`, the dialect of the database |
 
 Changing `autocommit` or `read_only` while a transaction is pending raises `ProgrammingError`.
 
@@ -87,7 +88,7 @@ Changing `autocommit` or `read_only` while a transaction is pending raises `Prog
 | Member | Use |
 |---|---|
 | `await execute(sql, params)` | Run one statement. The whole result is fetched at once. |
-| `await executemany(sql, seq_of_params)` | Run a statement once per mapping |
+| `await executemany(sql, seq_of_params)` | Run a statement once per mapping (or, on a PostgreSQL-dialect database, per sequence) |
 | `await fetchone()`, `await fetchmany(size)`, `await fetchall()` | Read the fetched rows as tuples |
 | `description` | One tuple per column, with the name first and the Spanner type code second; `None` after DML |
 | `rowcount` | Rows changed by DML, or rows returned by a query |

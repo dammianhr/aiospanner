@@ -7,13 +7,18 @@ regardless of the backend under test.
 from __future__ import annotations
 
 import asyncio
-import os
 import uuid
 from collections.abc import Sequence
 from typing import Any
 
 from aiospanner.backends._common import client_kwargs
-from aiospanner.config import EMULATOR_HOST_ENV, DatabaseConfig, DatabasePath, DialectKind
+from aiospanner.config import (
+    EMULATOR_HOST_ENV,
+    DatabaseConfig,
+    DatabasePath,
+    DialectKind,
+    _emulator_host_from_env,
+)
 from aiospanner.errors import ConfigurationError
 
 __all__ = [
@@ -30,7 +35,7 @@ DEFAULT_INSTANCE = "aiospanner-test"
 
 def emulator_host() -> str | None:
     """Return ``SPANNER_EMULATOR_HOST`` or ``None`` when it is unset."""
-    return os.environ.get(EMULATOR_HOST_ENV) or None
+    return _emulator_host_from_env()
 
 
 def _client(path: DatabasePath, host: str) -> Any:
@@ -92,8 +97,9 @@ async def create_database(
         The path of the new database.
 
     Raises:
-        ConfigurationError: If no emulator host is configured or the dialect
-            is unknown.
+        ConfigurationError: If no emulator host is configured, the dialect is
+            unknown, or ``host`` differs from a non-empty ``SPANNER_EMULATOR_HOST``:
+            the Spanner client reads the variable itself, so ``host`` cannot override it.
     """
     host = host or emulator_host()
     if not host:
@@ -113,7 +119,8 @@ async def drop_database(path: DatabasePath, *, host: str | None = None) -> None:
         host: Emulator ``host:port``. Defaults to ``SPANNER_EMULATOR_HOST``.
 
     Raises:
-        ConfigurationError: If no emulator host is configured.
+        ConfigurationError: If no emulator host is configured, or ``host`` differs
+            from a non-empty ``SPANNER_EMULATOR_HOST``.
     """
     host = host or emulator_host()
     if not host:

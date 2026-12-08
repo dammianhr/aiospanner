@@ -16,6 +16,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any, TypeVar
 
 from google.api_core import exceptions as gexc
+from google.auth import exceptions as auth_exc
 from google.cloud.spanner_v1.types import Type
 
 from aiospanner.backends import _common
@@ -328,7 +329,12 @@ class _NativeReadWrite(_common.BaseReadWrite):
     rollback, and ``Aborted`` must reach its retry loop untranslated.
     """
 
-    _rollback_errors = (gexc.GoogleAPICallError, ValueError)
+    _rollback_errors = (
+        gexc.GoogleAPICallError,
+        gexc.RetryError,
+        auth_exc.GoogleAuthError,
+        ValueError,
+    )
 
     def __init__(
         self,

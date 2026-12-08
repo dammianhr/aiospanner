@@ -21,6 +21,10 @@ site/
 
 # Editors, tools and OS
 .serena/
+.claude/
+.env*
+*credentials*.json
+*service-account*.json
 .idea/
 .vscode/
 .DS_Store

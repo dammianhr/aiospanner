@@ -1,5 +1,5 @@
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator
 
 import pytest
 from sqlalchemy import String, func, select, text
@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from aiospanner import DatabasePath
+from aiospanner.testing.pytest_plugin import DatabaseFactory
 
 pytestmark = pytest.mark.integration
 
@@ -51,7 +52,7 @@ async def test_starts_empty(engine: AsyncEngine) -> None:
 
 
 async def test_schema_from_ddl(
-    spanner_database_factory: Callable[..., Awaitable[DatabasePath]],
+    spanner_database_factory: DatabaseFactory,
 ) -> None:
     path = await spanner_database_factory(
         ["CREATE TABLE albums (id INT64 NOT NULL, title STRING(200)) PRIMARY KEY (id)"]

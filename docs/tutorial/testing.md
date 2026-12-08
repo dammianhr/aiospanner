@@ -2,7 +2,7 @@
 
 This page sets up pytest so that every test gets a fresh, empty database on the Spanner emulator, and runs each test on both backends:
 
-```python title="docs_src/tutorial/testing/test_singers.py" hl_lines="11 26-35 54-58"
+```python title="docs_src/tutorial/testing/test_singers.py" hl_lines="12 27-36 55-59"
 --8<-- "tutorial/testing/test_singers.py"
 ```
 
@@ -11,7 +11,7 @@ This page sets up pytest so that every test gets a fresh, empty database on the 
 The fixtures come from a pytest plugin in `aiospanner.testing`. Install the `testing` extra, which adds `pytest` and `pytest-asyncio`:
 
 ```bash
-pip install "aiospanner[testing]"
+pip install --pre --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ "aiospanner[testing]"
 ```
 
 The plugin has no entry point, so installing it does not activate it. Enable it in the `conftest.py` at the root of your tests:
@@ -65,7 +65,7 @@ The tests do not need the `tutorial` database or `DATABASE_URL`: each one create
 ## Mark emulator tests
 
 ```python title="docs_src/tutorial/testing/test_singers.py"
---8<-- "tutorial/testing/test_singers.py:11:11"
+--8<-- "tutorial/testing/test_singers.py:12:12"
 ```
 
 The plugin registers two markers and skips tests based on them:
@@ -97,19 +97,20 @@ Mark tests that need a real Spanner instance, such as ones that check recall of 
 
 ## Get a fresh database per test
 
-The plugin has two fixtures:
+The plugin has three fixtures:
 
 | Fixture | Scope | Gives you |
 |---|---|---|
 | `spanner_database_path` | Test | The path of a new, empty emulator database for this test |
-| `spanner_database_factory` | Session | A `DatabaseFactory`: `await factory(ddl=())` creates a database, optionally with a schema, and returns its path |
+| `spanner_pg_database_path` | Test | The same, for a [PostgreSQL-dialect](../advanced/postgresql.md) database |
+| `spanner_database_factory` | Session | A `DatabaseFactory`: `await factory(ddl=(), dialect="googlesql")` creates a database, optionally with a schema, and returns its path; `await factory.drop(path)` drops it |
 
-Both return an `aiospanner.DatabasePath`. Its string form is `projects/<project>/instances/<instance>/databases/<database>`, so it goes straight into an engine URL. The database from `spanner_database_path` is dropped when its test ends; databases from `spanner_database_factory` are dropped when the test session ends.
+The path fixtures return an `aiospanner.DatabasePath`, as does the factory. Its string form is `projects/<project>/instances/<instance>/databases/<database>`, so it goes straight into an engine URL. The databases from the two path fixtures are dropped when their test ends; databases from `spanner_database_factory` are dropped when the test session ends.
 
 ### Run every test on both backends
 
 ```python title="docs_src/tutorial/testing/test_singers.py"
---8<-- "tutorial/testing/test_singers.py:26:35"
+--8<-- "tutorial/testing/test_singers.py:27:36"
 ```
 
 The `engine` fixture builds an engine on the database from `spanner_database_path`, creates the tables and disposes the engine after the test. `params=["native", "threaded"]` runs each test that uses it twice, once per backend, through the `?backend=` URL option. [Backends](../advanced/backends.md) explains the difference.
@@ -117,7 +118,7 @@ The `engine` fixture builds an engine on the database from `spanner_database_pat
 Because every test gets its own database, tests do not see each other's rows:
 
 ```python title="docs_src/tutorial/testing/test_singers.py"
---8<-- "tutorial/testing/test_singers.py:38:50"
+--8<-- "tutorial/testing/test_singers.py:39:51"
 ```
 
 ### Create a database with a schema
@@ -125,7 +126,7 @@ Because every test gets its own database, tests do not see each other's rows:
 `spanner_database_factory` takes DDL statements and applies them when it creates the database:
 
 ```python title="docs_src/tutorial/testing/test_singers.py"
---8<-- "tutorial/testing/test_singers.py:53:66"
+--8<-- "tutorial/testing/test_singers.py:54:67"
 ```
 
 Use it for a schema written in DDL rather than SQLAlchemy models, or for several databases in one test.
@@ -134,7 +135,7 @@ The emulator allows 100 databases per instance. If a fixture of yours creates a 
 
 ## Create databases outside pytest
 
-The functions behind the fixtures are in `aiospanner.testing`: `create_database(ddl=(), database=None)` and `drop_database(path)`. [First steps](first-steps.md#create-the-tutorial-database) uses `create_database` to make the tutorial database. Both work only with the emulator and raise `ConfigurationError` when `SPANNER_EMULATOR_HOST` is not set. See the [testing reference](../reference/testing.md) for every parameter.
+The functions behind the fixtures are in `aiospanner.testing`: `create_database(ddl=(), database=None, dialect="googlesql")` and `drop_database(path)`. [First steps](first-steps.md#create-the-tutorial-database) uses `create_database` to make the tutorial database. Both work only with the emulator and raise `ConfigurationError` when `SPANNER_EMULATOR_HOST` is not set. See the [testing reference](../reference/testing.md) for every parameter.
 
 ## Recap
 

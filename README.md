@@ -1,6 +1,6 @@
 # aiospanner
 
-Async toolkit for [Cloud Spanner](https://cloud.google.com/spanner). It gives you a SQLAlchemy 2.1 asyncio dialect (`spanner+aiospanner`), vector search helpers, and a data API for the bulk work that SQL is a poor fit for: mutations, `BatchWrite`, partitioned DML and schema changes.
+Async toolkit for [Cloud Spanner](https://cloud.google.com/spanner). It gives you a SQLAlchemy 2.1 asyncio dialect (`spanner+aiospanner`) for GoogleSQL and PostgreSQL-dialect databases, vector search helpers, and a data API for the bulk work that SQL is a poor fit for: mutations, `BatchWrite`, partitioned DML and schema changes.
 
 It runs on the official `google-cloud-spanner` client and depends only on that package and `sqlalchemy[asyncio]`.
 
@@ -8,7 +8,7 @@ It runs on the official `google-cloud-spanner` client and depends only on that p
 
 - **Native async**: the asyncio Spanner client by default, with a threaded fallback behind one URL option.
 - **Fits any asyncio app**: FastAPI, Starlette, Litestar, aiohttp, workers and scripts. Connections of an engine share one client and gRPC channel.
-- **SQLAlchemy 2.1**: Core, ORM, reflection, `THEN RETURN`, sequences, identity columns and SQLModel.
+- **SQLAlchemy 2.1**: Core, ORM, reflection, `THEN RETURN`, sequences, identity columns and SQLModel, on GoogleSQL and PostgreSQL-dialect databases.
 - **Vector search**: a `Vector(n)` column type, exact and approximate distance functions, vector index DDL and reflection, numpy support.
 - **Retries that work with Spanner**: `run_transaction` reruns aborted units of work and keeps their lock priority.
 - **Tests without a cloud project**: a pytest plugin and emulator helpers.
@@ -27,8 +27,8 @@ Experimental. Pre-release builds are published on [TestPyPI](https://test.pypi.o
 | pytest plugin and emulator helpers (`aiospanner.testing`) | Implemented |
 | Vector search helpers: distance functions and vector index DDL | Implemented |
 | PostgreSQL-dialect databases (`?dialect=postgresql`) in the dialect, the DB-API and the data API | Implemented; vector indexes and `approx_*` functions are not run against the emulator |
-| Alembic integration | Not implemented; the `alembic` extra only installs Alembic |
-| FastAPI dependencies | Not implemented; the `fastapi` extra only installs FastAPI |
+| Alembic integration | Not implemented |
+| FastAPI dependencies | Not implemented; [`examples/fastapi`](https://github.com/dammianhr/aiospanner/tree/main/examples/fastapi) shows the plain pattern |
 
 ## Install
 
@@ -44,7 +44,7 @@ Extras, installed as `"aiospanner[numpy]"`:
 
 - `numpy`: bind numpy arrays as vectors and query parameters.
 - `testing`: the pytest plugin in `aiospanner.testing` (installs `pytest` and `pytest-asyncio`).
-- `fastapi` and `alembic`: reserved for integrations aiospanner does not have; they only install FastAPI with `pydantic-settings`, and Alembic.
+- `fastapi`: installs FastAPI to run the example app. aiospanner has no FastAPI integration.
 
 Runnable examples are in [`examples/`](https://github.com/dammianhr/aiospanner/tree/main/examples): a FastAPI app that runs against the emulator.
 

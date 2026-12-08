@@ -24,7 +24,7 @@ The key features are:
 - **Two dependencies.** `google-cloud-spanner` and `sqlalchemy[asyncio]`. Everything else is an optional extra.
 
 !!! warning "Status: experimental"
-    Pre-release builds are published on [TestPyPI](https://test.pypi.org/project/aiospanner/), and the API can change between them. aiospanner has no FastAPI or Alembic integration: the `fastapi` and `alembic` extras only install those libraries. The [web app chapter](tutorial/web-app.md) shows the plain FastAPI pattern.
+    Pre-release builds are published on [TestPyPI](https://test.pypi.org/project/aiospanner/), and the API can change between them. aiospanner has no FastAPI or Alembic integration. The [web app chapter](tutorial/web-app.md) shows the plain FastAPI pattern.
 
 ## How it differs from other Spanner libraries
 
@@ -57,8 +57,7 @@ pip install --pre --index-url https://test.pypi.org/simple/ --extra-index-url ht
 |---|---|---|
 | `numpy` | numpy | numpy arrays as vectors and query parameters |
 | `testing` | pytest, pytest-asyncio | The pytest plugin in `aiospanner.testing` |
-| `fastapi` | FastAPI, pydantic-settings | Reserved for the FastAPI integration; installs the libraries only |
-| `alembic` | Alembic | Reserved for the Alembic integration; installs the library only |
+| `fastapi` | FastAPI | Running the [web app example](tutorial/web-app.md); aiospanner has no FastAPI integration |
 
 Install extras as `"aiospanner[numpy,testing]"`.
 

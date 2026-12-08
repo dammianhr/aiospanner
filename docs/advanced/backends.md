@@ -49,7 +49,7 @@ To build a backend yourself, use `aiospanner.backends.create_backend(config)` wi
 
 An asyncio client belongs to the event loop that created it, so aiospanner keeps one backend per event loop:
 
-- Connections opened in the same loop with equal settings share one backend. Settings are equal when the database, backend kind, emulator host, database role, `max_workers` and `client_options` match and `credentials` is the same object. Two engines with the same URL in one loop therefore share a client.
+- Connections opened in the same loop with equal settings share one backend. Settings are equal when the database, backend kind, emulator host, database role, `max_workers`, SQL dialect and `client_options` match and `credentials` is the same object. Two engines with the same URL in one loop therefore share a client.
 - The backend closes when its last connection closes, for example when you dispose the last engine that uses it.
 - Connections opened in another loop, including a loop in another thread, get their own backend.
 

@@ -1,5 +1,5 @@
 site_name: aiospanner
-site_description: Async Cloud Spanner for Python, with a SQLAlchemy 2.1 asyncio dialect, vector search and a data API for bulk work.
+site_description: Async Cloud Spanner for Python, with a SQLAlchemy 2.1 asyncio dialect for GoogleSQL and PostgreSQL databases, vector search and a data API for bulk work.
 site_url: https://dammianhr.github.io/aiospanner/
 repo_url: https://github.com/dammianhr/aiospanner
 repo_name: dammianhr/aiospanner
@@ -76,7 +76,7 @@ plugins:
       full_output: llms-full.txt
       markdown_description: >
         aiospanner is an async toolkit for Cloud Spanner: a SQLAlchemy 2.1 asyncio dialect
-        (spanner+aiospanner), an async DB-API, a data API for mutations, BatchWrite and partitioned
+        (spanner+aiospanner) for GoogleSQL and PostgreSQL-dialect databases, an async DB-API, a data API for mutations, BatchWrite and partitioned
         DML, vector search helpers and pytest fixtures for the Spanner emulator. Start with the
         coding-agent guide for the rules that prevent most bugs.
       sections:

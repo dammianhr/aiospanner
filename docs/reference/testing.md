@@ -23,4 +23,5 @@ from aiospanner.testing import create_database, drop_database, emulator_host
       members:
         - spanner_database_factory
         - spanner_database_path
+        - spanner_pg_database_path
         - DatabaseFactory
