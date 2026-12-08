@@ -163,6 +163,7 @@ nav:
   - Reference:
       - reference/index.md
       - Type mapping: reference/types.md
+      - Schema options: reference/schema-options.md
       - Python API:
           - Database: reference/database.md
           - Options and results: reference/options.md

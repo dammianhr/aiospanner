@@ -63,13 +63,10 @@ events = Table(
 )
 ```
 
-This renders `INTERLEAVE IN PARENT users ON DELETE CASCADE` and `TTL INTERVAL '30 days' ON at`. The differences from GoogleSQL:
+This renders `INTERLEAVE IN PARENT users ON DELETE CASCADE` and `TTL INTERVAL '30 days' ON at`. [Schema options](../reference/schema-options.md) lists what every `spanner_*` option renders on each dialect. Three more differences from GoogleSQL:
 
-- `spanner_allow_commit_timestamp=True` gives the column the type `spanner.commit_timestamp`.
-- `spanner_storing` becomes `INCLUDE (...)`.
-- `spanner_null_filtered=True` and unique constraints become a `WHERE column IS NOT NULL` filter on a unique index, which is how PostgreSQL-dialect Spanner expresses a null-filtered index.
+- Unique constraints become a unique index with a `WHERE column IS NOT NULL` filter, which is how PostgreSQL-dialect Spanner expresses a null-filtered index.
 - `Sequence` and identity columns render `BIT_REVERSED_POSITIVE`, with `START COUNTER WITH n` for a start value. `nextval('name')` reads a sequence.
-- A foreign key supports `ON DELETE CASCADE`, `SET NULL` and `NO ACTION`. `ON UPDATE` and `spanner_not_enforced` raise `CompileError`: PostgreSQL-dialect Spanner has neither.
 - A computed column renders `GENERATED ALWAYS AS (...) STORED`, or `VIRTUAL` with `persisted=False`.
 
 A PostgreSQL-dialect database takes no schema when it is created. `aiospanner.testing.create_database(ddl, dialect="postgresql")` creates it and then applies the statements with `update_ddl`, and you do the same when you create one by hand.

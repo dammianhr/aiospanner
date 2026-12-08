@@ -36,6 +36,10 @@ from aiospanner.sqlalchemy import run_transaction, is_aborted, force_index, stat
 
 ::: aiospanner.sqlalchemy.hints.statement_hint
 
+## Reflection
+
+::: aiospanner.sqlalchemy.reflection.SpannerReflectionMixin.get_vector_indexes
+
 ## Types
 
 SQLAlchemy's generic types (`String`, `Integer`, `Uuid`, `JSON`...) map to Spanner types on their own. Import these when you want the Spanner type name in your model. `Vector` is on the [Vector search](vector.md) page.

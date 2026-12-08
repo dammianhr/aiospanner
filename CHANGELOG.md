@@ -53,6 +53,7 @@ All notable changes to this project are documented in this file. The format foll
 - The web app tutorial says that the `fastapi` extra installs only FastAPI, the FastAPI example no longer says there is no integration "yet", the home page no longer gives a wrong line count for the quickstart, and the page for coding agents points contributors to `AGENTS.md`. The recipe for other async frameworks has one title in the navigation and in every link.
 - The guides use one term per Spanner concept: a single read for a one-statement read-only transaction, a snapshot for a multi-statement one, and a key range for what Spanner calls a split of a table.
 - A Type mapping page in the reference lists the Spanner column type of every Python and SQLAlchemy type on GoogleSQL and PostgreSQL-dialect databases, the exact Spanner types, how values are read back and converted, and the types Spanner does not have. The tutorial, the data API, SQLModel and PostgreSQL pages link to it instead of repeating the tables. An `Interval` column no longer appears to fail with `CompileError`: it is stored as a timestamp.
+- A Schema options page in the reference lists the 15 `spanner_*` arguments of tables, columns, foreign keys, indexes and vector indexes, what each renders on GoogleSQL and PostgreSQL-dialect databases, and what reflection returns. The reference for the SQLAlchemy dialect documents `get_vector_indexes()`.
 
 ## [0.1.0.dev3] - 2026-12-08
 

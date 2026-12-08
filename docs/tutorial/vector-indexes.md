@@ -40,7 +40,7 @@ An `Index` with `spanner_vector=True` renders `CREATE VECTOR INDEX`:
 --8<-- "tutorial/vector_indexes.py:28:36"
 ```
 
-The embedding column comes first. Its options:
+The embedding column comes first. The options this index uses are below; [Schema options](../reference/schema-options.md#vector-index-options) lists all of them, including `spanner_num_branches` and `spanner_disable_search`.
 
 | Option | Value | Rendered as |
 |---|---|---|
@@ -48,8 +48,6 @@ The embedding column comes first. Its options:
 | `spanner_distance_type` | Required: `"COSINE"`, `"EUCLIDEAN"` or `"DOT_PRODUCT"`, in any case | `distance_type = 'COSINE'` |
 | `spanner_tree_depth` | `2` or `3` | `tree_depth = 2` |
 | `spanner_num_leaves` | A positive `int` | `num_leaves = 10` |
-| `spanner_num_branches` | A positive `int` fewer than `spanner_num_leaves`; only with `spanner_tree_depth=3` | `num_branches = 100` |
-| `spanner_disable_search` | `True` or `False` | `disable_search = true` |
 | `spanner_storing` | Column names or columns to store in the index | `STORING (title)` |
 | `spanner_null_filtered_columns` | Names or columns of key or `STORING` columns whose `NULL` rows the index leaves out | `AND genre IS NOT NULL` |
 
