@@ -59,6 +59,7 @@ All notable changes to this project are documented in this file. The format foll
 - A Spanner for SQLAlchemy users page under Learn explains the transaction kinds, aborts, sessions, DML and mutations, commit limits, schema changes, keys and the emulator, and links each topic to the page that covers it. The emulator table of the limitations page lists five more differences.
 - Each repeated explanation now lives on one page and the others link to it: partitioned DML rules, the backend comparison, impersonated credentials, the list of APIs that take SQL as written, and why `read_only=True` is not access control.
 - The DB-API page includes its retry example from a tested script in `docs_src/` and no longer repeats the connection and cursor tables of the reference.
+- Two how-to recipes: apply schema changes (add a column and an index to a table that holds data, with a tested script) and migrate from the google-cloud-spanner client (a table of equivalent calls and the ones with no counterpart).
 
 ## [0.1.0.dev3] - 2026-12-08
 

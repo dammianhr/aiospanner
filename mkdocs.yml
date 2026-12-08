@@ -161,7 +161,9 @@ nav:
           - how-to/index.md
           - Use aiospanner in other async applications: how-to/async-workloads.md
           - Measure vector recall: how-to/vector-recall.md
+          - Apply schema changes: how-to/schema-changes.md
           - Migrate from sqlalchemy-spanner: how-to/migrate-sqlalchemy-spanner.md
+          - Migrate from the google-cloud-spanner client: how-to/migrate-google-cloud-spanner.md
       - Use with coding agents: agents.md
   - Reference:
       - reference/index.md
