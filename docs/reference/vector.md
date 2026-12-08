@@ -1,0 +1,29 @@
+# Vector search
+
+The vector column type and the distance functions. Learn them in [Vector search](../tutorial/vector-search.md) and [Vector indexes](../tutorial/vector-indexes.md). Vector index options are keyword arguments of `sqlalchemy.Index`, listed in [Vector indexes](../tutorial/vector-indexes.md).
+
+```python
+from aiospanner.sqlalchemy import (
+    Vector,
+    cosine_distance, euclidean_distance, dot_product,
+    approx_cosine_distance, approx_euclidean_distance, approx_dot_product,
+)
+```
+
+::: aiospanner.sqlalchemy.types.Vector
+
+## Exact distance (KNN)
+
+::: aiospanner.sqlalchemy.vector.cosine_distance
+
+::: aiospanner.sqlalchemy.vector.euclidean_distance
+
+::: aiospanner.sqlalchemy.vector.dot_product
+
+## Approximate distance (ANN)
+
+::: aiospanner.sqlalchemy.vector.approx_cosine_distance
+
+::: aiospanner.sqlalchemy.vector.approx_euclidean_distance
+
+::: aiospanner.sqlalchemy.vector.approx_dot_product

@@ -1,0 +1,25 @@
+# Testing
+
+Helpers for the Spanner emulator and the pytest plugin. Learn them in [Test with the emulator](../tutorial/testing.md). Install the `testing` extra for the plugin.
+
+```python
+from aiospanner.testing import create_database, drop_database, emulator_host
+```
+
+## Emulator helpers
+
+::: aiospanner.testing.emulator.create_database
+
+::: aiospanner.testing.emulator.drop_database
+
+::: aiospanner.testing.emulator.emulator_host
+
+## pytest plugin
+
+::: aiospanner.testing.pytest_plugin
+    options:
+      show_root_heading: false
+      show_root_toc_entry: false
+      members:
+        - spanner_database_factory
+        - spanner_database_path
