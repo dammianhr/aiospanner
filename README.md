@@ -36,6 +36,8 @@ Extras, installed as `"aiospanner[numpy]"`:
 - `testing`: the pytest plugin in `aiospanner.testing` (installs `pytest` and `pytest-asyncio`).
 - `fastapi` and `alembic`: reserved for integrations that are not implemented yet; today they only install FastAPI with `pydantic-settings`, and Alembic.
 
+Runnable examples are in [`examples/`](https://github.com/dammianhr/aiospanner/tree/main/examples): a FastAPI app that runs against the emulator.
+
 To work on aiospanner itself, install it from a checkout as described in [CONTRIBUTING.md](https://github.com/dammianhr/aiospanner/blob/main/CONTRIBUTING.md).
 
 ## Quick start

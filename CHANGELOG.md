@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- `examples/fastapi`: a FastAPI app on the SQLAlchemy dialect with a script that runs it against the Spanner emulator on both backends.
+
 ## [0.1.0.dev2] - 2026-12-08
 
 ### Added
