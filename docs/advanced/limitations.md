@@ -30,7 +30,7 @@ aiospanner has no FastAPI dependencies and no Alembic migration environment; the
 - **`UPDATE` and `DELETE` need a `WHERE`.** The dialect adds `WHERE TRUE` to statements without one. In text SQL, write it yourself.
 - **Untyped float arrays are `FLOAT64`.** A list of Python floats in `text()` SQL or a data API call is sent as `ARRAY<FLOAT64>`, which Spanner rejects for a `FLOAT32` vector column. Declare the type: a `bindparam` with `type_=Vector(n)`, or `param_types.Array(param_types.FLOAT32)` in the data API. Statements built from a `Vector` column carry the type already.
 - **Spanner has no unique constraints.** A `UniqueConstraint` becomes a `UNIQUE NULL_FILTERED` index which, like a SQL unique constraint, allows several rows with `NULL`.
-- **Sequential keys concentrate writes.** Spanner splits tables by key range, so an increasing key sends every insert to the same split. Use UUIDs or a bit-reversed sequence; see [Schema design best practices](https://cloud.google.com/spanner/docs/schema-design).
+- **Sequential keys concentrate writes.** Spanner divides tables by key range, so an increasing key sends every insert to the same key range. Use UUIDs or a bit-reversed sequence; see [Schema design best practices](https://cloud.google.com/spanner/docs/schema-design).
 
 ## APIs that take SQL as written
 

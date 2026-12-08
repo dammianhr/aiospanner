@@ -27,7 +27,7 @@ An unknown option raises `TypeError`, and an invalid value, such as a malformed 
 !!! warning "SQL is sent as written"
     `execute`, `stream`, `execute_partitioned_dml`, `update_ddl`, and the `execute_sql`, `execute_update` and `batch_update` methods of transactions send your SQL to Spanner as written. Pass values as `@name` parameters, never build the text from untrusted input, and check a table or column name that comes from a user against a fixed list of allowed names. See [SECURITY.md](https://github.com/dammianhr/aiospanner/blob/main/SECURITY.md).
 
-`execute` runs a query in a single-use read-only transaction, without locks, and returns a `ResultSet` with every row in memory:
+`execute` runs a query as a single read, a read-only transaction that takes no locks, and returns a `ResultSet` with every row in memory:
 
 ```python title="docs_src/advanced/data_api_reads.py" hl_lines="32-37"
 --8<-- "advanced/data_api_reads.py"
@@ -83,7 +83,7 @@ A declared type also converts numbers of the other kind, which Spanner would rej
 
 ### Read several queries at one timestamp
 
-`snapshot()` opens a multi-use read-only transaction: every query in the block sees the data at the same timestamp, whatever is written in between, and takes no locks. Pass `ReadOptions` to read in the past:
+`snapshot()` opens a snapshot, a multi-use read-only transaction: every query in the block sees the data at the same timestamp, whatever is written in between, and takes no locks. Pass `ReadOptions` to read in the past:
 
 ```python
 import datetime as dt

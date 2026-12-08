@@ -96,7 +96,7 @@ Connection options are reset when the connection returns to the pool, so they ne
 | `retry_of` | Connection | The `transaction_id` of an aborted transaction | The next read-write transaction retries it and gets a higher lock priority; `run_transaction` sets it for you |
 | `autocommit_dml_mode` | Connection | `"transactional"` (default) or `"partitioned_non_atomic"` | How DML runs under `AUTOCOMMIT` |
 | `request_tag` | Statement | A string | Tag of one statement |
-| `single_use_read` | Statement | `True` | Run a query in its own strong read-only transaction, even inside a read-write transaction |
+| `single_use_read` | Statement | `True` | Run a query as a single read, even inside a read-write transaction |
 
 Set statement options on the statement:
 

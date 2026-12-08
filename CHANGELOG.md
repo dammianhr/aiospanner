@@ -51,6 +51,7 @@ All notable changes to this project are documented in this file. The format foll
 - The README shows the isotype above the title, in a light and a dark version.
 - The documentation build checks the anchors of internal links, so a moved or renamed section fails the build.
 - The web app tutorial says that the `fastapi` extra installs only FastAPI, the FastAPI example no longer says there is no integration "yet", the home page no longer gives a wrong line count for the quickstart, and the page for coding agents points contributors to `AGENTS.md`. The recipe for other async frameworks has one title in the navigation and in every link.
+- The guides use one term per Spanner concept: a single read for a one-statement read-only transaction, a snapshot for a multi-statement one, and a key range for what Spanner calls a split of a table.
 
 ## [0.1.0.dev3] - 2026-12-08
 

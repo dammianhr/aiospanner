@@ -51,7 +51,7 @@ With `AUTOCOMMIT`, each kind of statement runs on its own:
 
 | Statement | How it runs |
 |---|---|
-| Query | A single-use read-only read: no locks. It can use every `staleness` option, including `max_staleness` and `min_read_timestamp`. |
+| Query | A single read: no locks. It can use every `staleness` option, including `max_staleness` and `min_read_timestamp`. |
 | DML, with or without `RETURNING` | Its own read-write transaction, committed at once and retried when Spanner aborts it, for up to 120 seconds. |
 | `executemany` of one DML statement | One read-write transaction that sends the rows as batch DML, 500 statements per round trip, retried as a whole. |
 | DDL | Applied at once, one schema change per statement. |

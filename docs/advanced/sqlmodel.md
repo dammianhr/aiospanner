@@ -47,6 +47,6 @@ class Doc(SQLModel, table=True):
     embedding: list[float] | None = Field(default=None, sa_type=Vector(3))
 ```
 
-Use random keys such as `uuid.uuid4` rather than sequential integers: they spread writes across Spanner's splits, and SQLAlchemy can insert many rows in one statement when it does not wait for generated keys.
+Use random keys such as `uuid.uuid4` rather than sequential integers: they spread writes across key ranges, and SQLAlchemy can insert many rows in one statement when it does not wait for generated keys.
 
 `datetime.time` and `datetime.timedelta` fields fail when the table is created, because Spanner has no `TIME` or `INTERVAL` type; see [Limits and unsupported features](limitations.md).

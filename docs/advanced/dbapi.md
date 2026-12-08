@@ -94,7 +94,7 @@ Changing `autocommit` or `read_only` while a transaction is pending raises `Prog
 | `rowcount` | Rows changed by DML, or rows returned by a query |
 | `await setinputsizes(types)` | Declare parameter types for the next statement |
 | `request_tag` | Tag for the next statement |
-| `single_use_read` | Run the next query in its own read-only transaction, outside the open one |
+| `single_use_read` | Run the next query as a single read, outside the open transaction |
 
 The module also has the PEP 249 globals (`apilevel = "2.0"`, `threadsafety = 1`, `paramstyle = "named"`), the type objects `STRING`, `BINARY`, `NUMBER`, `DATETIME` and `ROWID`, and the [exception classes](errors.md). `threadsafety = 1` means threads may share the module but not connections.
 

@@ -57,7 +57,7 @@ The two `ValueError` subclasses are not wrapped: `ConfigurationError` from a con
 
 **What to do:** run units of work with `run_transaction` (SQLAlchemy) or `run_in_transaction` (data API); they retry from the start, with a wait and a higher lock priority on each attempt. To write the loop yourself, see the tutorial's [transactions chapter](../tutorial/transactions.md).
 
-When retries run out, after `timeout` seconds (120 by default) or `max_attempts`, the last abort is raised. Frequent aborts mean many transactions write, or read in read-write transactions, the same rows: move reads that do not need locks to read-only connections, keep transactions short, and avoid sequential keys that concentrate writes on one split.
+When retries run out, after `timeout` seconds (120 by default) or `max_attempts`, the last abort is raised. Frequent aborts mean many transactions write, or read in read-write transactions, the same rows: move reads that do not need locks to read-only connections, keep transactions short, and avoid sequential keys that concentrate writes on one key range.
 
 ### `IntegrityError`
 
