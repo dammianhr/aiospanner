@@ -17,6 +17,7 @@ Experimental. Pre-release builds are published on [TestPyPI](https://test.pypi.o
 | `Vector` column type and vector index reflection | Implemented |
 | pytest plugin and emulator helpers (`aiospanner.testing`) | Implemented |
 | Vector search helpers: distance functions and vector index DDL | Implemented |
+| PostgreSQL-dialect databases (`?dialect=postgresql`) in the dialect, the DB-API and the data API | Implemented; vector indexes and `approx_*` functions are not run against the emulator |
 | Alembic integration | Not implemented; the `alembic` extra only installs Alembic |
 | FastAPI dependencies | Not implemented; the `fastapi` extra only installs FastAPI |
 
@@ -124,9 +125,11 @@ Two Spanner behaviors differ from other databases and shape how you use the dial
 
 - [Transactions with SQLAlchemy](https://github.com/dammianhr/aiospanner/blob/main/docs/transactions.md): read-only and autocommit connections, retries, schema changes, pool size.
 - [Data API](https://github.com/dammianhr/aiospanner/blob/main/docs/data-api.md): queries, mutations, `BatchWrite`, partitioned DML and errors without an ORM.
+- [PostgreSQL-dialect databases](https://github.com/dammianhr/aiospanner/blob/main/docs/postgresql.md): choosing the dialect, `$1` parameters, types, DDL, SQL limits and reflection.
 - [ARCHITECTURE.md](https://github.com/dammianhr/aiospanner/blob/main/ARCHITECTURE.md): layers, where each thing lives and the invariants.
 - [ADR-0001](https://github.com/dammianhr/aiospanner/blob/main/docs/decisions/0001-architecture.md): why the dialect and the DB-API are our own.
 - [ADR-0002](https://github.com/dammianhr/aiospanner/blob/main/docs/decisions/0002-retry-priority.md): how a retried transaction keeps its lock priority.
+- [ADR-0003](https://github.com/dammianhr/aiospanner/blob/main/docs/decisions/0003-postgresql-dialect.md): how PostgreSQL-dialect databases are supported.
 - [CONTRIBUTING.md](https://github.com/dammianhr/aiospanner/blob/main/CONTRIBUTING.md): development setup, tests and conventions.
 
 ## Security

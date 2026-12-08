@@ -10,9 +10,12 @@ marked ``cloud`` are skipped unless pytest runs with ``--run-cloud``.
 
 Fixtures:
     spanner_database_factory: session-scoped async callable
-        ``create(ddl=()) -> DatabasePath`` that creates databases on the
-        emulator and drops them at the end of the session.
+        ``create(ddl=(), dialect="googlesql") -> DatabasePath`` that creates
+        databases on the emulator, GoogleSQL or PostgreSQL, and drops them at
+        the end of the session.
     spanner_database_path: a fresh, empty emulator database for one test.
+    spanner_pg_database_path: a fresh, empty PostgreSQL-dialect database for
+        one test.
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 import pytest
 import pytest_asyncio
 
-from aiospanner.config import DatabasePath
+from aiospanner.config import DatabasePath, DialectKind
 from aiospanner.testing.emulator import create_database, drop_database, emulator_host
 
 DatabaseFactory = Callable[..., Awaitable[DatabasePath]]
@@ -65,8 +68,8 @@ async def spanner_database_factory() -> AsyncIterator[DatabaseFactory]:
         pytest.skip("SPANNER_EMULATOR_HOST is not set")
     created: list[DatabasePath] = []
 
-    async def create(ddl: Sequence[str] = ()) -> DatabasePath:
-        path = await create_database(ddl)
+    async def create(ddl: Sequence[str] = (), dialect: DialectKind = "googlesql") -> DatabasePath:
+        path = await create_database(ddl, dialect=dialect)
         created.append(path)
         return path
 
@@ -77,6 +80,26 @@ async def spanner_database_factory() -> AsyncIterator[DatabaseFactory]:
 
 
 @pytest_asyncio.fixture(loop_scope="session")
-async def spanner_database_path(spanner_database_factory: DatabaseFactory) -> DatabasePath:
-    """A fresh, empty emulator database for one test."""
-    return await spanner_database_factory()
+async def spanner_database_path(
+    spanner_database_factory: DatabaseFactory,
+) -> AsyncIterator[DatabasePath]:
+    """A fresh, empty emulator database for one test, dropped when the test ends.
+
+    The emulator allows 100 databases per instance, so a suite that creates one
+    per test releases each as it goes.
+    """
+    path = await spanner_database_factory()
+    yield path
+    with contextlib.suppress(Exception):  # cleanup must not hide test results
+        await drop_database(path)
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def spanner_pg_database_path(
+    spanner_database_factory: DatabaseFactory,
+) -> AsyncIterator[DatabasePath]:
+    """A fresh, empty PostgreSQL-dialect emulator database for one test, dropped when it ends."""
+    path = await spanner_database_factory(dialect="postgresql")
+    yield path
+    with contextlib.suppress(Exception):  # cleanup must not hide test results
+        await drop_database(path)

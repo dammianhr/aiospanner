@@ -21,6 +21,8 @@ from sqlalchemy.engine.interfaces import Dialect
 from sqlalchemy.sql.operators import OperatorClass
 from sqlalchemy.sql.type_api import TypeEngine
 
+from aiospanner.params import postgresql_param_type
+
 __all__ = [
     "ARRAY",
     "BOOL",
@@ -303,27 +305,29 @@ _SCALAR_PARAM_TYPES: dict[type[TypeEngine[Any]], Type] = {
 }
 
 
-def spanner_param_type(type_: TypeEngine[Any]) -> Type | None:
+def spanner_param_type(type_: TypeEngine[Any], postgresql: bool = False) -> Type | None:
     """Return the Spanner parameter type of a SQLAlchemy type.
 
     Args:
         type_: A SQLAlchemy type, generic or Spanner-specific. Type decorators
             resolve to their implementation type.
+        postgresql: Whether the database uses the PostgreSQL dialect, which
+            annotates ``NUMERIC`` and ``JSON`` parameters.
 
     Returns:
         The Spanner type, or ``None`` when it cannot be determined.
     """
     if isinstance(type_, sqltypes.TypeDecorator):
-        return spanner_param_type(type_.impl_instance)
+        return spanner_param_type(type_.impl_instance, postgresql)
     if isinstance(type_, Vector):
         return type_.get_dbapi_type(None)
     if isinstance(type_, sqltypes.ARRAY):
-        element = spanner_param_type(type_.item_type)
+        element = spanner_param_type(type_.item_type, postgresql)
         return None if element is None else cast(Type, param_types.Array(element))
     for cls in type(type_).__mro__:
         found = _SCALAR_PARAM_TYPES.get(cls)
         if found is not None:
-            return found
+            return postgresql_param_type(found) if postgresql else found
     return None
 
 

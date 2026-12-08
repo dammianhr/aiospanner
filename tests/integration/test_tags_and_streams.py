@@ -81,7 +81,11 @@ async def test_request_tag_reaches_every_insertmanyvalues_batch(
 
     inserts = [tag for sql, tag in seen if sql.startswith("INSERT")]
     assert inserts == ["bulk", "bulk", "bulk"]  # 5 rows in pages of 2: three statements
-    assert [tag for sql, tag in seen if sql.startswith("SELECT")] == [None]
+    # The dialect's own first-connection check also runs a SELECT, untagged.
+    selects = [
+        tag for sql, tag in seen if sql.startswith("SELECT") and "information_schema" not in sql
+    ]
+    assert selects == [None]
 
 
 async def test_stream_closed_early_releases_the_snapshot(db: Database) -> None:

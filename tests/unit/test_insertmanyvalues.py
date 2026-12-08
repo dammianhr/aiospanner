@@ -138,8 +138,19 @@ class RecordingTransaction:
 
 
 class RecordingBackend:
+    # What information_schema.database_options reports at connect time.
+    database_dialect = "GOOGLE_STANDARD_SQL"
+
     def __init__(self) -> None:
         self.txn = RecordingTransaction()
+
+    async def execute_query(self, sql, params=None, param_types=None, options=None):
+        # The dialect checks the database dialect on its first connection.
+        return ResultSet(
+            columns=[ResultColumn("option_value", None)],
+            rows=[(self.database_dialect,)],
+            row_count=1,
+        )
 
     async def begin(self, options=None, *, retry_of=None) -> RecordingTransaction:
         return self.txn

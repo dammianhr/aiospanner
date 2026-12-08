@@ -11,6 +11,10 @@ The official client has two behaviours that callers should not need to know:
 Values are typed by the SQLAlchemy compiler when they come from compiled
 statements. For text statements and the data API, :func:`infer_param_type`
 infers the type from the Python value.
+
+PostgreSQL-dialect databases annotate ``NUMERIC`` and ``JSON`` parameters
+(``PG_NUMERIC`` and ``PG_JSONB``), so inference takes the dialect of the
+database.
 """
 
 from __future__ import annotations
@@ -24,11 +28,12 @@ import uuid
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, cast
 
-from google.cloud.spanner_v1 import JsonObject, TypeCode, param_types
+from google.cloud.spanner_v1 import JsonObject, TypeAnnotationCode, TypeCode, param_types
 from google.cloud.spanner_v1.types import Type
 
 __all__ = [
     "infer_param_type",
+    "postgresql_param_type",
     "prepare_params",
     "row_normalizer",
     "to_spanner_value",
@@ -62,13 +67,39 @@ _NUMERIC_CONTEXT = decimal.Context(prec=38, rounding=decimal.ROUND_HALF_UP)
 38 digits of precision, as ``NUMERIC`` has, and half away from zero."""
 
 
-def infer_param_type(value: Any) -> Type | None:
+def _is_pg_numeric(spanner_type: Type | None) -> bool:
+    return (
+        spanner_type is not None and spanner_type.type_annotation == TypeAnnotationCode.PG_NUMERIC
+    )
+
+
+def postgresql_param_type(spanner_type: Type) -> Type:
+    """Give ``NUMERIC`` and ``JSON`` the annotation a PostgreSQL-dialect database expects.
+
+    Args:
+        spanner_type: A parameter type.
+
+    Returns:
+        ``PG_NUMERIC`` for ``NUMERIC``, ``PG_JSONB`` for ``JSON`` and the type
+        itself for any other. A PostgreSQL-dialect database rejects the plain
+        ``JSON`` type and misreads a plain ``NUMERIC``.
+    """
+    if spanner_type.code == TypeCode.NUMERIC:
+        return param_types.PG_NUMERIC
+    if spanner_type.code == TypeCode.JSON:
+        return param_types.PG_JSONB
+    return spanner_type
+
+
+def infer_param_type(value: Any, dialect: str = "googlesql") -> Type | None:
     """Infer the Spanner type of a Python value.
 
     Args:
         value: A Python value. Lists and tuples become ``ARRAY`` typed by their
             first non-null element; ``dict`` becomes ``JSON``; numpy arrays of
             ``float32`` become ``ARRAY<FLOAT32>``.
+        dialect: ``"postgresql"`` types ``Decimal`` as ``PG_NUMERIC`` and
+            ``dict`` as ``PG_JSONB``, as a PostgreSQL-dialect database requires.
 
     Returns:
         The Spanner type, or ``None`` when it cannot be inferred (``None`` or an
@@ -79,20 +110,21 @@ def infer_param_type(value: Any) -> Type | None:
     numpy_type = _numpy_array_type(value)
     if numpy_type is not None:
         return numpy_type
+    postgresql = dialect == "postgresql"
     if isinstance(value, Mapping):
-        return param_types.JSON
+        return param_types.PG_JSONB if postgresql else param_types.JSON
     for py_type, spanner_type in _SCALAR_TYPES:
         if isinstance(value, py_type):
-            return spanner_type
+            return postgresql_param_type(spanner_type) if postgresql else spanner_type
     if isinstance(value, list | tuple):
         element = next((item for item in value if item is not None), None)
-        element_type = infer_param_type(element)
+        element_type = infer_param_type(element, dialect)
         if element_type is None:
             return None
         return cast(Type, param_types.Array(element_type))
     numpy_scalar = _numpy_scalar(value)
     if numpy_scalar is not None:
-        return infer_param_type(numpy_scalar)
+        return infer_param_type(numpy_scalar, dialect)
     return None
 
 
@@ -114,7 +146,10 @@ def to_spanner_value(value: Any, spanner_type: Type | None = None) -> Any:
         in the last digit; arrays of those types convert their elements the
         same way. The client would otherwise send the number in a form Spanner
         rejects. Pass a ``Decimal`` to get exact values, or an error instead
-        of rounding.
+        of rounding. Under ``PG_NUMERIC`` a ``float`` becomes the ``Decimal`` of
+        its shortest representation without rounding: the client rejects more
+        than 9 decimals, and PostgreSQL ``numeric`` accepts larger values only
+        as text, so send those as ``str``.
     """
     if value is None:
         return None
@@ -133,23 +168,24 @@ def to_spanner_value(value: Any, spanner_type: Type | None = None) -> Any:
         spanner_type.array_element_type if code == TypeCode.ARRAY and spanner_type else None
     )
     element_code = element_type.code if element_type is not None else None
+    exact = _is_pg_numeric(spanner_type) or _is_pg_numeric(element_type)
     numpy_list = _numpy_tolist(value)
     if numpy_list is not None:
-        return _coerce_numbers(numpy_list, set(map(type, numpy_list)), element_code)
+        return _coerce_numbers(numpy_list, set(map(type, numpy_list)), element_code, exact)
     if isinstance(value, list | tuple):
         # An embedding has hundreds of elements, so an array of plain values is
         # copied in one step. Elements declared JSON still become JsonObject.
         kinds = set(map(type, value))
         if _PLAIN_TYPES.issuperset(kinds) and element_code != TypeCode.JSON:
-            return _coerce_numbers(value, kinds, element_code)
+            return _coerce_numbers(value, kinds, element_code, exact)
         return [to_spanner_value(item, element_type) for item in value]
     numpy_scalar = _numpy_scalar(value)
     if numpy_scalar is not None:
         value = numpy_scalar
-    return _coerce_number(value, code)
+    return _coerce_number(value, code, exact)
 
 
-def _coerce_number(value: Any, code: TypeCode | None) -> Any:
+def _coerce_number(value: Any, code: TypeCode | None, exact: bool = False) -> Any:
     """Give a number the Python type that the client encodes as ``code`` expects.
 
     The client sends an ``int`` as a decimal string and a ``float`` as a JSON
@@ -157,18 +193,19 @@ def _coerce_number(value: Any, code: TypeCode | None) -> Any:
     number and a ``NUMERIC`` parameter only from a string, so an ``int`` bound
     to a float type or a ``float`` bound to ``NUMERIC`` is rejected unless it
     is converted first. ``bool`` is left alone: it is an ``int`` subclass, but
-    not a number to Spanner.
+    not a number to Spanner. With ``exact`` (``PG_NUMERIC``) a ``float`` keeps
+    all the digits of its shortest representation instead of being rounded.
     """
     kind = type(value)
     if kind is int and code in _FLOAT_CODES:
         return float(value)
     if kind is float and code == TypeCode.NUMERIC:
-        return _float_to_numeric(value)
+        return _float_to_numeric(value, exact)
     return value
 
 
 def _coerce_numbers(
-    values: Sequence[Any], kinds: set[type], element_code: TypeCode | None
+    values: Sequence[Any], kinds: set[type], element_code: TypeCode | None, exact: bool = False
 ) -> list[Any]:
     """Apply :func:`_coerce_number` to the plain elements of an array.
 
@@ -176,6 +213,7 @@ def _coerce_numbers(
         values: The elements, all of plain types.
         kinds: The types present in ``values``, already computed by the caller.
         element_code: The declared element type code, or ``None``.
+        exact: Whether the elements are ``PG_NUMERIC``, which is never rounded.
 
     Returns:
         A new list. Without anything to convert it is a plain copy, the fast
@@ -184,11 +222,11 @@ def _coerce_numbers(
     if (element_code in _FLOAT_CODES and int in kinds) or (
         element_code == TypeCode.NUMERIC and float in kinds
     ):
-        return [_coerce_number(item, element_code) for item in values]
+        return [_coerce_number(item, element_code, exact) for item in values]
     return list(values)
 
 
-def _float_to_numeric(value: float) -> decimal.Decimal | float:
+def _float_to_numeric(value: float, exact: bool = False) -> decimal.Decimal | float:
     """Convert a ``float`` bound to ``NUMERIC`` to a ``Decimal``.
 
     The conversion starts from the shortest decimal that round-trips the float
@@ -198,14 +236,15 @@ def _float_to_numeric(value: float) -> decimal.Decimal | float:
     representation can differ from ``CAST(x AS NUMERIC)``, which rounds the
     exact binary value, in the last digit (``1.5e-9`` gives ``0.000000002``
     here and ``0.000000001`` there). ``NaN`` and infinities have no
-    ``NUMERIC`` value and are returned unchanged for Spanner to reject.
+    ``NUMERIC`` value and are returned unchanged for Spanner to reject. With
+    ``exact`` (a ``PG_NUMERIC`` parameter) nothing is rounded.
     """
     if not math.isfinite(value):
         return value
     # Building a Decimal from a string is exact and ignores the context.
     number = decimal.Decimal(repr(value))
     exponent = number.as_tuple().exponent
-    if isinstance(exponent, int) and exponent < -_NUMERIC_SCALE:
+    if not exact and isinstance(exponent, int) and exponent < -_NUMERIC_SCALE:
         number = number.quantize(_NUMERIC_QUANTUM, context=_NUMERIC_CONTEXT)
     return number
 
@@ -213,14 +252,17 @@ def _float_to_numeric(value: float) -> decimal.Decimal | float:
 def prepare_params(
     params: Mapping[str, Any] | None,
     declared_types: Mapping[str, Type] | None = None,
+    dialect: str = "googlesql",
 ) -> tuple[dict[str, Any] | None, dict[str, Type] | None]:
     """Convert values and complete parameter types for a statement.
 
     Declared types win; the rest are inferred from the values.
 
     Args:
-        params: Parameter values by name, without the ``@`` prefix.
+        params: Parameter values by name: without the ``@`` prefix in GoogleSQL,
+            ``p1``, ``p2``... for the ``$1``, ``$2``... of a PostgreSQL dialect.
         declared_types: Types known from the compiled statement.
+        dialect: The database dialect, for the types inferred from values.
 
     Returns:
         The converted values and the types, each ``None`` when empty.
@@ -231,7 +273,7 @@ def prepare_params(
     values: dict[str, Any] = {}
     types: dict[str, Type] = {}
     for name, value in params.items():
-        spanner_type = declared.get(name) or infer_param_type(value)
+        spanner_type = declared.get(name) or infer_param_type(value, dialect)
         if spanner_type is not None:
             types[name] = spanner_type
         values[name] = to_spanner_value(value, spanner_type)

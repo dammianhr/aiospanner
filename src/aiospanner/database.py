@@ -173,7 +173,8 @@ class Database:
         """Run a query in a single-use read-only transaction.
 
         Args:
-            sql: The query, with ``@name`` parameters.
+            sql: The query, with ``@name`` parameters (``$1`` on a PostgreSQL-dialect
+                database, with the values under ``p1``).
             params: Parameter values by name.
             param_types: Explicit parameter types; others are inferred from the values.
             options: Staleness, tag and priority.
@@ -194,7 +195,8 @@ class Database:
         """Stream the rows of a query without materializing the result.
 
         Args:
-            sql: The query, with ``@name`` parameters.
+            sql: The query, with ``@name`` parameters (``$1`` on a PostgreSQL-dialect
+                database, with the values under ``p1``).
             params: Parameter values by name.
             param_types: Explicit parameter types.
             options: Staleness, tag and priority.

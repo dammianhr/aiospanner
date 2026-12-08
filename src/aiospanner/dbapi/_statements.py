@@ -2,7 +2,11 @@
 
 Statements compiled by the SQLAlchemy dialect carry their kind from the
 execution context. Text statements are classified here by their first keyword,
-after skipping comments and statement hints (``@{...}``).
+after skipping comments and statement hints (``@{...}`` in GoogleSQL, ``/*@ ... */``
+comments in PostgreSQL).
+
+Both functions take the ``dialect`` of the database (``"googlesql"`` or
+``"postgresql"``): the two lexers disagree on quoting, escapes and comments.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ class StatementKind(enum.Enum):
 
 
 _DDL_KEYWORDS = frozenset({"CREATE", "ALTER", "DROP", "GRANT", "REVOKE", "RENAME", "ANALYZE"})
+_PG_DDL_KEYWORDS = _DDL_KEYWORDS - {"RENAME"}
 _DML_KEYWORDS = frozenset({"INSERT", "UPDATE", "DELETE"})
 _LEADING_NOISE = re.compile(
     r"""\A(?:
@@ -35,43 +40,94 @@ _LEADING_NOISE = re.compile(
     )*""",
     re.VERBOSE | re.DOTALL,
 )
+_PG_LEADING_NOISE = re.compile(r"(?:\s+|--[^\n]*(?:\n|\Z)|\()*")
 _FIRST_WORD = re.compile(r"[A-Za-z_]+")
 _THEN_RETURN = re.compile(r"\bTHEN\s+RETURN\b", re.IGNORECASE)
+_RETURNING = re.compile(r"\bRETURNING\b", re.IGNORECASE)
+_DOLLAR_TAG = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)?\$")
+_IDENTIFIER_CHARACTER = re.compile(r"[A-Za-z0-9_$]")
 
 
-def classify(sql: str) -> StatementKind:
+def classify(sql: str, dialect: str = "googlesql") -> StatementKind:
     """Classify a SQL statement by its first keyword.
 
     Args:
         sql: The statement text.
+        dialect: ``"googlesql"`` or ``"postgresql"``.
 
     Returns:
         ``DDL`` for schema statements, ``DML`` or ``DML_RETURNING`` for
-        ``INSERT``/``UPDATE``/``DELETE`` (the latter with ``THEN RETURN``), and
-        ``QUERY`` for everything else, including ``WITH`` and ``SELECT``.
+        ``INSERT``/``UPDATE``/``DELETE`` (the latter with ``THEN RETURN``, or
+        ``RETURNING`` in PostgreSQL), and ``QUERY`` for everything else,
+        including ``WITH`` and ``SELECT``.
     """
-    rest = sql[_LEADING_NOISE.match(sql).end() :]  # type: ignore[union-attr]
-    match = _FIRST_WORD.match(rest)
+    postgresql = dialect == "postgresql"
+    start = _skip_postgresql_noise(sql) if postgresql else _skip_googlesql_noise(sql)
+    match = _FIRST_WORD.match(sql, start)
     word = match.group(0).upper() if match else ""
-    if word in _DDL_KEYWORDS:
+    if word in (_PG_DDL_KEYWORDS if postgresql else _DDL_KEYWORDS):
         return StatementKind.DDL
     if word in _DML_KEYWORDS:
-        return StatementKind.DML_RETURNING if _THEN_RETURN.search(sql) else StatementKind.DML
+        returning = _RETURNING if postgresql else _THEN_RETURN
+        return StatementKind.DML_RETURNING if returning.search(sql) else StatementKind.DML
     return StatementKind.QUERY
 
 
-def split_statements(sql: str) -> list[str]:
+def _skip_googlesql_noise(sql: str) -> int:
+    """Return where the first keyword of a GoogleSQL statement starts."""
+    return _LEADING_NOISE.match(sql).end()  # type: ignore[union-attr]
+
+
+def _skip_postgresql_noise(sql: str) -> int:
+    """Return where the first keyword of a PostgreSQL statement starts.
+
+    Skips whitespace, ``--`` comments, ``/* */`` comments (which nest, and
+    include ``/*@ hint */`` statement hints) and opening parentheses.
+    """
+    i = _PG_LEADING_NOISE.match(sql).end()  # type: ignore[union-attr]
+    while sql.startswith("/*", i):
+        after = _end_of_block_comment(sql, i)
+        i = _PG_LEADING_NOISE.match(sql, after).end()  # type: ignore[union-attr]
+    return i
+
+
+def _end_of_block_comment(sql: str, start: int) -> int:
+    """Return the index after the PostgreSQL block comment that begins at ``start``."""
+    depth, i = 0, start
+    while i < len(sql):
+        if sql.startswith("/*", i):
+            depth += 1
+            i += 2
+        elif sql.startswith("*/", i):
+            depth -= 1
+            i += 2
+            if depth == 0:
+                return i
+        else:
+            i += 1
+    return len(sql)
+
+
+def split_statements(sql: str, dialect: str = "googlesql") -> list[str]:
     """Split a script on top-level semicolons.
 
-    Semicolons inside quoted strings, backtick identifiers and comments are
-    ignored. Empty statements are dropped.
+    Semicolons inside quoted strings, quoted identifiers and comments are
+    ignored; PostgreSQL scripts also keep dollar-quoted bodies whole. Empty
+    statements are dropped.
 
     Args:
         sql: One or more statements separated by ``;``.
+        dialect: ``"googlesql"`` or ``"postgresql"``.
 
     Returns:
         The statements, stripped, without the separators.
     """
+    if dialect == "postgresql":
+        return _split_postgresql(sql)
+    return _split_googlesql(sql)
+
+
+def _split_googlesql(sql: str) -> list[str]:
     statements: list[str] = []
     current: list[str] = []
     i, length = 0, len(sql)
@@ -122,3 +178,61 @@ def split_statements(sql: str) -> list[str]:
         i += 1
     statements.append("".join(current))
     return [statement.strip() for statement in statements if statement.strip()]
+
+
+def _split_postgresql(sql: str) -> list[str]:
+    """Split a PostgreSQL script.
+
+    A single-quoted string has no escapes except in an ``E'...'`` string, where
+    a backslash escapes the next character; doubled quotes need no handling,
+    because the string closes and opens again. ``#`` and backticks mean nothing,
+    block comments nest, and ``$tag$ ... $tag$`` quotes whatever it holds.
+    """
+    statements: list[str] = []
+    current: list[str] = []
+    i, length = 0, len(sql)
+    while i < length:
+        char = sql[i]
+        end = i + 1
+        if char == "'":
+            escapes = i > 0 and sql[i - 1] in "eE" and not _is_identifier_before(sql, i - 1)
+            end = _end_of_quoted(sql, i, "'", escapes)
+        elif char == '"':
+            end = _end_of_quoted(sql, i, '"', False)
+        elif sql.startswith("--", i):
+            newline = sql.find("\n", i)
+            end = length if newline == -1 else newline
+        elif sql.startswith("/*", i):
+            end = _end_of_block_comment(sql, i)
+        elif char == "$" and not _is_identifier_before(sql, i):
+            tag = _DOLLAR_TAG.match(sql, i)
+            if tag is not None:
+                close = sql.find(tag.group(0), tag.end())
+                end = length if close == -1 else close + len(tag.group(0))
+        elif char == ";":
+            statements.append("".join(current))
+            current = []
+            i += 1
+            continue
+        current.append(sql[i:end])
+        i = end
+    statements.append("".join(current))
+    return [statement.strip() for statement in statements if statement.strip()]
+
+
+def _is_identifier_before(sql: str, index: int) -> bool:
+    """Whether the character before ``index`` continues an identifier."""
+    return index > 0 and _IDENTIFIER_CHARACTER.match(sql[index - 1]) is not None
+
+
+def _end_of_quoted(sql: str, start: int, quote: str, escapes: bool) -> int:
+    """Return the index after the quoted text that begins at ``start``."""
+    i = start + 1
+    while i < len(sql):
+        if escapes and sql[i] == "\\":
+            i += 2
+        elif sql[i] == quote:
+            return i + 1
+        else:
+            i += 1
+    return len(sql)

@@ -40,6 +40,7 @@ def _key(loop: asyncio.AbstractEventLoop, config: DatabaseConfig) -> tuple[objec
         id(config.credentials) if config.credentials is not None else None,
         config.database_role,
         config.max_workers,
+        config.dialect,
         tuple(sorted((k, repr(v)) for k, v in config.client_options.items())),
     )
 

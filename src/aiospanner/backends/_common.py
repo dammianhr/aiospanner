@@ -243,12 +243,12 @@ def multi_use_snapshot_kwargs(options: ReadOptions | None) -> dict[str, Any]:
 
 
 def prepare_statements(
-    statements: Sequence[Statement],
+    statements: Sequence[Statement], dialect: str = "googlesql"
 ) -> list[tuple[str, dict[str, Any], dict[str, Type]]]:
     """Convert batch DML statements to the tuples ``Transaction.batch_update()`` takes."""
     prepared = []
     for statement in statements:
-        values, types = prepare_params(statement.params, statement.param_types)
+        values, types = prepare_params(statement.params, statement.param_types, dialect)
         prepared.append((statement.sql, values or {}, types or {}))
     return prepared
 
@@ -466,6 +466,7 @@ class BaseReadWrite(ReadWriteTransaction):
         options: The options the transaction was started with.
         release: Coroutine function that gives the session back, called once
             when the transaction ends, or ``None`` when the caller keeps it.
+        dialect: The dialect of the database, which types inferred parameters.
     """
 
     _rollback_errors: tuple[type[Exception], ...] = (Exception,)
@@ -476,10 +477,12 @@ class BaseReadWrite(ReadWriteTransaction):
         txn: Any,
         options: TransactionOptions | None,
         release: Callable[[], Awaitable[Any]] | None,
+        dialect: str = "googlesql",
     ) -> None:
         self._txn = txn
         self._options = options
         self._release = release
+        self._dialect = dialect
         self._used = False
         self._writes = False
         self._done = False

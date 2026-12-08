@@ -46,7 +46,7 @@ CLOSE_TIMEOUT = 15.0
 
 _INSTANCE_RE = re.compile(r"^projects/(?P<project>[^/]+)/instances/(?P<instance>[^/]+)$")
 
-CloudDatabaseFactory = Callable[[Sequence[str]], Awaitable[DatabasePath]]
+CloudDatabaseFactory = Callable[..., Awaitable[DatabasePath]]
 CloudDatabaseOpener = Callable[..., AbstractAsyncContextManager[Database]]
 
 CORE_SCHEMA = [
@@ -157,10 +157,23 @@ async def cloud_database_factory(
     spanner_instance = client.instance(cloud_instance.instance)
     created: list[DatabasePath] = []
 
-    async def create(ddl: Sequence[str] = ()) -> DatabasePath:
+    async def create(ddl: Sequence[str] = (), dialect: str = "googlesql") -> DatabasePath:
+        from google.cloud.spanner_admin_database_v1 import DatabaseDialect
+
         database_id = _new_database_id()
         path = DatabasePath(cloud_instance.project, cloud_instance.instance, database_id)
         created.append(path)  # registered first: a create that times out may still finish
+        if dialect == "postgresql":
+            # PostgreSQL databases take no schema when created: apply it afterwards.
+            database = spanner_instance.database(
+                database_id, database_dialect=DatabaseDialect.POSTGRESQL
+            )
+            await asyncio.to_thread(lambda: database.create().result(timeout=CREATE_TIMEOUT))
+            if ddl:
+                await asyncio.to_thread(
+                    lambda: database.update_ddl(list(ddl)).result(timeout=CREATE_TIMEOUT)
+                )
+            return path
         database = spanner_instance.database(database_id, ddl_statements=list(ddl))
         await asyncio.to_thread(lambda: database.create().result(timeout=CREATE_TIMEOUT))
         return path

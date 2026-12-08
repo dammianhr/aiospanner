@@ -10,16 +10,18 @@ from typing import Any, Literal, cast
 
 from aiospanner.errors import ConfigurationError
 
-__all__ = ["EMULATOR_HOST_ENV", "BackendKind", "DatabaseConfig", "DatabasePath"]
+__all__ = ["EMULATOR_HOST_ENV", "BackendKind", "DatabaseConfig", "DatabasePath", "DialectKind"]
 
 EMULATOR_HOST_ENV = "SPANNER_EMULATOR_HOST"
 
 BackendKind = Literal["native", "threaded"]
+DialectKind = Literal["googlesql", "postgresql"]
 
 _PATH_RE = re.compile(
     r"^projects/(?P<project>[^/]+)/instances/(?P<instance>[^/]+)/databases/(?P<database>[^/?]+)$"
 )
 _BACKENDS: tuple[BackendKind, ...] = ("native", "threaded")
+_DIALECTS: tuple[DialectKind, ...] = ("googlesql", "postgresql")
 
 
 def _emulator_host_from_env() -> str | None:
@@ -91,6 +93,11 @@ class DatabaseConfig:
             ``min(32, cpu_count + 4)``.
         client_options: Extra keyword arguments for the Spanner ``Client``
             constructor. Left out of ``repr()``, since they can hold an API key.
+        dialect: The SQL dialect of the database: ``"googlesql"`` (default) or
+            ``"postgresql"`` for a database created with the PostgreSQL
+            interface. It decides how parameters are typed and how statements
+            are classified and split; the SQLAlchemy dialect checks it against
+            the database when it connects.
     """
 
     path: DatabasePath
@@ -101,11 +108,16 @@ class DatabaseConfig:
     database_role: str | None = None
     max_workers: int | None = None
     client_options: Mapping[str, Any] = field(default_factory=dict, repr=False)
+    dialect: DialectKind = "googlesql"
 
     def __post_init__(self) -> None:
         if self.backend not in _BACKENDS:
             raise ConfigurationError(
                 f"unknown backend {self.backend!r}; expected one of {', '.join(_BACKENDS)}"
+            )
+        if self.dialect not in _DIALECTS:
+            raise ConfigurationError(
+                f"unknown dialect {self.dialect!r}; expected one of {', '.join(_DIALECTS)}"
             )
         if self.max_workers is not None and self.max_workers < 1:
             raise ConfigurationError("max_workers must be a positive integer")
