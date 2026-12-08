@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.1.0.dev2] - 2026-12-08
+
 ### Added
 
 - The package is licensed under the Apache License 2.0: a `LICENSE` file at the repository root, shipped in the wheel and the sdist, and the `license` and `license-files` metadata (`License-Expression: Apache-2.0`).
