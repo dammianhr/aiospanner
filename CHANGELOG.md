@@ -16,8 +16,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- The package description and keywords mention PostgreSQL-dialect databases, vector search and SQLAlchemy 2.1, and the `Framework :: Pytest` classifier is set.
 - `force_index()` stores the index name unquoted and each dialect quotes it when it compiles the statement. The SQL it produces for GoogleSQL does not change.
 - The first connection of an engine runs one extra `SELECT` on `information_schema.database_options`.
+
+### Removed
+
+- The `alembic` extra, which installed Alembic but no code used it, and `pydantic-settings` from the `fastapi` extra. The `fastapi` extra installs FastAPI only, to run `examples/fastapi`. They come back with the integrations that need them.
 
 ### Fixed
 
@@ -29,7 +34,7 @@ All notable changes to this project are documented in this file. The format foll
 - The documentation site is reorganized: a home page with a feature overview and a comparison with other Spanner libraries, a features page, an async concepts page, a ten-chapter tutorial, an advanced user guide, how-to recipes (other async frameworks and workers, vector recall, migrating from `sqlalchemy-spanner`), a reference page per module (now including the async DB-API, the backends, the Spanner types and the pytest plugin) and an alternatives page.
 - Every example in the documentation is a file under `docs_src/`, included in the pages and run by `tests/docs` against the emulator on both backends. The FastAPI example in `examples/fastapi` is covered by the same tests.
 - The site publishes `llms.txt` and `llms-full.txt`, and a page for coding agents lists the rules that prevent most bugs.
-- The site includes `SECURITY.md`. A workflow, `docs.yml`, builds it on every push to `main` and publishes it to GitHub Pages when the repository variable `PAGES_DEPLOY` is `true`.
+- The site includes `SECURITY.md`.
 - `SECURITY.md` also lists `execute_sql()`, `execute_update()` and `batch_update()` of data API transactions among the APIs that take SQL as written.
 
 ## [0.1.0.dev3] - 2026-12-08
@@ -44,7 +49,6 @@ All notable changes to this project are documented in this file. The format foll
 - DDL on a read-only DB-API or SQLAlchemy connection (`read_only=True`) raises `ProgrammingError`, as DML already did. Before, the DDL ran, in autocommit mode at once and otherwise at commit.
 - `repr()` of a `DatabaseConfig` leaves out `credentials` and `client_options`, so a logged configuration or a traceback does not show credentials or an API key.
 - `docker/compose.yml` publishes the emulator ports on `127.0.0.1` only. The emulator has no authentication, and before it listened on every network interface of the host.
-- The CI and publish workflows check out the repository with `persist-credentials: false`.
 - The `/search` endpoint of `examples/fastapi` accepts `k` from 1 to 100.
 
 ## [0.1.0.dev2] - 2026-12-08
@@ -55,11 +59,10 @@ All notable changes to this project are documented in this file. The format foll
 - Project URLs in the package metadata: homepage, repository, issues, changelog and documentation.
 - Vector search helpers in `aiospanner.sqlalchemy`. `cosine_distance`, `euclidean_distance` and `dot_product` render `COSINE_DISTANCE`, `EUCLIDEAN_DISTANCE` and `DOT_PRODUCT` for K-nearest neighbors queries. `approx_cosine_distance`, `approx_euclidean_distance` and `approx_dot_product` render the `APPROX_*` functions for approximate nearest neighbors queries, with `options => JSON '{"num_leaves_to_search": N}'` or `JSON '{"pct_leaves_to_search": P}'`. Spanner requires one search option, so they take exactly one of the keyword arguments `num_leaves_to_search` (a positive `int`) and `pct_leaves_to_search` (above 0.0 and at most 100.0, always rendered with a decimal point), and one argument must reference a column. One argument must be an expression of `Vector` or float `ARRAY` type; a list, tuple or numpy array on the other side is bound with that type, so it is sent as `ARRAY<FLOAT32>` or `ARRAY<FLOAT64>` like the column, with every element converted to `float`. Invalid arguments raise `InvalidVectorQueryError` when the function is built: no vector expression, a value that is not a vector of finite numbers (an empty vector, a numpy scalar, `None`, NaN or infinite elements), a length that differs from the column's dimensions, a zero vector for a cosine distance, or two `Vector` arguments of different dimensions or element type. The functions compile for the Spanner dialect only.
 - Vector index DDL: `Index(..., spanner_vector=True, spanner_distance_type="COSINE")` renders `CREATE VECTOR INDEX`, so `metadata.create_all()` and `Index.create()` create it. `spanner_tree_depth`, `spanner_num_leaves`, `spanner_num_branches`, `spanner_disable_search` and `spanner_storing` set the options and stored columns; `spanner_num_branches` needs `spanner_tree_depth=3` and must be fewer than `spanner_num_leaves`. The embedding column comes first and further plain columns become extra key columns (`ON docs (embedding, category)`). A nullable embedding gets the `WHERE embedding IS NOT NULL` that Spanner requires, and `spanner_null_filtered_columns` adds `AND column IS NOT NULL` for key or `STORING` columns. An invalid option, an embedding that is not a `Vector`, an array, vector or `JSON` extra key column, or a `UNIQUE`, `NULL_FILTERED` or interleaved vector index raises `CompileError`. Vector indexes stay out of `get_indexes()`; `get_vector_indexes()` reflects them.
-- The `vector-search` keyword is back in the package metadata.
 
 ### Changed
 
-- The package metadata no longer lists the `fastapi`, `alembic` and `vector-search` keywords or the `Framework :: FastAPI` classifier. They come back with the integrations that implement them.
+- The package metadata no longer lists the `fastapi` and `alembic` keywords or the `Framework :: FastAPI` classifier. They come back with the integrations that implement them.
 
 ### Fixed
 
@@ -119,3 +122,8 @@ All notable changes to this project are documented in this file. The format foll
 - The threaded backend closes its gRPC channel on `close()` and shuts its thread pool down when `open()` fails.
 - Opening a database now raises `ConfigurationError` when `SPANNER_EMULATOR_HOST` would override the configuration: when the variable is set, even to an empty value, and the configuration has no emulator host, or when it is non-empty and differs from the configured `emulator_host`. google-cloud-spanner reads the variable itself and ignores any other host, so `emulator_host=None` still reached the emulator, a different `emulator_host` was silently ignored, and an empty value failed with "Failed to create channel to ''". `DatabaseConfig` treats an empty variable as unset.
 - Change stream queries raise `NotSupportedError`, with the original `OverflowError` as `__cause__`, instead of an `OverflowError` outside the PEP 249 hierarchy: google-cloud-spanner cannot decode their result metadata ([googleapis/google-cloud-python#19127](https://github.com/googleapis/google-cloud-python/issues/19127)).
+
+[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.1.0.dev3...HEAD
+[0.1.0.dev3]: https://github.com/dammianhr/aiospanner/compare/v0.1.0.dev2...v0.1.0.dev3
+[0.1.0.dev2]: https://github.com/dammianhr/aiospanner/compare/v0.1.0.dev1...v0.1.0.dev2
+[0.1.0.dev1]: https://github.com/dammianhr/aiospanner/releases/tag/v0.1.0.dev1

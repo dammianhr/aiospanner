@@ -45,7 +45,7 @@ Out of scope, report them upstream instead:
 
 ### Values and identifiers
 
-The dialect binds every value as a query parameter (`@name`). Offline SQL and `literal_binds` render GoogleSQL literals with backslash escapes, and identifiers are quoted with backticks when needed, so a value or a name cannot end its own quotes.
+The dialect binds every value as a query parameter: `@name` on GoogleSQL databases and `$1`, `$2`... on PostgreSQL-dialect ones. Offline SQL and `literal_binds` render literals with the escapes of the database's dialect, and identifiers are quoted when needed (backticks on GoogleSQL, double quotes on PostgreSQL), so a value or a name cannot end its own quotes.
 
 These APIs take SQL as written. Never build their text from untrusted input with f-strings, `%` or `+`; pass values as parameters instead:
 
@@ -90,5 +90,5 @@ The emulator has no authentication and keeps data in memory. `docker/compose.yml
 
 - Packages are published from GitHub Actions with [trusted publishing](https://docs.pypi.org/trusted-publishers/); no API token is stored.
 - Workflows pin every action to a commit SHA, run with read-only `contents` permission and do not keep the checkout token.
-- Only the docs Deploy job gets `pages: write` and `id-token: write`, and it runs only when the repository variable `PAGES_DEPLOY` is `true`.
+- Only two jobs get `id-token: write`: the publish job, for trusted publishing, and the docs Deploy job, which also gets `pages: write` and runs only when the repository variable `PAGES_DEPLOY` is `true`.
 - `uv.lock` pins the development and CI environment.

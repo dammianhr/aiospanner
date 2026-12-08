@@ -14,6 +14,16 @@ from aiospanner.sqlalchemy import run_transaction, is_aborted, force_index, stat
       show_root_heading: false
       show_root_toc_entry: false
 
+## Dialect classes
+
+::: aiospanner.sqlalchemy.dialect.SpannerDialect
+    options:
+      members: false
+
+::: aiospanner.sqlalchemy.postgresql.SpannerPGDialect
+    options:
+      members: false
+
 ## Retries
 
 ::: aiospanner.sqlalchemy.retry.run_transaction

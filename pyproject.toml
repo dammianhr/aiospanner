@@ -5,16 +5,17 @@ build-backend = "hatchling.build"
 [project]
 name = "aiospanner"
 version = "0.1.0.dev3"
-description = "Async Cloud Spanner toolkit: SQLAlchemy 2 asyncio dialect, async DB-API and a data API for mutations, BatchWrite and partitioned DML."
+description = "Async Cloud Spanner toolkit: SQLAlchemy 2.1 asyncio dialect for GoogleSQL and PostgreSQL databases, async DB-API, vector search and a data API for mutations, BatchWrite and partitioned DML."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "aiospanner contributors" }]
-keywords = ["spanner", "cloud-spanner", "sqlalchemy", "asyncio", "vector-search"]
+keywords = ["spanner", "cloud-spanner", "sqlalchemy", "asyncio", "dbapi", "postgresql", "vector-search"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Framework :: AsyncIO",
+    "Framework :: Pytest",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
@@ -40,8 +41,7 @@ Changelog = "https://github.com/dammianhr/aiospanner/blob/main/CHANGELOG.md"
 Documentation = "https://dammianhr.github.io/aiospanner/"
 
 [project.optional-dependencies]
-fastapi = ["fastapi>=0.162,<1", "pydantic-settings>=2.16,<3"]
-alembic = ["alembic>=1.20.1,<2"]
+fastapi = ["fastapi>=0.162,<1"]
 numpy = ["numpy>=2.0"]
 testing = ["pytest>=9.2", "pytest-asyncio>=1.4.1"]
 
@@ -81,7 +81,7 @@ default-groups = ["dev"]
 packages = ["src/aiospanner"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/aiospanner", "tests", "docs_src", "examples", "README.md", "CHANGELOG.md", "LICENSE"]
+include = ["src/aiospanner", "tests", "docs_src", "examples", "README.md", "CHANGELOG.md", "LICENSE", "SECURITY.md", "CONTRIBUTING.md", "ARCHITECTURE.md"]
 
 [tool.ruff]
 line-length = 100

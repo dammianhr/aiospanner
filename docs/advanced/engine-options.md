@@ -18,6 +18,7 @@ The query string takes these options, and no others:
 | `emulator_host` | `host:port` of the Spanner emulator | `SPANNER_EMULATOR_HOST` |
 | `database_role` | A fine-grained access control role; see [Connect to Cloud Spanner](cloud.md) | None |
 | `max_workers` | Thread pool size of the threaded backend | `min(32, cpu_count + 4)` |
+| `dialect` | `googlesql` or `postgresql`, the dialect of the database; see [PostgreSQL-dialect databases](postgresql.md) | `googlesql` |
 
 `create_async_engine` checks the URL and raises `sqlalchemy.exc.ArgumentError` when it is wrong:
 
@@ -27,6 +28,8 @@ The query string takes these options, and no others:
 | `invalid Spanner database path` | Write all three parts of the resource name. |
 | `unknown URL options ['pool']` | Remove the option, or pass it in `connect_args` if it is a `DatabaseConfig` field. |
 | `unknown backend 'fast'` | Use `native` or `threaded`. |
+| `the URL asks for dialect=` | The engine serves the other dialect; use the matching URL scheme and `dialect` value. |
+| `the database is a postgresql database` | Add `?dialect=postgresql` to the URL. The check runs on the first connection. |
 
 ## Pass credentials and client options
 

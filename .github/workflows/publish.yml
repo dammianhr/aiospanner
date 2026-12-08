@@ -1,7 +1,7 @@
 name: Publish
 
 # A release is cut by pushing a tag `vX.Y.Z` that matches `version` in pyproject.toml.
-# The package goes to TestPyPI first; PyPI is added once the TestPyPI upload is validated.
+# The package goes to TestPyPI; a PyPI job is added when releases move to PyPI.
 on:
   push:
     tags: ["v*"]
@@ -13,11 +13,19 @@ jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the next step needs the history of main
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - name: Check that the tagged commit is on main
+        run: |
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
+            echo "Tag ${GITHUB_REF_NAME} points to a commit that is not on main" >&2
+            exit 1
+          fi
       - name: Check that the tag matches the package version
         run: |
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
@@ -37,6 +45,7 @@ jobs:
     name: Publish to TestPyPI
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment:
       name: testpypi
       url: https://test.pypi.org/p/aiospanner

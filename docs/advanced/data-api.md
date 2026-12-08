@@ -15,6 +15,7 @@ The examples are complete scripts. They read `DATABASE_URL`, a SQLAlchemy URL su
 | `emulator_host` | `host:port` of the Spanner emulator. Defaults to the `SPANNER_EMULATOR_HOST` environment variable. |
 | `database_role` | A fine-grained access control role |
 | `max_workers` | Size of the thread pool of the threaded backend |
+| `dialect` | `"googlesql"` (default) or `"postgresql"`; see [PostgreSQL-dialect databases](postgresql.md) |
 | `client_options` | Extra keyword arguments for the `google-cloud-spanner` client constructor |
 
 An unknown option raises `TypeError`, and an invalid value, such as a malformed path or an unknown backend, raises `ConfigurationError`, before anything connects. `open()` raises `OperationalError` when no credentials are found; see [Errors](errors.md).

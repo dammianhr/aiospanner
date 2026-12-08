@@ -1,12 +1,12 @@
 # AGENTS.md
 
-aiospanner is an async toolkit for Cloud Spanner: a SQLAlchemy 2.1 asyncio dialect (`spanner+aiospanner`), an async DB-API, a data API for mutations and partitioned DML, vector search (a `Vector` column type, distance functions and vector index DDL) and pytest helpers for the emulator. It depends only on `google-cloud-spanner` and `sqlalchemy[asyncio]`; everything else is an optional extra. The `fastapi` and `alembic` extras are reserved for integrations being added and only install those libraries today.
+aiospanner is an async toolkit for Cloud Spanner: a SQLAlchemy 2.1 asyncio dialect (`spanner+aiospanner`) for GoogleSQL and PostgreSQL-dialect databases, an async DB-API, a data API for mutations and partitioned DML, vector search (a `Vector` column type, distance functions and vector index DDL) and pytest helpers for the emulator. It depends only on `google-cloud-spanner` and `sqlalchemy[asyncio]`; everything else is an optional extra. The `fastapi` extra only installs FastAPI so that `examples/fastapi` runs; there is no FastAPI or Alembic integration.
 
 ## Reading order
 
 1. `README.md`: what the library does and how to install it.
 2. `ARCHITECTURE.md`: layers, codemap and invariants. Invariants live there only.
-3. `docs/decisions/`: why things are the way they are. `0001-architecture.md` records the design and the emulator findings it rests on.
+3. `docs/decisions/`: why things are the way they are. `0001-architecture.md` records the design and the emulator findings it rests on; the other records cover retry priority and the PostgreSQL dialect.
 4. `CONTRIBUTING.md`: development setup and the full command list.
 
 ## Commands
@@ -28,8 +28,8 @@ Integration tests (`tests/integration`, and the runs in `tests/docs`) are skippe
 ## Rules
 
 - Only `src/aiospanner/backends/native.py` may import `google.cloud.spanner_v1.AsyncClient` or anything under `google.cloud.spanner_v1._async`. The async API is experimental upstream; keeping it in one module is what lets `ThreadedBackend` replace it.
-- Do not import `google.cloud.spanner_dbapi` or `sqlalchemy-spanner` (`google.cloud.sqlalchemy_spanner`). The dialect and the DB-API are our own; `sqlalchemy-spanner` may be read as a reference, not copied without keeping its Apache-2.0 notice in `NOTICE`.
-- Core modules must import without optional extras. `aiospanner.fastapi`, `aiospanner.alembic` and numpy support import their extra lazily or inside the subpackage.
+- Do not import `google.cloud.spanner_dbapi` or `sqlalchemy-spanner` (`google.cloud.sqlalchemy_spanner`). The dialect and the DB-API are our own; `sqlalchemy-spanner` may be read as a reference; code copied from it needs its Apache-2.0 notice in a `NOTICE` file (none exists today because nothing was copied).
+- Core modules must import without optional extras. numpy support imports numpy lazily, and the test plugin is the only module that imports pytest.
 - Bind every value as a query parameter. Identifiers cannot be bound: quote them with the dialect's identifier preparer.
 - Public functions and classes have Google-style docstrings (`Args:`, `Returns:`, `Raises:`) and full type hints. `mypy --strict` must pass.
 - A behavior change ships with tests and a `CHANGELOG.md` entry under `Unreleased`. A user-visible change updates the matching page in `docs/`.

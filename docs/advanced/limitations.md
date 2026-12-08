@@ -9,7 +9,7 @@ This page lists what the dialect does not support, the Spanner behaviors that di
 | Savepoints (`begin_nested()`) | Spanner rejects `SAVEPOINT` with a syntax error, raised as `ProgrammingError` | Split the work into separate transactions |
 | Named schemas | Only tables of the default schema are created and reflected | Prefix table names |
 | `TIME` and `INTERVAL` columns | `CompileError`: Spanner has neither type | `TIMESTAMP`, `STRING`, or an `INT64` count of seconds |
-| Comments on tables and columns | `CompileError` | Keep descriptions in your models or docs |
+| Comments on tables and columns | `create_all` leaves out `comment=`; an explicit `SetTableComment` or `SetColumnComment` raises `CompileError` | Keep descriptions in your models or docs |
 | `ON UPDATE` on foreign keys | `CompileError`; `ON DELETE CASCADE` and `NO ACTION` work | Update child rows yourself |
 | Deferrable constraints | `CompileError` | None |
 | `NOWAIT`, `SKIP LOCKED` and `OF` on `SELECT ... FOR UPDATE` | Ignored: a plain `FOR UPDATE` is sent | None |
@@ -18,7 +18,7 @@ This page lists what the dialect does not support, the Spanner behaviors that di
 
 ## Integrations aiospanner does not have
 
-The `fastapi` and `alembic` extras only install FastAPI (with `pydantic-settings`) and Alembic. aiospanner has no FastAPI dependencies and no Alembic migration environment. For FastAPI, create the engine in the app's lifespan, as the tutorial's [web app chapter](../tutorial/web-app.md) shows.
+aiospanner has no FastAPI dependencies and no Alembic migration environment; the `fastapi` extra only installs FastAPI so that you can run the example app. For FastAPI, create the engine in the app's lifespan, as the tutorial's [web app chapter](../tutorial/web-app.md) shows.
 
 ## Spanner behaviors that surprise
 
@@ -34,7 +34,7 @@ The `fastapi` and `alembic` extras only install FastAPI (with `pydantic-settings
 
 ## APIs that take SQL as written
 
-The dialect binds every value as a query parameter, but these APIs send your text to Spanner as written: `sqlalchemy.text()`, `literal_column()`, `Select.with_hint()`, `aiospanner.sqlalchemy.statement_hint()`, `Database.execute()`, `Database.stream()`, `Database.execute_partitioned_dml()`, `Database.update_ddl()`, `execute_sql()`, `execute_update()` and `batch_update()` of the transactions from `Database.transaction()`, `run_in_transaction()` and `snapshot()`, and the DB-API's `cursor.execute()` and `cursor.executemany()`. Never build their text from untrusted input; pass values as `@name` parameters. Parameters cannot hold table or column names, so check a name that comes from a user against a fixed list of allowed names. See [SECURITY.md](https://github.com/dammianhr/aiospanner/blob/main/SECURITY.md).
+The dialect binds every value as a query parameter, but these APIs send your text to Spanner as written: `sqlalchemy.text()`, `literal_column()`, `Select.with_hint()`, `aiospanner.sqlalchemy.statement_hint()`, `Database.execute()`, `Database.stream()`, `Database.execute_partitioned_dml()`, `Database.update_ddl()`, `execute_sql()`, `execute_update()` and `batch_update()` of the transactions from `Database.transaction()`, `run_in_transaction()` and `snapshot()`, and the DB-API's `cursor.execute()` and `cursor.executemany()`. Never build their text from untrusted input; pass values as parameters (`@name`, or `$1`, `$2`... on PostgreSQL-dialect databases). Parameters cannot hold table or column names, so check a name that comes from a user against a fixed list of allowed names. See [SECURITY.md](https://github.com/dammianhr/aiospanner/blob/main/SECURITY.md).
 
 ## Where the emulator differs from Cloud Spanner
 

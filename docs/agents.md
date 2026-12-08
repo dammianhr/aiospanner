@@ -12,7 +12,7 @@ Both are generated from these pages when the site is built.
 ## Facts to start from
 
 - Package: `aiospanner`, Python 3.11 or later, GoogleSQL databases, and PostgreSQL-dialect ones with `?dialect=postgresql` (see `advanced/postgresql.md`). Install from TestPyPI: `pip install --pre --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ aiospanner`.
-- Engine URL: `spanner+aiospanner:///projects/<project>/instances/<instance>/databases/<database>`. Allowed query options: `backend` (`native` or `threaded`), `emulator_host`, `database_role`, `max_workers`. Pass credentials with `connect_args={"credentials": ...}`, never in the URL; prefer attached service accounts or Workload Identity Federation over key files.
+- Engine URL: `spanner+aiospanner:///projects/<project>/instances/<instance>/databases/<database>`. Allowed query options: `backend` (`native` or `threaded`), `emulator_host`, `database_role`, `max_workers`, `dialect` (`googlesql` or `postgresql`). Pass credentials with `connect_args={"credentials": ...}`, never in the URL; prefer attached service accounts or Workload Identity Federation over key files.
 - Emulator: `SPANNER_EMULATOR_HOST=localhost:9010` makes every client use it, with anonymous credentials. Publish its ports on `127.0.0.1` only and never load real data into it. `aiospanner.testing.create_database()` returns the path of a new empty database.
 - Imports:
 
@@ -26,7 +26,7 @@ Both are generated from these pages when the site is built.
     from aiospanner.testing import create_database, drop_database
     ```
 
-- Not implemented: Alembic integration and FastAPI helpers. The `alembic` and `fastapi` extras only install those libraries. Do not import `aiospanner.alembic` or `aiospanner.fastapi`.
+- Not implemented: Alembic integration and FastAPI helpers. Do not import `aiospanner.alembic` or `aiospanner.fastapi`; the `fastapi` extra only installs FastAPI for `examples/fastapi`.
 
 ## Choose the API
 

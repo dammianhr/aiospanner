@@ -49,16 +49,16 @@ Everything aiospanner does, grouped by the job it helps with. Each item links to
 - **Partitioned DML and DDL.** `execute_partitioned_dml` and `update_ddl`.
 - **Shared client.** An engine and a `Database` can use one backend, and so one channel. See [Backends](advanced/backends.md).
 - **Async DB-API.** A PEP 249 style async DB-API under the dialect, for libraries that build on one. See [Async DB-API](advanced/dbapi.md).
+- **GoogleSQL and PostgreSQL-dialect databases.** aiospanner renders GoogleSQL by default. Add `?dialect=postgresql` to the URL for a database created with the PostgreSQL interface: the dialect, the DB-API and the data API then use `$1` parameters, PostgreSQL types and `RETURNING`. See [PostgreSQL-dialect databases](advanced/postgresql.md).
 
 ## Testing and local development
 
 - **Emulator helpers.** `create_database` and `drop_database` make throwaway databases on the Spanner emulator.
 - **pytest plugin.** Fixtures for a fresh database per test or per session, `integration` and `cloud` markers, and automatic skips when the emulator is not running. See [Test with the emulator](tutorial/testing.md).
-- **Vector indexes on the emulator.** The emulator accepts vector indexes and enforces the ANN query rules, so those queries are testable without a cloud project.
+- **Vector indexes on the emulator.** On GoogleSQL databases the emulator accepts vector indexes and enforces the ANN query rules, so those queries are testable without a cloud project. On PostgreSQL-dialect databases it rejects vector indexes and the `approx_*` functions; see [PostgreSQL-dialect databases](advanced/postgresql.md).
 
 ## Small and typed
 
-- **GoogleSQL and PostgreSQL-dialect databases.** aiospanner renders GoogleSQL by default. Add `?dialect=postgresql` to the URL for a database created with the PostgreSQL interface: the dialect, the DB-API and the data API then use `$1` parameters, PostgreSQL types and `RETURNING`. See [PostgreSQL-dialect databases](advanced/postgresql.md).
-- **Two dependencies.** `google-cloud-spanner` and `sqlalchemy[asyncio]`. numpy, pytest, FastAPI and Alembic are optional extras.
+- **Two dependencies.** `google-cloud-spanner` and `sqlalchemy[asyncio]`. numpy, pytest and FastAPI (for the example app) are optional extras.
 - **Typed.** The package ships `py.typed` and passes `mypy --strict`.
 - **Spanner's own errors, translated.** Errors follow the PEP 249 hierarchy (`IntegrityError`, `ProgrammingError`, `OperationalError`...) with the client's exception kept as `__cause__`. See [Errors](advanced/errors.md).
