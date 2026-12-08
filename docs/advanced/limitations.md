@@ -47,6 +47,11 @@ Test against the emulator, but know what it cannot tell you:
 | Vector indexes and approximate searches | Accepted, and the query shape rules are enforced, but results say nothing about recall | Needs an Enterprise or Enterprise Plus edition instance |
 | `pct_leaves_to_search` | Rejected | Accepted by vector indexes that support it |
 | Statistics tables (`SPANNER_SYS`) | Missing | Available |
+| Data | Kept in memory: restarting the emulator deletes every database | Persistent |
+| Databases per instance | At most 100; a suite that creates one per test must drop them | Limited by Spanner's quotas |
+| Bounded staleness (`max_staleness`, `min_read_timestamp`) | Returns the latest data | May return data up to the bound old |
+| Statement hints on PostgreSQL-dialect databases | Rejected | Accepted |
+| `USING scann` indexes and `spanner.approx_*` functions on PostgreSQL-dialect databases | Rejected by emulator 1.5.59 | Accepted on Enterprise and Enterprise Plus editions |
 | Authentication | None: aiospanner connects with anonymous credentials, so never load real data into it | Application Default Credentials or explicit credentials, plus IAM permissions |
 
 Measure vector recall on Cloud Spanner with your own data; [Measure vector recall](../how-to/vector-recall.md) shows how. [Connect to Cloud Spanner](cloud.md) covers the move from the emulator.
