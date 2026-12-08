@@ -38,7 +38,7 @@ from aiospanner.errors import (
     NotSupportedError,
     ProgrammingError,
     TransactionAbortedError,
-    backoff_delay,
+    _backoff_delay,
     translate_error,
 )
 from aiospanner.params import prepare_params, row_normalizer, to_spanner_value
@@ -433,7 +433,7 @@ async def retry_transaction(
         except TransactionAbortedError as exc:
             retry_of = txn.transaction_id  # the next attempt inherits its lock priority
             await txn.rollback()
-            delay = exc.retry_delay if exc.retry_delay is not None else backoff_delay(attempt)
+            delay = exc.retry_delay if exc.retry_delay is not None else _backoff_delay(attempt)
             if loop.time() + delay > deadline:
                 raise
             await asyncio.sleep(delay)

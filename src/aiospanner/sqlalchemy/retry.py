@@ -30,7 +30,7 @@ from sqlalchemy import exc
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker
 
 from aiospanner.backends.base import DEFAULT_TRANSACTION_TIMEOUT
-from aiospanner.errors import TransactionAbortedError, backoff_delay
+from aiospanner.errors import TransactionAbortedError, _backoff_delay
 
 __all__ = ["is_aborted", "run_transaction"]
 
@@ -95,15 +95,18 @@ async def run_transaction(
             ``AsyncEngine`` (``fn`` receives a new ``AsyncConnection``).
         fn: The unit of work.
         timeout: Seconds after which the last abort is raised instead of retried.
-        max_attempts: Optional cap on attempts.
+        max_attempts: Optional cap on attempts, at least 1.
 
     Returns:
         What ``fn`` returned in the attempt that committed.
 
     Raises:
+        ValueError: If ``max_attempts`` is less than 1.
         sqlalchemy.exc.DBAPIError: Wrapping :class:`~aiospanner.errors.TransactionAbortedError`
             when the retries run out; any other error from ``fn`` immediately.
     """
+    if max_attempts is not None and max_attempts < 1:
+        raise ValueError("max_attempts must be at least 1")
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
     attempt = 0
@@ -128,7 +131,7 @@ async def run_transaction(
             delay = (
                 aborted.retry_delay
                 if aborted.retry_delay is not None
-                else backoff_delay(attempt - 1)
+                else _backoff_delay(attempt - 1)
             )
             if loop.time() + delay > deadline:
                 raise

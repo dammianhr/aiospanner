@@ -61,7 +61,7 @@ from sqlalchemy.sql.type_api import TypeEngine
 from sqlalchemy.sql.visitors import InternalTraversal, iterate
 
 from aiospanner.errors import InvalidVectorQueryError
-from aiospanner.sqlalchemy.compiler import INT64_MAX, quote_string
+from aiospanner.sqlalchemy.compiler import _INT64_MAX, quote_string
 from aiospanner.sqlalchemy.types import FLOAT64, Vector
 
 __all__ = [
@@ -323,9 +323,9 @@ def _compile_other(element: _VectorFunction, compiler: SQLCompiler, **kw: Any) -
 
 
 def _positive_int(name: str, value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= INT64_MAX:
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= _INT64_MAX:
         raise InvalidVectorQueryError(
-            f"{name} must be a positive int of at most {INT64_MAX}, got {value!r}"
+            f"{name} must be a positive int of at most {_INT64_MAX}, got {value!r}"
         )
     return value
 

@@ -188,7 +188,7 @@ async def test_index_create_checkfirst_and_drop(engine: AsyncEngine) -> None:
         async with engine.begin() as conn:
             await conn.run_sync(scratch_index.create, checkfirst=True)  # exists: nothing to do
         # DDL is applied at commit, so a duplicate fails when the block exits.
-        with pytest.raises(exc.IntegrityError, match="Duplicate name"):
+        with pytest.raises(exc.ProgrammingError, match="Duplicate name"):
             async with engine.begin() as conn:
                 await conn.run_sync(scratch_index.create)
 

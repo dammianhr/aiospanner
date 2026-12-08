@@ -27,6 +27,7 @@ from sqlalchemy import (
     Table,
     Text,
     Time,
+    UniqueConstraint,
     Uuid,
     delete,
     exc,
@@ -39,7 +40,13 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine.url import make_url
-from sqlalchemy.schema import CreateIndex, CreateSequence, CreateTable
+from sqlalchemy.schema import (
+    AddConstraint,
+    CreateIndex,
+    CreateSequence,
+    CreateTable,
+    DropConstraint,
+)
 
 from aiospanner.sqlalchemy import (
     ARRAY,
@@ -157,6 +164,16 @@ class TestDDL:
             "  TTL INTERVAL '30 days' ON created;\n"
             "CREATE UNIQUE INDEX uq_things_name ON things (name) WHERE name IS NOT NULL"
         )
+
+    def test_drop_unique_constraint_drops_the_index_that_create_made(self) -> None:
+        table = Table("t", MetaData(), Column("a", String(10)), Column("b", String(10)))
+        unnamed = UniqueConstraint(table.c.a, table.c.b)
+
+        assert sql(AddConstraint(unnamed)) == (
+            "CREATE UNIQUE INDEX uq_t_a_b ON t (a, b) WHERE a IS NOT NULL AND b IS NOT NULL"
+        )
+        assert sql(DropConstraint(unnamed)) == "DROP INDEX uq_t_a_b"
+        assert sql(DropConstraint(unnamed, if_exists=True)) == "DROP INDEX IF EXISTS uq_t_a_b"
 
     def test_interleave_and_commit_timestamp(self) -> None:
         assert sql(CreateTable(children)) == (

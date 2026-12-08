@@ -24,8 +24,14 @@ from aiospanner import (
     TransactionOptions,
 )
 from aiospanner.backends import _common
-from aiospanner.errors import backoff_delay, retry_delay_for, translate_error
-from aiospanner.limits import MAX_MUTATIONS_PER_COMMIT, BatchLimits, estimate_size, plan_batches
+from aiospanner.errors import _backoff_delay, retry_delay_for, translate_error
+from aiospanner.limits import (
+    MAX_COMMIT_BYTES,
+    MAX_MUTATIONS_PER_COMMIT,
+    BatchLimits,
+    estimate_size,
+    plan_batches,
+)
 from aiospanner.params import (
     infer_param_type,
     prepare_params,
@@ -102,6 +108,8 @@ class TestParams:
             (1.5, TypeCode.FLOAT64),
             ("x", TypeCode.STRING),
             (b"x", TypeCode.BYTES),
+            (bytearray(b"x"), TypeCode.BYTES),
+            (memoryview(b"x"), TypeCode.BYTES),
             (decimal.Decimal("1.5"), TypeCode.NUMERIC),
             (dt.datetime(2026, 1, 1, tzinfo=dt.UTC), TypeCode.TIMESTAMP),
             (dt.date(2026, 1, 1), TypeCode.DATE),
@@ -356,6 +364,9 @@ class TestLimits:
     def test_limit_validation(self) -> None:
         with pytest.raises(ValueError, match="cannot exceed"):
             BatchLimits(max_mutations=MAX_MUTATIONS_PER_COMMIT + 1)
+        with pytest.raises(ValueError, match="max_bytes cannot exceed"):
+            BatchLimits(max_bytes=MAX_COMMIT_BYTES + 1)
+        assert BatchLimits(max_bytes=MAX_COMMIT_BYTES).max_bytes == MAX_COMMIT_BYTES
         with pytest.raises(ValueError, match="positive"):
             BatchLimits(max_rows=0)
         with pytest.raises(ValueError, match="negative"):
@@ -379,6 +390,13 @@ class TestErrors:
             (gexc.AlreadyExists("x"), IntegrityError),
             (gexc.FailedPrecondition("Foreign key constraint violated"), IntegrityError),
             (gexc.FailedPrecondition("something else"), ProgrammingError),
+            # A schema change that names an existing object is a mistake in the DDL, not data.
+            (gexc.FailedPrecondition("Duplicate name in schema: singers."), ProgrammingError),
+            (gexc.FailedPrecondition("Duplicate index name in schema: ix"), ProgrammingError),
+            (
+                gexc.FailedPrecondition("Unique index violation on index ix at key [1]"),
+                IntegrityError,
+            ),
             (gexc.InvalidArgument("x"), ProgrammingError),
             (gexc.NotFound("x"), ProgrammingError),
             (gexc.OutOfRange("x"), DataError),
@@ -497,7 +515,7 @@ class TestErrors:
         assert retry_delay_for(gexc.Aborted("x", errors=calls)) is None
 
     def test_backoff_is_bounded(self) -> None:
-        assert all(0 <= backoff_delay(n, base=0.1, cap=1.0) <= 1.0 for n in range(20))
+        assert all(0 <= _backoff_delay(n, base=0.1, cap=1.0) <= 1.0 for n in range(20))
 
 
 class TestOptions:

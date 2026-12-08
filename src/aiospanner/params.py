@@ -46,6 +46,8 @@ _SCALAR_TYPES: tuple[tuple[type, Type], ...] = (
     (float, param_types.FLOAT64),
     (str, param_types.STRING),
     (bytes, param_types.BYTES),
+    (bytearray, param_types.BYTES),
+    (memoryview, param_types.BYTES),
     (decimal.Decimal, param_types.NUMERIC),
     (dt.datetime, param_types.TIMESTAMP),  # before date: datetime is a date subclass
     (dt.date, param_types.DATE),

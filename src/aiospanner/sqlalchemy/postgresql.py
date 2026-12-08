@@ -442,12 +442,8 @@ class SpannerPGDDLCompiler(SpannerDDLCompiler):
         return f"GENERATED ALWAYS AS ({expression}) {kind}"
 
     def _unique_index(self, constraint: Any) -> str:
-        name = constraint.name if isinstance(constraint.name, str) and constraint.name else None
-        if name is None:
-            columns = "_".join(c.name for c in constraint.columns)
-            name = f"uq_{constraint.table.name}_{columns}"
         return self._null_filtered_index(
-            f"CREATE UNIQUE INDEX {self.preparer.quote(str(name))} "
+            f"CREATE UNIQUE INDEX {self._unique_index_name(constraint)} "
             f"ON {self.preparer.format_table(constraint.table)}",
             list(constraint.columns),
         )
@@ -583,7 +579,11 @@ class _PGArray(spanner_types._Array):
 
 
 class SpannerPGExecutionContext(SpannerExecutionContext):
-    """Passes the statement kind and request tag to the DB-API cursor."""
+    """Execution context for PostgreSQL-dialect databases.
+
+    It differs from the GoogleSQL one only in how it fires a sequence, with
+    ``nextval()``.
+    """
 
     def fire_sequence(self, seq: Any, type_: Any) -> Any:
         return self._execute_scalar(

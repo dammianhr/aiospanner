@@ -101,6 +101,11 @@ class Database:
 
         Returns:
             The database. Open it before use.
+
+        Raises:
+            aiospanner.errors.ConfigurationError: If the path or the value of an
+                option is invalid.
+            TypeError: If ``options`` names a field that ``DatabaseConfig`` does not have.
         """
         config = DatabaseConfig.from_path(path, backend=backend, **options)
         return cls(create_backend(config))
@@ -369,7 +374,9 @@ class Database:
             Rows written, commits used and their timestamps.
 
         Raises:
-            ValueError: If ``atomic`` is true and the rows need more than one commit.
+            ValueError: If ``kind`` is ``"delete"`` (use :meth:`delete`), ``concurrency``
+                is below 1, a single row exceeds ``limits``, or ``atomic`` is true and
+                the rows need more than one commit.
             aiospanner.errors.Error: If a commit fails. No further commit starts
                 and the commits in flight finish. When the write was split into
                 several commits, the error has a note with the counts and its
@@ -417,6 +424,7 @@ class Database:
             Keys deleted, commits used and their timestamps.
 
         Raises:
+            ValueError: If ``concurrency`` is below 1 or a single key exceeds ``limits``.
             aiospanner.errors.Error: If a commit fails; see :meth:`write`.
         """
         if not keys:

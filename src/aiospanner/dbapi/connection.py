@@ -244,6 +244,8 @@ class AsyncConnection:
         """Apply buffered DDL and commit the read-write transaction.
 
         Raises:
+            ProgrammingError: If buffered DDL follows DML in the same transaction.
+                The DML is rolled back.
             TransactionAbortedError: If Spanner aborted the transaction. Roll
                 back and retry the whole unit of work.
         """
@@ -406,6 +408,7 @@ class AsyncCursor:
                 sequence is numbered in that way.
 
         Raises:
+            InterfaceError: If the connection is closed.
             ProgrammingError: For positional parameters on a GoogleSQL database,
                 DML or DDL on a read-only connection, or DDL after DML in one
                 transaction.

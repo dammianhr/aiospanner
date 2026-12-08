@@ -40,8 +40,8 @@ class BatchLimits:
         max_mutations: Mutations allowed per commit. Defaults to 80% of the
             Spanner limit, which leaves room for index entries that the caller
             did not declare.
-        max_bytes: Approximate payload size allowed per commit. Defaults to 80%
-            of the Spanner limit.
+        max_bytes: Approximate payload size allowed per commit, at most the
+            Spanner limit of 100 MiB. Defaults to 80% of that limit.
         max_rows: Hard cap on rows per commit, regardless of the other limits.
         index_mutations_per_row: Secondary index entries written per row, added
             to the column count of every row.
@@ -57,6 +57,8 @@ class BatchLimits:
             raise ValueError("batch limits must be positive")
         if self.max_mutations > MAX_MUTATIONS_PER_COMMIT:
             raise ValueError(f"max_mutations cannot exceed {MAX_MUTATIONS_PER_COMMIT}")
+        if self.max_bytes > MAX_COMMIT_BYTES:
+            raise ValueError(f"max_bytes cannot exceed {MAX_COMMIT_BYTES}")
         if self.index_mutations_per_row < 0:
             raise ValueError("index_mutations_per_row cannot be negative")
 
@@ -68,9 +70,9 @@ def estimate_size(value: Any) -> int:
         value: A Python value about to be written.
 
     Returns:
-        An upper-bound estimate: exact for strings and bytes, 8 bytes for
-        fixed-size scalars, the sum of the elements for arrays and the JSON text
-        length for mappings.
+        An upper-bound estimate: the UTF-8 length of a string, the base64 size
+        of bytes, 8 bytes for fixed-size scalars, the sum of the elements for
+        arrays and the JSON text length for mappings.
     """
     if value is None or isinstance(value, bool):
         return 1

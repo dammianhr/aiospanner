@@ -41,13 +41,13 @@ __all__ = [
 
 _BIND_TEMPLATE = "@%(name)s"
 _FORCE_INDEX = re.compile(r"\AFORCE_INDEX=(.*)\Z", re.DOTALL)
-INT64_MAX = 9_223_372_036_854_775_807
+_INT64_MAX = 9_223_372_036_854_775_807
 """Largest ``INT64`` value."""
 
 DISTANCE_TYPES = ("COSINE", "EUCLIDEAN", "DOT_PRODUCT")
 """Values of ``spanner_distance_type`` for a vector index."""
 
-VECTOR_INDEX_OPTIONS = (
+_VECTOR_INDEX_OPTIONS = (
     "distance_type",
     "tree_depth",
     "num_leaves",
@@ -406,7 +406,7 @@ class SpannerSQLCompiler(compiler.SQLCompiler):
             text += "\n LIMIT " + self.process(select._limit_clause, **kw)
         if select._offset_clause is not None:
             if select._limit_clause is None:
-                text += f"\n LIMIT {INT64_MAX}"
+                text += f"\n LIMIT {_INT64_MAX}"
             text += " OFFSET " + self.process(select._offset_clause, **kw)
         return text
 
@@ -592,7 +592,7 @@ class SpannerSQLCompiler(compiler.SQLCompiler):
         if path is None:
             raise exc.CompileError("JSON path operations need a literal path")
         expression = (
-            f"JSON_QUERY({self.process(binary.left, **kw)}, {quote_string(json_path(path))})"
+            f"JSON_QUERY({self.process(binary.left, **kw)}, {quote_string(_json_path(path))})"
         )
         return _cast_json(expression, binary.type)
 
@@ -615,7 +615,7 @@ class SpannerSQLCompiler(compiler.SQLCompiler):
         return render_typed_literal(value, spanner_param_type(impl))
 
 
-def json_path(elements_: Any) -> str:
+def _json_path(elements_: Any) -> str:
     """Build a JSONPath such as ``$.a[0]."b c"`` from path elements.
 
     Args:
@@ -787,14 +787,26 @@ class SpannerDDLCompiler(compiler.DDLCompiler):
         """Unique constraints are rendered as unique indexes, never inline."""
         return ""
 
+    def _unique_index_name(self, constraint: Any) -> str:
+        """The quoted name of the index behind a unique constraint.
+
+        An unnamed constraint gets ``uq_<table>_<columns>``. CREATE and DROP
+        both use this name, so a DROP matches what its CREATE made.
+        """
+        name = constraint.name
+        if isinstance(name, str) and name:
+            return self.preparer.quote(name)
+        if name is not None:  # a naming convention that SQLAlchemy resolves at compile time
+            formatted = self.preparer.format_constraint(constraint)
+            if formatted:
+                return str(formatted)
+        columns = "_".join(c.name for c in constraint.columns)
+        return self.preparer.quote(f"uq_{constraint.table.name}_{columns}")
+
     def _unique_index(self, constraint: Any) -> str:
-        name = constraint.name if isinstance(constraint.name, str) and constraint.name else None
-        if name is None:
-            columns = "_".join(c.name for c in constraint.columns)
-            name = f"uq_{constraint.table.name}_{columns}"
         columns = ", ".join(self.preparer.format_column(c) for c in constraint.columns)
         return (
-            f"CREATE UNIQUE NULL_FILTERED INDEX {self.preparer.quote(str(name))} "
+            f"CREATE UNIQUE NULL_FILTERED INDEX {self._unique_index_name(constraint)} "
             f"ON {self.preparer.format_table(constraint.table)} ({columns})"
         )
 
@@ -807,7 +819,8 @@ class SpannerDDLCompiler(compiler.DDLCompiler):
     def visit_drop_constraint(self, drop: Any, **kw: Any) -> str:
         """``ALTER TABLE ... DROP CONSTRAINT``, or ``DROP INDEX`` for unique constraints."""
         if isinstance(drop.element, schema.UniqueConstraint):
-            return f"DROP INDEX {self.preparer.format_constraint(drop.element)}"
+            exists = "IF EXISTS " if drop.if_exists else ""
+            return f"DROP INDEX {exists}{self._unique_index_name(drop.element)}"
         return str(super().visit_drop_constraint(drop, **kw))
 
     def define_constraint_cascades(self, constraint: Any) -> str:
@@ -872,7 +885,9 @@ class SpannerDDLCompiler(compiler.DDLCompiler):
 
     @staticmethod
     def _reject_vector_options(index: Any, options: Any) -> None:
-        vector_only = [f"spanner_{key}" for key in VECTOR_INDEX_OPTIONS if options[key] is not None]
+        vector_only = [
+            f"spanner_{key}" for key in _VECTOR_INDEX_OPTIONS if options[key] is not None
+        ]
         if vector_only:
             raise exc.CompileError(
                 f"index {index.name!r}: {', '.join(vector_only)} apply to vector indexes "
@@ -1000,9 +1015,13 @@ class SpannerDDLCompiler(compiler.DDLCompiler):
             value = options[key]
             if value is None:
                 continue
-            if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= INT64_MAX:
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, int)
+                or not 1 <= value <= _INT64_MAX
+            ):
                 raise invalid(
-                    f"spanner_{key} must be a positive int of at most {INT64_MAX}, got {value!r}"
+                    f"spanner_{key} must be a positive int of at most {_INT64_MAX}, got {value!r}"
                 )
             rendered.append(f"{key} = {int(value)}")
         num_leaves, num_branches = options["num_leaves"], options["num_branches"]

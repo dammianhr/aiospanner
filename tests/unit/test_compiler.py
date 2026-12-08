@@ -42,11 +42,18 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, aliased, mapped_column
-from sqlalchemy.schema import CreateIndex, CreateSequence, CreateTable, DropIndex
+from sqlalchemy.schema import (
+    AddConstraint,
+    CreateIndex,
+    CreateSequence,
+    CreateTable,
+    DropConstraint,
+    DropIndex,
+)
 
 from aiospanner.dbapi import StatementKind, classify, split_statements
 from aiospanner.sqlalchemy import ARRAY, FLOAT32, Vector, force_index, statement_hint
-from aiospanner.sqlalchemy.compiler import json_path, quote_string, render_literal
+from aiospanner.sqlalchemy.compiler import _json_path, quote_string, render_literal
 from aiospanner.sqlalchemy.dialect import SpannerDialect
 from aiospanner.sqlalchemy.reflection import parse_spanner_type
 
@@ -125,6 +132,23 @@ class TestDDL:
             "FOREIGN KEY(parent_id) REFERENCES parents (id) ) PRIMARY KEY (`order`); "
             "CREATE UNIQUE NULL_FILTERED INDEX uq_other_parent ON other (parent_id)"
         )
+
+    def test_drop_unique_constraint_drops_the_index_that_create_made(self) -> None:
+        table = Table("t", MetaData(), Column("a", String(10)), Column("b", String(10)))
+        unnamed = UniqueConstraint(table.c.a, table.c.b)
+        named = UniqueConstraint(table.c.a, name="uq_named")
+
+        assert (
+            ddl(AddConstraint(unnamed)) == "CREATE UNIQUE NULL_FILTERED INDEX uq_t_a_b ON t (a, b)"
+        )
+        assert ddl(DropConstraint(unnamed)) == "DROP INDEX uq_t_a_b"
+        assert ddl(DropConstraint(named)) == "DROP INDEX uq_named"
+
+    def test_drop_unique_constraint_if_exists(self) -> None:
+        table = Table("t", MetaData(), Column("a", String(10)))
+        constraint = UniqueConstraint(table.c.a, name="uq_a")
+
+        assert ddl(DropConstraint(constraint, if_exists=True)) == "DROP INDEX IF EXISTS uq_a"
 
     def test_indexes_and_sequences(self) -> None:
         index = Index(
@@ -242,7 +266,7 @@ class TestSQL:
         assert render_literal({"a": "b'"}) == 'JSON \'{"a": "b\\\'"}\''
         assert render_literal(uuid.UUID(int=1)).startswith("CAST('00000000")
         assert quote_string("a\\b") == "'a\\\\b'"
-        assert json_path([0, "x"]) == "$[0].x"
+        assert _json_path([0, "x"]) == "$[0].x"
         with pytest.raises(exc.CompileError):
             render_literal(object())
 
@@ -285,6 +309,15 @@ class TestStatements:
             ("(SELECT 1) UNION ALL (SELECT 2)", StatementKind.QUERY),
             ("insert into t (a) values (1)", StatementKind.DML),
             ("UPDATE t SET a = 1 WHERE TRUE THEN RETURN a", StatementKind.DML_RETURNING),
+            # THEN RETURN inside a literal, an identifier or a comment is not a clause.
+            ("INSERT INTO t (s) VALUES ('then return')", StatementKind.DML),
+            ('INSERT INTO t (s) VALUES ("x THEN RETURN y")', StatementKind.DML),
+            ("INSERT INTO t (s) VALUES ('\\' THEN RETURN')", StatementKind.DML),
+            ("INSERT INTO t (s) VALUES ('''a THEN RETURN b''')", StatementKind.DML),
+            ("INSERT INTO `then return` (a) VALUES (1)", StatementKind.DML),
+            ("UPDATE t SET a = 1 -- THEN RETURN a\nWHERE TRUE", StatementKind.DML),
+            ("UPDATE t SET a = 1 /* THEN RETURN a */ WHERE TRUE", StatementKind.DML),
+            ("UPDATE t SET s = 'x' WHERE TRUE THEN RETURN s", StatementKind.DML_RETURNING),
             ("CREATE TABLE t (a INT64) PRIMARY KEY (a)", StatementKind.DDL),
             ("# comment\nDROP INDEX i", StatementKind.DDL),
         ],

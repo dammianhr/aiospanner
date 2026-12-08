@@ -582,6 +582,21 @@ class TestTransactionLifecycle:
 
 
 class TestNativeTransaction:
+    @pytest.mark.parametrize(
+        "error",
+        [
+            gexc.RetryError("gave up retrying", cause=None),
+            auth_exc.RefreshError("token expired"),
+            auth_exc.TransportError("credentials endpoint unreachable"),
+        ],
+    )
+    async def test_rollback_swallows_retry_and_credential_errors(self, error: Exception) -> None:
+        lifecycle = Lifecycle("native")
+        txn, wrapper = lifecycle.wrap(rollback_error=error)
+        wrapper.buffer([Mutation.insert("t", ["id"], [(1,)])])
+        await wrapper.rollback()
+        assert (txn.rollbacks, lifecycle.released) == (1, 1)
+
     async def test_unexpected_rollback_error_is_not_swallowed(self) -> None:
         lifecycle = Lifecycle("native")
         _txn, wrapper = lifecycle.wrap(rollback_error=RuntimeError("bug"))

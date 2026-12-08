@@ -441,7 +441,10 @@ class SpannerDialect(SpannerReflectionMixin, default.DefaultDialect):
         """Turn the URL into :func:`aiospanner.dbapi.connect` arguments.
 
         Raises:
-            sqlalchemy.exc.ArgumentError: If the database path is missing or invalid.
+            sqlalchemy.exc.ArgumentError: If the database path is missing or
+                invalid, the query has an unknown option, ``backend`` is unknown or
+                ``max_workers`` is not a positive integer, or ``dialect`` asks for
+                the other SQL dialect than this engine serves.
         """
         if not url.database:
             raise exc.ArgumentError(

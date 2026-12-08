@@ -29,8 +29,8 @@ def force_index(statement: S, table: FromClause, index: str) -> S:
 
     Returns:
         A new SELECT with the hint, rendered only by the Spanner dialect
-    (``table@{FORCE_INDEX=index}`` in GoogleSQL, ``table /*@ FORCE_INDEX=index */``
-    in PostgreSQL).
+        (``table@{FORCE_INDEX=index}`` in GoogleSQL, ``table /*@ FORCE_INDEX=index */``
+        in PostgreSQL).
 
     Raises:
         sqlalchemy.exc.ArgumentError: If ``index`` is empty.

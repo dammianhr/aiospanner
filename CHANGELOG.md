@@ -19,6 +19,7 @@ All notable changes to this project are documented in this file. The format foll
 - The package description and keywords mention PostgreSQL-dialect databases, vector search and SQLAlchemy 2.1, and the `Framework :: Pytest` classifier is set.
 - `force_index()` stores the index name unquoted and each dialect quotes it when it compiles the statement. The SQL it produces for GoogleSQL does not change.
 - The first connection of an engine runs one extra `SELECT` on `information_schema.database_options`.
+- `backoff_delay` of `aiospanner.errors`, and `INT64_MAX`, `VECTOR_INDEX_OPTIONS` and `json_path` of `aiospanner.sqlalchemy.compiler`, are now private (`_backoff_delay`...): they were never documented. `TransactionFn` is in `aiospanner.backends.base.__all__`.
 
 ### Removed
 
@@ -26,6 +27,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- `DropConstraint` of a `UniqueConstraint` drops the index that its `CREATE` made: an unnamed constraint is `uq_<table>_<columns>` in both, where the `DROP` used to fail with a bare `AssertionError`. `DropConstraint(..., if_exists=True)` renders `DROP INDEX IF EXISTS`.
+- `THEN RETURN` (and `RETURNING` on PostgreSQL) inside a string literal, a quoted identifier or a comment no longer makes the DB-API classify a text `INSERT`, `UPDATE` or `DELETE` as returning rows. Before, such a statement skipped partitioned DML in `partitioned_non_atomic` autocommit mode.
+- `bytearray` and `memoryview` parameters are sent typed as `BYTES`. Untyped, they reached Spanner as base64 text.
+- `BatchLimits(max_bytes=...)` raises `ValueError` above the 100 MiB limit of a commit, as `max_mutations` already did.
+- A `CREATE` of an object whose name is taken (`Duplicate name in schema`) raises `ProgrammingError`, not `IntegrityError`.
+- Rolling back a native-backend transaction swallows a `RetryError` or a `google-auth` error, as the threaded backend already did.
+- `run_transaction(max_attempts=0)` raises `ValueError` instead of running once.
 - `force_index()` on an alias, such as `aliased(Singer)` or `table.alias("s")`, puts the hint between the table name and the alias: `singers@{FORCE_INDEX=idx} AS s`. Before, it rendered `singers AS s@{FORCE_INDEX=idx}`, which Spanner rejects with a syntax error.
 - The `spanner_database_path` fixture of the pytest plugin drops its database when the test ends. Before, every database waited for the end of the session, so a suite with more than about 100 database tests failed with `429 Too many databases for instance`: the emulator allows 100 databases per instance.
 

@@ -70,6 +70,7 @@ When retries run out, after `timeout` seconds (120 by default) or `max_attempts`
 **Cause**, one of:
 
 - Invalid SQL, or an unknown table, column or index.
+- A schema change that creates an object whose name is taken (`Duplicate name in schema`).
 - Missing permission (`PERMISSION_DENIED`), or a database that does not exist.
 - An `update` mutation for a row that does not exist.
 - An operation the connection state does not allow: DML or DDL on a read-only connection, DDL after DML in one transaction, `max_staleness` or `min_read_timestamp` outside a single read, a savepoint.

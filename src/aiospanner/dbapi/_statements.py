@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import enum
 import re
+from collections.abc import Iterable, Iterator
 
 __all__ = ["StatementKind", "classify", "split_statements"]
 
@@ -69,7 +70,11 @@ def classify(sql: str, dialect: str = "googlesql") -> StatementKind:
         return StatementKind.DDL
     if word in _DML_KEYWORDS:
         returning = _RETURNING if postgresql else _THEN_RETURN
-        return StatementKind.DML_RETURNING if returning.search(sql) else StatementKind.DML
+        # The clause must be code, not text inside a literal, an identifier or a comment.
+        # The cheap search first keeps the lexer off statements that cannot match.
+        if returning.search(sql) and returning.search(_code_only(sql, postgresql)):
+            return StatementKind.DML_RETURNING
+        return StatementKind.DML
     return StatementKind.QUERY
 
 
@@ -128,56 +133,7 @@ def split_statements(sql: str, dialect: str = "googlesql") -> list[str]:
 
 
 def _split_googlesql(sql: str) -> list[str]:
-    statements: list[str] = []
-    current: list[str] = []
-    i, length = 0, len(sql)
-    quote: str | None = None
-    while i < length:
-        char = sql[i]
-        if quote is not None:
-            current.append(char)
-            if char == "\\" and quote != "`" and i + 1 < length:
-                current.append(sql[i + 1])
-                i += 2
-                continue
-            if sql.startswith(quote, i):
-                current.extend(quote[1:])
-                i += len(quote)
-                quote = None
-                continue
-            i += 1
-            continue
-        if sql.startswith(("'''", '"""'), i):
-            quote = sql[i : i + 3]
-            current.append(quote)
-            i += 3
-            continue
-        if char in "'\"`":
-            quote = char
-            current.append(char)
-            i += 1
-            continue
-        if sql.startswith("--", i) or char == "#":
-            end = sql.find("\n", i)
-            end = length if end == -1 else end
-            current.append(sql[i:end])
-            i = end
-            continue
-        if sql.startswith("/*", i):
-            end = sql.find("*/", i + 2)
-            end = length if end == -1 else end + 2
-            current.append(sql[i:end])
-            i = end
-            continue
-        if char == ";":
-            statements.append("".join(current))
-            current = []
-            i += 1
-            continue
-        current.append(char)
-        i += 1
-    statements.append("".join(current))
-    return [statement.strip() for statement in statements if statement.strip()]
+    return _split_on_semicolons(_googlesql_segments(sql))
 
 
 def _split_postgresql(sql: str) -> list[str]:
@@ -188,12 +144,78 @@ def _split_postgresql(sql: str) -> list[str]:
     because the string closes and opens again. ``#`` and backticks mean nothing,
     block comments nest, and ``$tag$ ... $tag$`` quotes whatever it holds.
     """
+    return _split_on_semicolons(_postgresql_segments(sql))
+
+
+def _split_on_semicolons(segments: Iterable[tuple[str, bool]]) -> list[str]:
     statements: list[str] = []
     current: list[str] = []
+    for text, literal in segments:
+        if text == ";" and not literal:
+            statements.append("".join(current))
+            current = []
+        else:
+            current.append(text)
+    statements.append("".join(current))
+    return [statement.strip() for statement in statements if statement.strip()]
+
+
+def _code_only(sql: str, postgresql: bool) -> str:
+    """``sql`` with every literal, quoted identifier and comment replaced by a space."""
+    segments = _postgresql_segments(sql) if postgresql else _googlesql_segments(sql)
+    return "".join(" " if literal else text for text, literal in segments)
+
+
+def _googlesql_segments(sql: str) -> Iterator[tuple[str, bool]]:
+    """Cut GoogleSQL text into ``(text, is_literal)`` pieces.
+
+    A literal piece is a quoted string, a quoted identifier or a comment; the
+    code between them comes one character at a time. Quotes that never close
+    run to the end of the text.
+    """
+    i, length = 0, len(sql)
+    while i < length:
+        end = i + 1
+        literal = True
+        if sql.startswith(("'''", '"""'), i):
+            end = _end_of_googlesql_quoted(sql, i, sql[i : i + 3])
+        elif sql[i] in "'\"`":
+            end = _end_of_googlesql_quoted(sql, i, sql[i])
+        elif sql.startswith("--", i) or sql[i] == "#":
+            newline = sql.find("\n", i)
+            end = length if newline == -1 else newline
+        elif sql.startswith("/*", i):
+            close = sql.find("*/", i + 2)
+            end = length if close == -1 else close + 2
+        else:
+            literal = False
+        yield sql[i:end], literal
+        i = end
+
+
+def _end_of_googlesql_quoted(sql: str, start: int, quote: str) -> int:
+    """Return the index after the quoted text that begins at ``start``.
+
+    Backslash escapes the next character, except in a backtick identifier.
+    """
+    i = start + len(quote)
+    while i < len(sql):
+        if sql[i] == "\\" and quote != "`":
+            i += 2
+        elif sql.startswith(quote, i):
+            return i + len(quote)
+        else:
+            i += 1
+    return len(sql)
+
+
+def _postgresql_segments(sql: str) -> Iterator[tuple[str, bool]]:
+    """Cut PostgreSQL text into ``(text, is_literal)`` pieces; see ``_googlesql_segments``."""
     i, length = 0, len(sql)
     while i < length:
         char = sql[i]
         end = i + 1
+        literal = True
         if char == "'":
             escapes = i > 0 and sql[i - 1] in "eE" and not _is_identifier_before(sql, i - 1)
             end = _end_of_quoted(sql, i, "'", escapes)
@@ -204,20 +226,19 @@ def _split_postgresql(sql: str) -> list[str]:
             end = length if newline == -1 else newline
         elif sql.startswith("/*", i):
             end = _end_of_block_comment(sql, i)
-        elif char == "$" and not _is_identifier_before(sql, i):
-            tag = _DOLLAR_TAG.match(sql, i)
-            if tag is not None:
+        else:
+            tag = (
+                _DOLLAR_TAG.match(sql, i)
+                if char == "$" and not _is_identifier_before(sql, i)
+                else None
+            )
+            if tag is None:
+                literal = False
+            else:
                 close = sql.find(tag.group(0), tag.end())
                 end = length if close == -1 else close + len(tag.group(0))
-        elif char == ";":
-            statements.append("".join(current))
-            current = []
-            i += 1
-            continue
-        current.append(sql[i:end])
+        yield sql[i:end], literal
         i = end
-    statements.append("".join(current))
-    return [statement.strip() for statement in statements if statement.strip()]
 
 
 def _is_identifier_before(sql: str, index: int) -> bool:
