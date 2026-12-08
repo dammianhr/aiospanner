@@ -19,11 +19,13 @@ def force_index(statement: S, table: FromClause, index: str) -> S:
     """Add ``@{FORCE_INDEX=index}`` to a table in a SELECT.
 
     The index name is quoted like any other identifier, so a reserved word or
-    a name with unusual characters cannot change the statement.
+    a name with unusual characters cannot change the statement. On an alias
+    of a table, such as ``aliased(Singer)`` or ``table.alias("s")``, the hint
+    goes after the table name: ``singers@{FORCE_INDEX=idx} AS s``.
 
     Args:
         statement: The SELECT.
-        table: The table the hint applies to. Pass the table, not an alias.
+        table: The table, or an alias of it, the hint applies to.
         index: Index name, or ``_BASE_TABLE`` to force a base table scan.
 
     Returns:

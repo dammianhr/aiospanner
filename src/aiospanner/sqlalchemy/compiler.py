@@ -17,6 +17,7 @@ from google.cloud.spanner_v1.types import Type
 from sqlalchemy import exc, schema, true, util
 from sqlalchemy import types as sqltypes
 from sqlalchemy.sql import compiler
+from sqlalchemy.sql.expression import TableClause
 
 from aiospanner.sqlalchemy.types import (
     BYTES_MAX_LENGTH,
@@ -401,6 +402,36 @@ class SpannerSQLCompiler(compiler.SQLCompiler):
         """Attach a table hint as ``table@{hint}``."""
         hint_text = self.get_from_hint_text(table, hint)
         return f"{sqltext}@{{{hint_text}}}" if hint_text else sqltext
+
+    def visit_alias(self, alias: Any, **kw: Any) -> str:
+        """Render an alias, moving a table hint between the table name and ``AS``.
+
+        GoogleSQL takes ``singers@{FORCE_INDEX=idx} AS s``; SQLAlchemy would
+        append the hint after the alias name. Only an alias of a table is
+        moved: the hint is handed to :meth:`visit_table` instead.
+        """
+        fromhints = kw.get("fromhints")
+        if (
+            kw.get("asfrom")
+            and fromhints
+            and alias in fromhints
+            and isinstance(alias.element, TableClause)
+        ):
+            # pop() matches the key the way ``in`` did: an ORM alias arrives
+            # as an annotated copy that hashes like the hinted original.
+            rest = dict(fromhints)
+            kw["spanner_alias_hint"] = rest.pop(alias)
+            kw["fromhints"] = rest
+        return str(super().visit_alias(alias, **kw))
+
+    def visit_table(self, table: Any, spanner_alias_hint: str | None = None, **kw: Any) -> str:
+        """Render a table, adding a hint that :meth:`visit_alias` handed down."""
+        text = str(super().visit_table(table, **kw))
+        if spanner_alias_hint is not None and text:
+            text = self.format_from_hint_text(
+                text, table, spanner_alias_hint, kw.get("iscrud", False)
+            )
+        return text
 
     def get_from_hint_text(self, table: Any, text: str | None) -> str | None:
         """Return the hint text unchanged, for example ``FORCE_INDEX=my_index``."""

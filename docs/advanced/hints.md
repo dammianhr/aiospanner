@@ -42,7 +42,20 @@ FROM singers@{FORCE_INDEX=singers_by_name}
 WHERE singers.name >= @name_1
 ```
 
-- Pass the table, such as `Singer.__table__`, not an alias: with an alias the hint lands after `AS`, and Spanner rejects the statement with a syntax error.
+- Pass the table, such as `Singer.__table__`, or an alias of it. On an alias the hint goes between the table name and the alias, where GoogleSQL expects it:
+
+    ```python
+    from sqlalchemy.orm import aliased
+
+    s = aliased(Singer, name="s")
+    statement = force_index(select(s.name), s, "singers_by_name")
+    ```
+
+    ```sql
+    SELECT s.name
+    FROM singers@{FORCE_INDEX=singers_by_name} AS s
+    ```
+
 - The index name is quoted like any other identifier, so a reserved word such as `order` becomes `` `order` `` and cannot change the statement.
 - Pass `"_BASE_TABLE"` to make Spanner scan the table instead of an index.
 - An index that does not exist fails when the statement runs, with `sqlalchemy.exc.ProgrammingError` and the message `does not have a secondary index called ...`. An empty name raises `sqlalchemy.exc.ArgumentError` when you build the statement.

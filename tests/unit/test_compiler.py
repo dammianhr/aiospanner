@@ -41,6 +41,7 @@ from sqlalchemy import (
     text,
     update,
 )
+from sqlalchemy.orm import DeclarativeBase, Mapped, aliased, mapped_column
 from sqlalchemy.schema import CreateIndex, CreateSequence, CreateTable, DropIndex
 
 from aiospanner.dbapi import StatementKind, classify, split_statements
@@ -529,3 +530,41 @@ class TestForceIndex:
     def test_empty_index_name_is_rejected(self) -> None:
         with pytest.raises(exc.ArgumentError, match="index name"):
             force_index(select(parents.c.id), parents, "")
+
+    def test_hint_on_an_alias_goes_before_as(self) -> None:
+        p = parents.alias("p")
+        assert sql(force_index(select(p.c.id), p, "ix_name")) == (
+            "SELECT p.id FROM parents@{FORCE_INDEX=ix_name} AS p"
+        )
+
+    def test_hint_on_an_alias_quotes_index_and_alias(self) -> None:
+        p = parents.alias("select")
+        assert sql(force_index(select(p.c.id), p, "where")) == (
+            "SELECT `select`.id FROM parents@{FORCE_INDEX=`where`} AS `select`"
+        )
+
+    def test_hint_on_an_orm_alias(self) -> None:
+        class Base(DeclarativeBase):
+            pass
+
+        class Singer(Base):
+            __tablename__ = "singers"
+            id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+            name: Mapped[str] = mapped_column(String(20))
+
+        s = aliased(Singer, name="s")
+        assert sql(force_index(select(s.name), s, "ix_singers_name")) == (
+            "SELECT s.name FROM singers@{FORCE_INDEX=ix_singers_name} AS s"
+        )
+
+    def test_hint_on_an_aliased_table_in_a_join(self) -> None:
+        p = parents.alias("p")
+        stmt = force_index(
+            select(p.c.id, children.c.note).select_from(p.join(children, p.c.id == children.c.id)),
+            p,
+            "ix_name",
+        )
+        assert sql(stmt) == (
+            "SELECT p.id, children.note FROM parents@{FORCE_INDEX=ix_name} AS p "
+            "JOIN children ON p.id = children.id"
+        )
