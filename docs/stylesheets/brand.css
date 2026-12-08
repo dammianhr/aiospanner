@@ -1,0 +1,66 @@
+/* aiospanner brand tokens: https://dammianhr.github.io/aiospanner/about/brand/
+   Primitives name a value and are never used by the theme directly.
+   The --md-* variables below are the semantic layer: they point at a primitive. */
+
+:root {
+  --asp-petrol-50: #eff9fb;
+  --asp-petrol-100: #d9f0f6;
+  --asp-petrol-200: #b8e6f1;
+  --asp-petrol-300: #77d8ef;
+  --asp-petrol-400: #4ebbd4;
+  --asp-petrol-500: #319eb6;
+  --asp-petrol-600: #228195;
+  --asp-petrol-700: #1d6878;
+  --asp-petrol-800: #1c4f5b;
+  --asp-petrol-900: #18383f;
+  --asp-petrol-950: #102227;
+
+  --asp-neutral-50: #f8fafc;
+  --asp-neutral-100: #f1f4f6;
+  --asp-neutral-200: #e2e7e9;
+  --asp-neutral-300: #cfd5d8;
+  --asp-neutral-400: #9aa3a8;
+  --asp-neutral-500: #6a7378;
+  --asp-neutral-600: #4b5459;
+  --asp-neutral-700: #384146;
+  --asp-neutral-800: #20282c;
+  --asp-neutral-900: #13191d;
+  --asp-neutral-950: #090e11;
+}
+
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: var(--asp-petrol-700);
+  --md-primary-fg-color--light: var(--asp-petrol-600);
+  --md-primary-fg-color--dark: var(--asp-petrol-800);
+  --md-primary-bg-color: #fff;
+  --md-primary-bg-color--light: rgb(255 255 255 / 70%);
+  --md-accent-fg-color: var(--asp-petrol-800);
+  --md-accent-fg-color--transparent: rgb(28 79 91 / 10%);
+  --md-accent-bg-color: #fff;
+  --md-accent-bg-color--light: rgb(255 255 255 / 70%);
+  --md-typeset-a-color: var(--asp-petrol-700);
+}
+
+[data-md-color-scheme="slate"] {
+  --md-hue: 200;
+  --md-primary-fg-color: var(--asp-petrol-900);
+  --md-primary-fg-color--light: var(--asp-petrol-800);
+  --md-primary-fg-color--dark: var(--asp-petrol-950);
+  --md-primary-bg-color: #fff;
+  --md-primary-bg-color--light: rgb(255 255 255 / 70%);
+  --md-accent-fg-color: var(--asp-petrol-300);
+  --md-accent-fg-color--transparent: rgb(119 216 239 / 10%);
+  --md-accent-bg-color: var(--asp-petrol-950);
+  --md-accent-bg-color--light: rgb(16 34 39 / 70%);
+  --md-default-bg-color: var(--asp-neutral-900);
+  --md-code-bg-color: var(--asp-neutral-800);
+  --md-footer-bg-color: var(--asp-neutral-950);
+  --md-footer-bg-color--dark: var(--asp-neutral-950);
+  --md-typeset-a-color: var(--asp-petrol-400);
+}
+
+/* The one-line description at the top of the home page. */
+.md-typeset .lead {
+  font-size: 1.1rem;
+  line-height: 1.5;
+}

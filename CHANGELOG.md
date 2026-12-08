@@ -46,6 +46,7 @@ All notable changes to this project are documented in this file. The format foll
 - The site publishes `llms.txt` and `llms-full.txt`, and a page for coding agents lists the rules that prevent most bugs.
 - The site includes `SECURITY.md`.
 - `SECURITY.md` also lists `execute_sql()`, `execute_update()` and `batch_update()` of data API transactions among the APIs that take SQL as written.
+- The project has a visual identity: an isotype, a favicon and a petrol color palette with light and dark tokens, under `docs/assets/brand/` and `docs/stylesheets/brand.css`.
 
 ## [0.1.0.dev3] - 2026-12-08
 
