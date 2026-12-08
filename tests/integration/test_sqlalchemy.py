@@ -41,7 +41,14 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, selectinload
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    aliased,
+    mapped_column,
+    relationship,
+    selectinload,
+)
 
 from aiospanner import ReadWriteTransaction, TransactionAbortedError
 from aiospanner.sqlalchemy import ARRAY, Vector, force_index, run_transaction, statement_hint
@@ -328,6 +335,24 @@ async def test_sequences_and_hints(engine: AsyncEngine) -> None:
         hinted = force_index(select(Post.title), Post.__table__, "ix_posts_title")
         hinted = statement_hint(hinted, "USE_ADDITIONAL_PARALLELISM=TRUE")
         assert (await conn.execute(hinted)).all() == []
+
+
+async def test_force_index_on_aliases(engine: AsyncEngine) -> None:
+    async with engine.begin() as conn:
+        user_id = await conn.scalar(insert(User).values(name="alias").returning(User.id))
+        await conn.execute(insert(Post).values(user_id=user_id, title="t1", body="b1"))
+
+        p = aliased(Post, name="p")
+        orm_hinted = force_index(select(p.title, p.body), p, "ix_posts_title")
+        assert (await conn.execute(orm_hinted)).all() == [("t1", "b1")]
+
+        posts = Post.__table__.alias("select")
+        joined = force_index(
+            select(posts.c.title, User.name).join_from(posts, User, posts.c.user_id == User.id),
+            posts,
+            "ix_posts_title",
+        )
+        assert (await conn.execute(joined)).all() == [("t1", "alias")]
 
 
 async def test_reflection(engine: AsyncEngine) -> None:

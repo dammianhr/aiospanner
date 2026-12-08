@@ -33,7 +33,7 @@ In scope: code in this repository, in particular
 - The DB-API: statement classification and routing, and the read-only and autocommit modes.
 - Connection handling: credentials, the `SPANNER_EMULATOR_HOST` checks and the backend registry.
 - The test helpers in `aiospanner.testing`.
-- The CI and release workflows.
+- The CI, release and docs workflows.
 
 Out of scope, report them upstream instead:
 
@@ -52,6 +52,7 @@ These APIs take SQL as written. Never build their text from untrusted input with
 - `sqlalchemy.text()`, `literal_column()` and `Select.with_hint()`.
 - `aiospanner.sqlalchemy.statement_hint()`.
 - `Database.execute()`, `Database.stream()`, `Database.execute_partitioned_dml()` and `Database.update_ddl()`.
+- `execute_sql()`, `execute_update()` and `batch_update()` of the transactions that `Database.transaction()`, `Database.run_in_transaction()` and `Database.snapshot()` give you.
 - `cursor.execute()` and `cursor.executemany()` of the DB-API.
 
 ```python
@@ -89,4 +90,5 @@ The emulator has no authentication and keeps data in memory. `docker/compose.yml
 
 - Packages are published from GitHub Actions with [trusted publishing](https://docs.pypi.org/trusted-publishers/); no API token is stored.
 - Workflows pin every action to a commit SHA, run with read-only `contents` permission and do not keep the checkout token.
+- Only the docs Deploy job gets `pages: write` and `id-token: write`, and it runs only when the repository variable `PAGES_DEPLOY` is `true`.
 - `uv.lock` pins the development and CI environment.

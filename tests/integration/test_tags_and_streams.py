@@ -47,6 +47,7 @@ async def engine(backend: str, spanner_database_factory) -> AsyncIterator[AsyncE
     engine = create_async_engine(f"spanner+aiospanner:///{path}?backend={backend}")
     yield engine
     await engine.dispose()
+    await spanner_database_factory.drop(path)
 
 
 @pytest_asyncio.fixture
@@ -55,6 +56,7 @@ async def db(backend: str, spanner_database_factory) -> AsyncIterator[Database]:
     async with Database.from_path(path, backend=backend) as database:
         await database.insert("tagged", ["id", "label"], [(i, f"l{i}") for i in range(STREAM_ROWS)])
         yield database
+    await spanner_database_factory.drop(path)
 
 
 async def test_request_tag_reaches_every_insertmanyvalues_batch(

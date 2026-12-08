@@ -18,11 +18,13 @@ def force_index(statement: S, table: FromClause, index: str) -> S:
 
     The compiler quotes the index name like any other identifier, with the
     quoting of the dialect it compiles for, so a reserved word or a name with
-    unusual characters cannot change the statement.
+    unusual characters cannot change the statement. On an alias of a table,
+    such as ``aliased(Singer)`` or ``table.alias("s")``, the hint goes after
+    the table name: ``singers@{FORCE_INDEX=idx} AS s``.
 
     Args:
         statement: The SELECT.
-        table: The table or alias the hint applies to.
+        table: The table, or an alias of it, the hint applies to.
         index: Index name, or ``_BASE_TABLE`` to force a base table scan.
 
     Returns:

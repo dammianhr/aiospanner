@@ -1,14 +1,27 @@
 site_name: aiospanner
-site_description: Async Cloud Spanner toolkit, with a SQLAlchemy asyncio dialect and a data API.
+site_description: Async Cloud Spanner for Python, with a SQLAlchemy 2.1 asyncio dialect, vector search and a data API for bulk work.
+site_url: https://dammianhr.github.io/aiospanner/
+repo_url: https://github.com/dammianhr/aiospanner
+repo_name: dammianhr/aiospanner
+edit_uri: edit/main/docs/
 strict: true
+
+hooks:
+  - docs_hooks/sphinx_roles.py
 
 theme:
   name: material
   features:
+    - content.code.annotate
     - content.code.copy
+    - content.tabs.link
+    - navigation.footer
+    - navigation.indexes
     - navigation.sections
+    - navigation.tabs
     - navigation.top
     - search.suggest
+    - toc.follow
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
@@ -24,8 +37,17 @@ theme:
 markdown_extensions:
   - admonition
   - attr_list
+  - md_in_html
   - pymdownx.details
-  - pymdownx.highlight
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets:
+      base_path: [docs_src, .]
+      check_paths: true
   - pymdownx.superfences:
       custom_fences:
         - name: mermaid
@@ -50,15 +72,92 @@ plugins:
             members_order: source
             separate_signature: true
             show_signature_annotations: true
+  - llmstxt:
+      full_output: llms-full.txt
+      markdown_description: >
+        aiospanner is an async toolkit for Cloud Spanner: a SQLAlchemy 2.1 asyncio dialect
+        (spanner+aiospanner), an async DB-API, a data API for mutations, BatchWrite and partitioned
+        DML, vector search helpers and pytest fixtures for the Spanner emulator. Start with the
+        coding-agent guide for the rules that prevent most bugs.
+      sections:
+        Start here:
+          - agents.md: Rules, API choice and pitfalls for code that uses aiospanner
+          - index.md: What aiospanner is, install and a first example
+          - features.md: Everything aiospanner does, in one list
+          - learn/async.md: How async, the event loop and the two backends fit together
+        Tutorial:
+          - tutorial/index.md
+          - tutorial/first-steps.md
+          - tutorial/models.md
+          - tutorial/crud.md
+          - tutorial/transactions.md
+          - tutorial/reads.md
+          - tutorial/vector-search.md
+          - tutorial/vector-indexes.md
+          - tutorial/data-api.md
+          - tutorial/web-app.md
+          - tutorial/testing.md
+        Advanced user guide:
+          - advanced/*.md
+        How-to recipes:
+          - how-to/*.md
+        Reference:
+          - reference/*.md
+        About:
+          - about/alternatives.md: How aiospanner compares with other Spanner libraries
 
 nav:
-  - Home: index.md
-  - Guides:
-      - Transactions with SQLAlchemy: transactions.md
-      - Data API: data-api.md
-      - Vector search: vector-search.md
-      - PostgreSQL-dialect databases: postgresql.md
-  - API reference: reference.md
-  - Decisions:
-      - Architecture: decisions/0001-architecture.md
-      - Retry priority: decisions/0002-retry-priority.md
+  - aiospanner: index.md
+  - Features: features.md
+  - Learn:
+      - learn/index.md
+      - Async and Spanner: learn/async.md
+      - Tutorial - User Guide:
+          - tutorial/index.md
+          - First steps: tutorial/first-steps.md
+          - Models and tables: tutorial/models.md
+          - Insert and query: tutorial/crud.md
+          - Transactions and retries: tutorial/transactions.md
+          - Read-only and stale reads: tutorial/reads.md
+          - Vector search: tutorial/vector-search.md
+          - Vector indexes: tutorial/vector-indexes.md
+          - Bulk writes with the data API: tutorial/data-api.md
+          - Use it in a web app: tutorial/web-app.md
+          - Test with the emulator: tutorial/testing.md
+      - Advanced User Guide:
+          - advanced/index.md
+          - Backends: advanced/backends.md
+          - Engine and pool options: advanced/engine-options.md
+          - Isolation, autocommit and partitioned DML: advanced/isolation.md
+          - Request priority and tags: advanced/request-options.md
+          - Data API in depth: advanced/data-api.md
+          - Async DB-API: advanced/dbapi.md
+          - Query hints: advanced/hints.md
+          - PostgreSQL-dialect databases: advanced/postgresql.md
+          - Errors: advanced/errors.md
+          - SQLModel: advanced/sqlmodel.md
+          - Limits and unsupported features: advanced/limitations.md
+          - Connect to Cloud Spanner: advanced/cloud.md
+      - How-to recipes:
+          - how-to/index.md
+          - Other async frameworks and workers: how-to/async-workloads.md
+          - Measure vector recall: how-to/vector-recall.md
+          - Migrate from sqlalchemy-spanner: how-to/migrate-sqlalchemy-spanner.md
+      - Use with coding agents: agents.md
+  - Reference:
+      - reference/index.md
+      - Database: reference/database.md
+      - Options and results: reference/options.md
+      - SQLAlchemy dialect: reference/sqlalchemy.md
+      - Vector search: reference/vector.md
+      - Async DB-API: reference/dbapi.md
+      - Backends: reference/backends.md
+      - Errors: reference/errors.md
+      - Testing: reference/testing.md
+  - About:
+      - Alternatives and comparisons: about/alternatives.md
+      - "ADR-0001: Architecture": decisions/0001-architecture.md
+      - "ADR-0002: Retry priority": decisions/0002-retry-priority.md
+      - "ADR-0003: PostgreSQL dialect": decisions/0003-postgresql-dialect.md
+      - Release notes: changelog.md
+      - Security: security.md

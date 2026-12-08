@@ -6,18 +6,31 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
-- Support for Cloud Spanner databases created with the PostgreSQL interface, in the SQLAlchemy dialect, the DB-API and the data API. `DatabaseConfig(dialect="postgresql")`, `Database.from_path(..., dialect="postgresql")`, `dbapi.connect(..., dialect="postgresql")` and the URL option `?dialect=postgresql` select it; `googlesql` stays the default. See [PostgreSQL-dialect databases](docs/postgresql.md) and ADR-0003.
+- Support for Cloud Spanner databases created with the PostgreSQL interface, in the SQLAlchemy dialect, the DB-API and the data API. `DatabaseConfig(dialect="postgresql")`, `Database.from_path(..., dialect="postgresql")`, `dbapi.connect(..., dialect="postgresql")` and the URL option `?dialect=postgresql` select it; `googlesql` stays the default. See the PostgreSQL-dialect databases page of the advanced guide and ADR-0003.
 - `SpannerPGDialect`, served for `?dialect=postgresql` URLs under the same `spanner+aiospanner` name. It compiles `$n` parameters, double-quoted identifiers, `RETURNING`, PostgreSQL types, `INTERLEAVE IN PARENT`, `TTL`, `INCLUDE`, `ON CONFLICT` upserts, table and statement hints, the `spanner.*` vector distance functions and `USING scann` vector indexes, and reflects the schema from `information_schema`.
 - The DB-API and the data API take `$1`, `$2` parameters on PostgreSQL databases: a cursor accepts a sequence or a mapping keyed `p1`, `p2`, and `Decimal` and mapping values are sent as `PG_NUMERIC` and `PG_JSONB`. `classify()` and `split_statements()` take a `dialect` and read PostgreSQL strings, `$$` quoting and nested comments.
 - The first connection of a SQLAlchemy engine checks that the database speaks the dialect of the URL and raises `ArgumentError` if it does not. A role that cannot read `information_schema.database_options` skips the check.
-- `aiospanner.testing.create_database(..., dialect="postgresql")`, a `dialect` argument for the `spanner_database_factory` fixture and a `spanner_pg_database_path` fixture.
+- `aiospanner.testing.create_database(..., dialect="postgresql")`, a `dialect` argument for the `spanner_database_factory` fixture and a `spanner_pg_database_path` fixture, which drops its database when the test ends.
 - `quote_force_index` and `postgresql_param_type` in the public API of `aiospanner.sqlalchemy.compiler` and `aiospanner.params`.
+- `spanner_database_factory` yields a `DatabaseFactory`. It is still called as `await factory(ddl)`, and `await factory.drop(path)` drops a database at once, for fixtures that create a database for every test. Databases not dropped that way are still dropped at the end of the session.
 
 ### Changed
 
 - `force_index()` stores the index name unquoted and each dialect quotes it when it compiles the statement. The SQL it produces for GoogleSQL does not change.
-- `spanner_database_path` and `spanner_pg_database_path` drop their database when the test ends, so a suite with one database per test stays under the emulator's limit of 100 databases per instance.
 - The first connection of an engine runs one extra `SELECT` on `information_schema.database_options`.
+
+### Fixed
+
+- `force_index()` on an alias, such as `aliased(Singer)` or `table.alias("s")`, puts the hint between the table name and the alias: `singers@{FORCE_INDEX=idx} AS s`. Before, it rendered `singers AS s@{FORCE_INDEX=idx}`, which Spanner rejects with a syntax error.
+- The `spanner_database_path` fixture of the pytest plugin drops its database when the test ends. Before, every database waited for the end of the session, so a suite with more than about 100 database tests failed with `429 Too many databases for instance`: the emulator allows 100 databases per instance.
+
+### Documentation
+
+- The documentation site is reorganized: a home page with a feature overview and a comparison with other Spanner libraries, a features page, an async concepts page, a ten-chapter tutorial, an advanced user guide, how-to recipes (other async frameworks and workers, vector recall, migrating from `sqlalchemy-spanner`), a reference page per module (now including the async DB-API, the backends, the Spanner types and the pytest plugin) and an alternatives page.
+- Every example in the documentation is a file under `docs_src/`, included in the pages and run by `tests/docs` against the emulator on both backends. The FastAPI example in `examples/fastapi` is covered by the same tests.
+- The site publishes `llms.txt` and `llms-full.txt`, and a page for coding agents lists the rules that prevent most bugs.
+- The site includes `SECURITY.md`. A workflow, `docs.yml`, builds it on every push to `main` and publishes it to GitHub Pages when the repository variable `PAGES_DEPLOY` is `true`.
+- `SECURITY.md` also lists `execute_sql()`, `execute_update()` and `batch_update()` of data API transactions among the APIs that take SQL as written.
 
 ## [0.1.0.dev3] - 2026-12-08
 

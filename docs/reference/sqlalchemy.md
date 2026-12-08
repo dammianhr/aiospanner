@@ -1,0 +1,49 @@
+# SQLAlchemy dialect
+
+The `spanner+aiospanner` dialect, its types, retries and query hints. Learn it in the [Tutorial](../tutorial/index.md), starting with [First steps](../tutorial/first-steps.md), and in [Engine and pool options](../advanced/engine-options.md).
+
+```python
+from aiospanner.sqlalchemy import run_transaction, is_aborted, force_index, statement_hint
+```
+
+## URL and execution options
+
+::: aiospanner.sqlalchemy.dialect
+    options:
+      members: false
+      show_root_heading: false
+      show_root_toc_entry: false
+
+## Retries
+
+::: aiospanner.sqlalchemy.retry.run_transaction
+
+::: aiospanner.sqlalchemy.retry.is_aborted
+
+## Query hints
+
+::: aiospanner.sqlalchemy.hints.force_index
+
+::: aiospanner.sqlalchemy.hints.statement_hint
+
+## Types
+
+SQLAlchemy's generic types (`String`, `Integer`, `Uuid`, `JSON`...) map to Spanner types on their own. Import these when you want the Spanner type name in your model. `Vector` is on the [Vector search](vector.md) page.
+
+::: aiospanner.sqlalchemy.types
+    options:
+      members:
+        - INT64
+        - FLOAT64
+        - FLOAT32
+        - NUMERIC
+        - STRING
+        - BYTES
+        - BOOL
+        - DATE
+        - TIMESTAMP
+        - JSON
+        - UUID
+        - ARRAY
+      show_root_heading: false
+      show_root_toc_entry: false

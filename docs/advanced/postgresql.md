@@ -102,7 +102,7 @@ The dialect builds on SQLAlchemy's PostgreSQL compiler, so `RETURNING`, `ILIKE`,
 
 ## Vector search
 
-`Vector`, the distance functions and the vector index options work as in [Vector search](vector-search.md), and compile to the PostgreSQL forms:
+`Vector`, the distance functions and the vector index options work as in [Vector search](../tutorial/vector-search.md), and compile to the PostgreSQL forms:
 
 | GoogleSQL | PostgreSQL |
 |---|---|
