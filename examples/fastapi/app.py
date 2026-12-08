@@ -97,7 +97,9 @@ async def read_item(item_id: uuid.UUID, session: Session) -> ItemOut:
 
 @app.get("/search")
 async def search(
-    session: Session, q: Annotated[list[float], Query(min_length=3, max_length=3)], k: int = 2
+    session: Session,
+    q: Annotated[list[float], Query(min_length=3, max_length=3)],
+    k: Annotated[int, Query(ge=1, le=100)] = 2,
 ):
     distance = cosine_distance(Item.embedding, q).label("distance")
     rows = (await session.execute(select(Item.name, distance).order_by(distance).limit(k))).all()

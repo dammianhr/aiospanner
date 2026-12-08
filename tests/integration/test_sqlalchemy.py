@@ -282,6 +282,15 @@ async def test_read_only_and_autocommit(engine: AsyncEngine) -> None:
         with pytest.raises(exc.ProgrammingError, match="read-only"):
             await ro.execute(insert(counters).values(name="no", value=1))
         await ro.rollback()
+    extra = MetaData()
+    Table("ro_extra", extra, Column("id", BigInteger, primary_key=True, autoincrement=False))
+    async with engine.connect() as conn:
+        ro = await conn.execution_options(read_only=True)
+        with pytest.raises(exc.ProgrammingError, match="cannot run DDL"):
+            await ro.run_sync(extra.create_all)
+        await ro.rollback()
+    async with engine.connect() as conn:
+        assert not await conn.run_sync(lambda sync: inspect(sync).has_table("ro_extra"))
     async with engine.connect() as conn:
         auto = await conn.execution_options(isolation_level="AUTOCOMMIT")
         await auto.execute(insert(counters).values(name="auto", value=1))

@@ -7,6 +7,15 @@ All notable changes to this project are documented in this file. The format foll
 ### Added
 
 - `examples/fastapi`: a FastAPI app on the SQLAlchemy dialect with a script that runs it against the Spanner emulator on both backends.
+- `SECURITY.md`: supported versions, how to report a vulnerability privately, the scope of reports and how to use aiospanner safely (raw SQL APIs, access control, credentials, the emulator).
+
+### Changed
+
+- DDL on a read-only DB-API or SQLAlchemy connection (`read_only=True`) raises `ProgrammingError`, as DML already did. Before, the DDL ran, in autocommit mode at once and otherwise at commit.
+- `repr()` of a `DatabaseConfig` leaves out `credentials` and `client_options`, so a logged configuration or a traceback does not show credentials or an API key.
+- `docker/compose.yml` publishes the emulator ports on `127.0.0.1` only. The emulator has no authentication, and before it listened on every network interface of the host.
+- The CI and publish workflows check out the repository with `persist-credentials: false`.
+- The `/search` endpoint of `examples/fastapi` accepts `k` from 1 to 100.
 
 ## [0.1.0.dev2] - 2026-12-08
 

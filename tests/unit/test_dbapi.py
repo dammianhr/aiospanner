@@ -396,6 +396,19 @@ class TestStatementRouting:
         with pytest.raises(ProgrammingError, match="read-only"):
             await conn.cursor().executemany(INSERT, [{"id": 1}])
 
+    @pytest.mark.parametrize("autocommit", [False, True])
+    async def test_read_only_connection_rejects_ddl(self, routing, autocommit) -> None:
+        backend, conn = routing
+        conn.autocommit = autocommit
+        conn.read_only = True
+        with pytest.raises(ProgrammingError, match="read-only connection cannot run DDL"):
+            await conn.cursor().execute("DROP TABLE t")
+        with pytest.raises(ProgrammingError, match="read-only connection cannot run DDL"):
+            await conn.cursor().executemany("DROP TABLE t", [{}])
+        assert not conn.in_transaction
+        await conn.commit()
+        assert backend.operations == []
+
     async def test_positional_parameters_are_rejected(self, routing) -> None:
         _, conn = routing
         with pytest.raises(ProgrammingError, match="named parameters"):

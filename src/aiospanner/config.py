@@ -84,20 +84,23 @@ class DatabaseConfig:
             when the variable is non-empty and differs from this field. Unset
             the variable to reach Cloud Spanner, or to use a different emulator.
         credentials: Explicit ``google.auth`` credentials. ``None`` uses
-            Application Default Credentials (or anonymous credentials for the emulator).
+            Application Default Credentials (or anonymous credentials for the
+            emulator). Left out of ``repr()``.
         database_role: Fine-grained access control role, if any.
         max_workers: Thread pool size for the threaded backend. ``None`` uses
             ``min(32, cpu_count + 4)``.
-        client_options: Extra keyword arguments for the Spanner ``Client`` constructor.
+        client_options: Extra keyword arguments for the Spanner ``Client``
+            constructor. Left out of ``repr()``, since they can hold an API key.
     """
 
     path: DatabasePath
     backend: BackendKind = "native"
     emulator_host: str | None = field(default_factory=_emulator_host_from_env)
-    credentials: Any = None
+    # Kept out of repr() so that a logged config or traceback carries no secret.
+    credentials: Any = field(default=None, repr=False)
     database_role: str | None = None
     max_workers: int | None = None
-    client_options: Mapping[str, Any] = field(default_factory=dict)
+    client_options: Mapping[str, Any] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
         if self.backend not in _BACKENDS:
