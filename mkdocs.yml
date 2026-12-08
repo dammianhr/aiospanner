@@ -9,6 +9,10 @@ strict: true
 hooks:
   - docs_hooks/sphinx_roles.py
 
+validation:
+  links:
+    anchors: warn
+
 theme:
   name: material
   logo: assets/brand/isotype-white.svg
