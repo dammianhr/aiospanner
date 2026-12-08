@@ -113,11 +113,7 @@ SQLAlchemy knows UUID keys before the insert, so it sends all the rows in one `I
 
 ## How values are converted
 
-Every value is sent with the type of its column, whether SQLAlchemy inserts one row, runs `executemany` or sends several rows in one `INSERT`, as `session.add_all()` does:
-
-- A list of Python floats fits a `Vector` or `ARRAY(FLOAT32)` column, and a `dict` fits a `JSON` column.
-- An `int` for a `Float` or `FLOAT32` column is sent as a float.
-- A `float` for a `Numeric` column is sent as a `Decimal`, rounded half away from zero to 9 decimal places from the float's shortest decimal representation. That can differ from `CAST(x AS NUMERIC)` in the last digit. Pass a `Decimal` to get exact values, or an error instead of rounding.
+Every value is sent with the type of its column, whether SQLAlchemy inserts one row, runs `executemany` or sends several rows in one `INSERT`, as `session.add_all()` does. A list of floats fits a `Vector` column, an `int` fits a `Float` column and a `dict` fits a `JSON` column. A `float` for a `Numeric` column is rounded to 9 decimal places; pass a `Decimal` to keep exact values. [Type mapping](../reference/types.md#value-conversion) has the rules.
 
 ## When a write fails
 

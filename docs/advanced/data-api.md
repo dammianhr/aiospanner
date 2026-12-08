@@ -57,7 +57,7 @@ A `ResultSet` gives you the rows in several shapes:
 | `len(result)` | The number of rows |
 | `row_count` | Rows changed by a DML statement; `None` for queries |
 
-Values come back as plain Python: `BYTES` as `bytes`, `JSON` as `dict`, `list` and scalars, `NUMERIC` as `Decimal`, `DATE` as `date`, `TIMESTAMP` as a `datetime` in UTC.
+Values come back as plain Python, such as `NUMERIC` as `Decimal` and `TIMESTAMP` as a `datetime` in UTC: see [Type mapping](../reference/types.md#values-read-back).
 
 ### Stream a large result
 
@@ -79,7 +79,7 @@ nearest = await db.execute(
 )
 ```
 
-A declared type also converts numbers of the other kind, which Spanner would reject: an `int` declared `FLOAT64` or `FLOAT32` is sent as a float, and a `float` declared `NUMERIC` as a `Decimal` rounded half away from zero to 9 decimal places from the float's shortest decimal representation, which can differ from `CAST(x AS NUMERIC)` in the last digit. Arrays of those types convert their elements the same way. Pass a `Decimal` to get exact values, or an error instead of rounding.
+A declared type also converts numbers of the other kind, which Spanner would reject: an `int` declared `FLOAT64` becomes a float, and a `float` declared `NUMERIC` is rounded to 9 decimal places. Pass a `Decimal` to get exact values. [Type mapping](../reference/types.md#value-conversion) has the rules.
 
 ### Read several queries at one timestamp
 

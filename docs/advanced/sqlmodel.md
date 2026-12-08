@@ -23,18 +23,7 @@ It prints:
 
 ## Choose column types
 
-SQLModel picks the SQLAlchemy type from the annotation, and the dialect maps it to a Spanner type:
-
-| Annotation | Spanner column |
-|---|---|
-| `uuid.UUID` | `UUID` |
-| `str` with `Field(max_length=100)` | `STRING(100)` |
-| `str` without `max_length` | `STRING(MAX)` |
-| `int` | `INT64` |
-| `float` | `FLOAT64` |
-| `bool` | `BOOL` |
-| `datetime.datetime` | `TIMESTAMP` |
-| `decimal.Decimal` | `NUMERIC` |
+SQLModel picks the SQLAlchemy type from the annotation, and the dialect maps it to a Spanner type as [Type mapping](../reference/types.md#column-types) lists: `uuid.UUID` is `UUID`, `str` is `STRING(MAX)` and, with `Field(max_length=100)`, `STRING(100)`.
 
 For a column SQLModel cannot infer, such as a vector, pass the type explicitly with `sa_type`:
 

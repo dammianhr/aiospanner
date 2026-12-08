@@ -42,22 +42,7 @@ aiospanner infers the Spanner type of each value, and for the types that Postgre
 
 ## Types
 
-| SQLAlchemy | PostgreSQL-dialect type |
-|---|---|
-| `BigInteger`, `Integer`, `SmallInteger` | `bigint` (Spanner rejects `integer` and `smallint`) |
-| `Float`, `FLOAT64` | `double precision` |
-| `FLOAT32` | `real` |
-| `Numeric(p, s)` | `numeric` (Spanner takes no precision or scale) |
-| `String(n)` | `character varying(n)`; `String()` is `character varying`, and a length above 2,621,440 is `text` |
-| `Text` | `text` |
-| `LargeBinary` | `bytea` |
-| `Boolean` | `boolean` |
-| `Date` | `date` |
-| `DateTime(timezone=True)` | `timestamptz` |
-| `JSON` | `jsonb` |
-| `Uuid` | `uuid` |
-| `ARRAY(T)` | `T[]` |
-| `Vector(n)` | `real[] vector length n` |
+[Type mapping](../reference/types.md#column-types) lists the PostgreSQL-dialect type of every SQLAlchemy type, such as `bigint` for every integer, `timestamptz` for `DateTime` and `jsonb` for `JSON`.
 
 `Time` raises `CompileError`: Spanner has no time-of-day type.
 

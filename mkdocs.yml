@@ -162,14 +162,16 @@ nav:
       - Use with coding agents: agents.md
   - Reference:
       - reference/index.md
-      - Database: reference/database.md
-      - Options and results: reference/options.md
-      - SQLAlchemy dialect: reference/sqlalchemy.md
-      - Vector search: reference/vector.md
-      - Async DB-API: reference/dbapi.md
-      - Backends: reference/backends.md
-      - Errors: reference/errors.md
-      - Testing: reference/testing.md
+      - Type mapping: reference/types.md
+      - Python API:
+          - Database: reference/database.md
+          - Options and results: reference/options.md
+          - SQLAlchemy dialect: reference/sqlalchemy.md
+          - Vector search: reference/vector.md
+          - Async DB-API: reference/dbapi.md
+          - Backends: reference/backends.md
+          - Errors: reference/errors.md
+          - Testing: reference/testing.md
   - About:
       - Alternatives and comparisons: about/alternatives.md
       - Brand: about/brand.md

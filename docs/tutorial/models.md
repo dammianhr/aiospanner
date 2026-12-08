@@ -47,34 +47,22 @@ Models are plain SQLAlchemy 2 declarative classes. Nothing in them is specific t
 
 ### Python types and Spanner columns
 
+The models use these types:
+
 | Python annotation or SQLAlchemy type | Spanner column |
 |---|---|
 | `int`, `Integer`, `BigInteger` | `INT64` |
-| `float`, `Float`, `Double` | `FLOAT64` |
-| `decimal.Decimal`, `Numeric` | `NUMERIC` |
 | `str` with `String(100)` | `STRING(100)` |
 | `str`, `String`, `Text` without a length | `STRING(MAX)` |
-| `bytes`, `LargeBinary` | `BYTES(MAX)` |
-| `bool`, `Boolean` | `BOOL` |
 | `datetime.date`, `Date` | `DATE` |
 | `datetime.datetime`, `DateTime` | `TIMESTAMP` |
 | `uuid.UUID`, `Uuid` | `UUID` |
-| `JSON` | `JSON` |
-| `ARRAY(String)` | `ARRAY<STRING(MAX)>` |
-| `Enum` | `STRING(N)`, N the longest value |
-| `Vector(3)` from `aiospanner.sqlalchemy` | `ARRAY<FLOAT32>(vector_length=>3)` |
 
-For an exact Spanner type, `aiospanner.sqlalchemy` has upper-case types named after Spanner's: `INT64`, `FLOAT32`, `FLOAT64`, `NUMERIC`, `STRING`, `BYTES`, `BOOL`, `DATE`, `TIMESTAMP`, `JSON`, `UUID` and `ARRAY`. You need them for a `FLOAT32` column, which no generic type produces, and they make the column type explicit in the model:
-
-```python
-from aiospanner.sqlalchemy import FLOAT32
-
-rating: Mapped[float] = mapped_column(FLOAT32)
-```
+[Type mapping](../reference/types.md) lists every type, with the PostgreSQL-dialect column, the exact Spanner types such as `FLOAT32`, and how values are read back and converted.
 
 Spanner timestamps are absolute. A naive `datetime` is stored as UTC, and a `DateTime` column without `timezone=True` loads as a naive UTC `datetime`. `aiospanner.sqlalchemy.TIMESTAMP` loads aware UTC values.
 
-Spanner has no time-of-day or interval columns: a `Time` or `Interval` column fails with `CompileError` when you create the table. See [Limits and unsupported features](../advanced/limitations.md).
+Spanner has no time-of-day type: a `Time` column fails with `CompileError` when you create the table. See [Type mapping](../reference/types.md#types-spanner-does-not-have) and [Limits and unsupported features](../advanced/limitations.md).
 
 ## Choose the primary key
 
