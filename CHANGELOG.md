@@ -39,6 +39,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Documentation
 
+- The README, the home page and the package description say that aiospanner is an unofficial project, not affiliated with Google.
 - The guide to migrate from `sqlalchemy-spanner` explains how both packages coexist in one environment: their URL schemes, the shared check of `spanner_*` arguments and why the bare `spanner://` URL selects aiospanner.
 - The documentation site is reorganized: a home page with a feature overview and a comparison with other Spanner libraries, a features page, an async concepts page, a ten-chapter tutorial, an advanced user guide, how-to recipes (other async frameworks and workers, vector recall, migrating from `sqlalchemy-spanner`), a reference page per module (now including the async DB-API, the backends, the Spanner types and the pytest plugin) and an alternatives page.
 - Every example in the documentation is a file under `docs_src/`, included in the pages and run by `tests/docs` against the emulator on both backends. The FastAPI example in `examples/fastapi` is covered by the same tests.

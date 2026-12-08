@@ -1,4 +1,4 @@
-"""Async Cloud Spanner toolkit.
+"""Unofficial async Cloud Spanner toolkit.
 
 aiospanner provides a SQLAlchemy 2.1 asyncio dialect (``spanner+aiospanner``) for
 GoogleSQL and PostgreSQL-dialect databases, an async DB-API, vector search and a
