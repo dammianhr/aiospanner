@@ -91,7 +91,7 @@ $ python quickstart.py
 
 ### Check it
 
-In about 30 lines you have:
+The script gives you:
 
 - A throwaway database on the emulator, created and dropped by `aiospanner.testing`.
 - An async engine from a `spanner+aiospanner:///projects/.../instances/.../databases/...` URL.

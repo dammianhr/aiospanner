@@ -6,7 +6,7 @@ This page walks through a small FastAPI app on the aiospanner SQLAlchemy dialect
 --8<-- "examples/fastapi/app.py"
 ```
 
-aiospanner has no FastAPI integration: no dependencies, no settings classes, no middleware. The app uses the plain FastAPI pattern of a lifespan and a dependency, and you can use the same pattern with Starlette, Litestar or any other ASGI framework; [Other async frameworks and workers](../how-to/async-workloads.md) covers them. The `fastapi` extra of aiospanner only installs FastAPI and `pydantic-settings`.
+aiospanner has no FastAPI integration: no dependencies, no settings classes, no middleware. The app uses the plain FastAPI pattern of a lifespan and a dependency, and you can use the same pattern with Starlette, Litestar or any other ASGI framework; [Use aiospanner in other async applications](../how-to/async-workloads.md) covers them. The `fastapi` extra of aiospanner only installs FastAPI.
 
 ## Run it
 
@@ -62,8 +62,8 @@ Creating the engine in the lifespan keeps its whole life on the server's event l
 
 ## Keep a session factory on the app
 
-```python title="examples/fastapi/app.py" hl_lines="9-10"
---8<-- "examples/fastapi/app.py:52:66"
+```python title="examples/fastapi/app.py"
+--8<-- "examples/fastapi/app.py:60:61"
 ```
 
 `app.state.sessions` is an `async_sessionmaker` with `expire_on_commit=False`, so routes can read the attributes of an object after committing it. The counter route passes it to `run_transaction`.

@@ -64,7 +64,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await app.state.engine.dispose()
 ```
 
-[Use it in a web app](../tutorial/web-app.md) builds a full app on this pattern, and [Other async frameworks and workers](../how-to/async-workloads.md) shows it for Starlette, Litestar, aiohttp, queue workers and scripts.
+[Use it in a web app](../tutorial/web-app.md) builds a full app on this pattern, and [Use aiospanner in other async applications](../how-to/async-workloads.md) shows it for Starlette, Litestar, aiohttp, queue workers and scripts.
 
 ## Run queries at the same time
 

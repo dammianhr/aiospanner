@@ -156,7 +156,7 @@ nav:
           - Connect to Cloud Spanner: advanced/cloud.md
       - How-to recipes:
           - how-to/index.md
-          - Other async frameworks and workers: how-to/async-workloads.md
+          - Use aiospanner in other async applications: how-to/async-workloads.md
           - Measure vector recall: how-to/vector-recall.md
           - Migrate from sqlalchemy-spanner: how-to/migrate-sqlalchemy-spanner.md
       - Use with coding agents: agents.md
