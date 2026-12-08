@@ -164,6 +164,7 @@ nav:
           - Apply schema changes: how-to/schema-changes.md
           - Migrate from sqlalchemy-spanner: how-to/migrate-sqlalchemy-spanner.md
           - Migrate from the google-cloud-spanner client: how-to/migrate-google-cloud-spanner.md
+          - Troubleshoot an error: how-to/troubleshooting.md
       - Use with coding agents: agents.md
   - Reference:
       - reference/index.md

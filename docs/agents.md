@@ -76,7 +76,7 @@ Both are generated from these pages when the site is built.
 | `ConfigurationError` when the backend opens, about `SPANNER_EMULATOR_HOST` | The variable is set but `emulator_host` is not, or they differ | Unset the variable to reach Cloud Spanner, or make both name the same emulator |
 | `IntegrityError` with `partial_result` | A split mutation write failed part way | Rerun the load with `insert_or_update` |
 
-[Errors](advanced/errors.md) has the full hierarchy.
+[Errors](advanced/errors.md) has the full hierarchy, and [Troubleshoot an error](how-to/troubleshooting.md) maps a message to the page that explains it.
 
 ## Canonical snippets
 

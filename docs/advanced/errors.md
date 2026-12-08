@@ -1,6 +1,6 @@
 # Errors
 
-Every error that comes from Spanner is raised as a subclass of `aiospanner.Error`, whichever API you use. This page shows how the classes fit together, how they reach you through SQLAlchemy, and what to do about the errors you are most likely to see.
+Every error that comes from Spanner is raised as a subclass of `aiospanner.Error`, whichever API you use. This page shows how the classes fit together, how they reach you through SQLAlchemy, and what to do about the errors you are most likely to see. If you start from a message, [Troubleshoot an error](../how-to/troubleshooting.md) points to the right page.
 
 ## How the classes fit together
 
