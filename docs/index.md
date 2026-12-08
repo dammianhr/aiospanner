@@ -1,12 +1,14 @@
 # aiospanner
 
-<p class="lead"><strong>Async Cloud Spanner for Python: a SQLAlchemy 2.1 asyncio dialect, vector search and bulk writes, on the official client.</strong></p>
+<p class="lead"><strong>Unofficial async Cloud Spanner for Python: a SQLAlchemy 2.1 asyncio dialect, vector search and bulk writes, on the official client.</strong></p>
 
 ---
 
 **Documentation**: [dammianhr.github.io/aiospanner](https://dammianhr.github.io/aiospanner/)
 
 **Source code**: [github.com/dammianhr/aiospanner](https://github.com/dammianhr/aiospanner)
+
+aiospanner is an independent, unofficial project. It is not affiliated with, endorsed by or sponsored by Google. Cloud Spanner and Google Cloud are trademarks of Google LLC.
 
 ---
 
