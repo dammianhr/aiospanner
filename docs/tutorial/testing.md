@@ -102,9 +102,9 @@ The plugin has two fixtures:
 | Fixture | Scope | Gives you |
 |---|---|---|
 | `spanner_database_path` | Test | The path of a new, empty emulator database for this test |
-| `spanner_database_factory` | Session | An async function `create(ddl=())` that creates a database, optionally with a schema, and returns its path |
+| `spanner_database_factory` | Session | A `DatabaseFactory`: `await factory(ddl=())` creates a database, optionally with a schema, and returns its path |
 
-Both return an `aiospanner.DatabasePath`. Its string form is `projects/<project>/instances/<instance>/databases/<database>`, so it goes straight into an engine URL. The databases are dropped when the test session ends.
+Both return an `aiospanner.DatabasePath`. Its string form is `projects/<project>/instances/<instance>/databases/<database>`, so it goes straight into an engine URL. The database from `spanner_database_path` is dropped when its test ends; databases from `spanner_database_factory` are dropped when the test session ends.
 
 ### Run every test on both backends
 
@@ -129,6 +129,8 @@ Because every test gets its own database, tests do not see each other's rows:
 ```
 
 Use it for a schema written in DDL rather than SQLAlchemy models, or for several databases in one test.
+
+The emulator allows 100 databases per instance. If a fixture of yours creates a database for every test, drop it in the fixture's teardown with `await spanner_database_factory.drop(path)`, or a suite of more than about 100 such tests fails with `429 Too many databases for instance`.
 
 ## Create databases outside pytest
 

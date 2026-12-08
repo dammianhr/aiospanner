@@ -4,13 +4,22 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- `spanner_database_factory` yields a `DatabaseFactory`. It is still called as `await factory(ddl)`, and `await factory.drop(path)` drops a database at once, for fixtures that create a database for every test. Databases not dropped that way are still dropped at the end of the session.
+
+### Fixed
+
+- `force_index()` on an alias, such as `aliased(Singer)` or `table.alias("s")`, puts the hint between the table name and the alias: `singers@{FORCE_INDEX=idx} AS s`. Before, it rendered `singers AS s@{FORCE_INDEX=idx}`, which Spanner rejects with a syntax error.
+- The `spanner_database_path` fixture of the pytest plugin drops its database when the test ends. Before, every database waited for the end of the session, so a suite with more than about 100 database tests failed with `429 Too many databases for instance`: the emulator allows 100 databases per instance.
+
 ### Documentation
 
 - The documentation site is reorganized: a home page with a feature overview and a comparison with other Spanner libraries, a features page, an async concepts page, a ten-chapter tutorial, an advanced user guide, how-to recipes (other async frameworks and workers, vector recall, migrating from `sqlalchemy-spanner`), a reference page per module (now including the async DB-API, the backends, the Spanner types and the pytest plugin) and an alternatives page.
 - Every example in the documentation is a file under `docs_src/`, included in the pages and run by `tests/docs` against the emulator on both backends. The FastAPI example in `examples/fastapi` is covered by the same tests.
 - The site publishes `llms.txt` and `llms-full.txt`, and a page for coding agents lists the rules that prevent most bugs.
 - The site includes `SECURITY.md`. A workflow, `docs.yml`, builds it on every push to `main` and publishes it to GitHub Pages when the repository variable `PAGES_DEPLOY` is `true`.
-- `SECURITY.md` also lists `execute_sql()`, `execute_update()` and `batch_update()` of data API transactions among the APIs that take SQL as written, and the docstring of `force_index()` says to pass the table, not an alias.
+- `SECURITY.md` also lists `execute_sql()`, `execute_update()` and `batch_update()` of data API transactions among the APIs that take SQL as written.
 
 ## [0.1.0.dev3] - 2026-12-08
 

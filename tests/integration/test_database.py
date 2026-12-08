@@ -75,6 +75,7 @@ async def db(request: pytest.FixtureRequest, spanner_database_factory) -> AsyncI
     path = await spanner_database_factory(SCHEMA)
     async with Database.from_path(path, backend=request.param) as database:
         yield database
+    await spanner_database_factory.drop(path)
 
 
 def _row(i: int) -> tuple:
