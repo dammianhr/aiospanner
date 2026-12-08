@@ -185,6 +185,8 @@ nav:
   - About:
       - Alternatives and comparisons: about/alternatives.md
       - Brand: about/brand.md
+      - Contributing: https://github.com/dammianhr/aiospanner/blob/main/CONTRIBUTING.md
+      - Architecture: https://github.com/dammianhr/aiospanner/blob/main/ARCHITECTURE.md
       - "ADR-0001: Architecture": decisions/0001-architecture.md
       - "ADR-0002: Retry priority": decisions/0002-retry-priority.md
       - "ADR-0003: PostgreSQL dialect": decisions/0003-postgresql-dialect.md

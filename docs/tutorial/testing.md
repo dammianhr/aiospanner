@@ -145,4 +145,4 @@ The functions behind the fixtures are in `aiospanner.testing`: `create_database(
 - `spanner_database_path` gives each test an empty database; `spanner_database_factory` creates databases with a schema.
 - Parametrize an engine fixture with `["native", "threaded"]` to test both backends.
 
-That is the end of the tutorial. The [Advanced User Guide](../advanced/index.md) continues with backends, engine options, request priority, the async DB-API and the limits of the dialect.
+That is the end of the tutorial. Before you deploy, read [Connect to Cloud Spanner](../advanced/cloud.md). The [Advanced User Guide](../advanced/index.md) continues with backends, engine options, request priority, the async DB-API and the limits of the dialect.

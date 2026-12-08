@@ -61,6 +61,7 @@ All notable changes to this project are documented in this file. The format foll
 - The DB-API page includes its retry example from a tested script in `docs_src/` and no longer repeats the connection and cursor tables of the reference.
 - Two how-to recipes: apply schema changes (add a column and an index to a table that holds data, with a tested script) and migrate from the google-cloud-spanner client (a table of equivalent calls and the ones with no counterpart).
 - A Troubleshoot an error page lists the messages you can see, grouped by task, and links each to the page that explains it.
+- The Learn page is now Choose your path: six reading lists by kind of project and a table to choose between the ORM, Core, the data API and the DB-API. The home page puts the install and the first example before the feature list and ends with one card per path, and the README, features page, advanced guide and testing chapter link to the paths.
 
 ## [0.1.0.dev3] - 2026-12-08
 

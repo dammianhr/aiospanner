@@ -62,3 +62,5 @@ Everything aiospanner does, grouped by the job it helps with. Each item links to
 - **Two dependencies.** `google-cloud-spanner` and `sqlalchemy[asyncio]`. numpy, pytest and FastAPI (for the example app) are optional extras.
 - **Typed.** The package ships `py.typed` and passes `mypy --strict`.
 - **Spanner's own errors, translated.** Errors follow the PEP 249 hierarchy (`IntegrityError`, `ProgrammingError`, `OperationalError`...) with the client's exception kept as `__cause__`. See [Errors](advanced/errors.md).
+
+Not sure where to start? [Choose your path](learn/index.md) lists the pages to read for each kind of project.

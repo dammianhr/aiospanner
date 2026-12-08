@@ -14,31 +14,8 @@ aiospanner is an independent, unofficial project. It is not affiliated with, end
 
 aiospanner lets you use [Cloud Spanner](https://cloud.google.com/spanner) from asyncio code the same way you use PostgreSQL or MySQL with SQLAlchemy: `create_async_engine`, `AsyncSession`, the ORM, Core and reflection. Next to the dialect, it gives you what SQL is a poor fit for in Spanner: mutations split under the commit limits, `BatchWrite`, partitioned DML and schema changes. It also adds the parts Spanner apps need and other libraries leave to you: vector search, transaction retries and emulator fixtures for pytest.
 
-The key features are:
-
-- **Native async.** It runs on the asyncio client of `google-cloud-spanner`, so a query waits on the event loop, not in a thread. If that client misbehaves, switch to `ThreadedBackend` (the stable synchronous client in a bounded thread pool) by changing one URL option.
-- **Fits any asyncio app.** FastAPI, Starlette, Litestar, aiohttp, background workers and plain `asyncio.run` scripts. All connections of an engine share one Spanner client and gRPC channel, so a pooled connection costs a small object, not a network connection.
-- **SQLAlchemy 2.1, all of it.** Core, ORM, reflection, `INSERT ... THEN RETURN`, sequences, identity columns, and SQLModel models as they are.
-- **Vector search built in.** A `Vector(n)` column type, exact (KNN) and approximate (ANN) distance functions, `CREATE VECTOR INDEX` from `Index(...)`, vector index reflection and numpy arrays as query vectors. Wrong arguments fail before the query reaches Spanner.
-- **Retries that work with Spanner.** Spanner aborts transactions to resolve lock conflicts. `run_transaction` runs your unit of work again from the start, and each retry keeps the lock priority of the attempt it replaces.
-- **Bulk writes without hitting limits.** The data API splits large writes into commits under 80,000 mutations and 100 MiB, and runs `BatchWrite`, partitioned DML and DDL.
-- **Tests without a cloud project.** A pytest plugin creates and drops databases on the Spanner emulator. Vector indexes and ANN query rules work on the emulator too.
-- **Two dependencies.** `google-cloud-spanner` and `sqlalchemy[asyncio]`. Everything else is an optional extra.
-
 !!! warning "Status: experimental"
     Pre-release builds are published on [TestPyPI](https://test.pypi.org/project/aiospanner/), and the API can change between them. aiospanner has no FastAPI or Alembic integration. The [web app chapter](tutorial/web-app.md) shows the plain FastAPI pattern.
-
-## How it differs from other Spanner libraries
-
-| | aiospanner | `sqlalchemy-spanner` | `google-cloud-spanner` `AsyncClient` |
-|---|---|---|---|
-| asyncio | Native, with a threaded fallback | Synchronous | Native, marked experimental |
-| SQLAlchemy | 2.1 asyncio dialect | Synchronous dialect over `spanner_dbapi` | None |
-| Retry on abort | `run_transaction` reruns the unit of work, keeping lock priority | Statement replay with checksums in the DB-API | `run_in_transaction` on the client, without SQLAlchemy |
-| Vector search | `Vector` type, distance functions, vector index DDL and reflection | No vector types | Raw SQL |
-| Install-time dependencies | Spanner client and SQLAlchemy | Also requires Alembic | Spanner client |
-
-[Alternatives and comparisons](about/alternatives.md) explains each row and when another library is the better fit.
 
 ## Requirements
 
@@ -139,27 +116,62 @@ Two Spanner behaviors differ from other databases and shape how you use aiospann
 - A SQLAlchemy connection opens a read-write transaction by default, and its reads take locks. Use a [read-only connection](tutorial/reads.md) for work that only reads.
 - Spanner aborts read-write transactions to resolve lock conflicts and expects you to run them again. Wrap units of work in [`run_transaction`](tutorial/transactions.md).
 
+## Key features
+
+- **Native async.** It runs on the asyncio client of `google-cloud-spanner`, so a query waits on the event loop, not in a thread. If that client misbehaves, switch to `ThreadedBackend` (the stable synchronous client in a bounded thread pool) by changing one URL option.
+- **Fits any asyncio app.** FastAPI, Starlette, Litestar, aiohttp, background workers and plain `asyncio.run` scripts. All connections of an engine share one Spanner client and gRPC channel, so a pooled connection costs a small object, not a network connection.
+- **SQLAlchemy 2.1, all of it.** Core, ORM, reflection, `INSERT ... THEN RETURN`, sequences, identity columns, and SQLModel models as they are.
+- **Vector search built in.** A `Vector(n)` column type, exact (KNN) and approximate (ANN) distance functions, `CREATE VECTOR INDEX` from `Index(...)`, vector index reflection and numpy arrays as query vectors. Wrong arguments fail before the query reaches Spanner.
+- **Retries that work with Spanner.** Spanner aborts transactions to resolve lock conflicts. `run_transaction` runs your unit of work again from the start, and each retry keeps the lock priority of the attempt it replaces.
+- **Bulk writes without hitting limits.** The data API splits large writes into commits under 80,000 mutations and 100 MiB, and runs `BatchWrite`, partitioned DML and DDL.
+- **Tests without a cloud project.** A pytest plugin creates and drops databases on the Spanner emulator. Vector indexes and ANN query rules work on the emulator too.
+- **Two dependencies.** `google-cloud-spanner` and `sqlalchemy[asyncio]`. Everything else is an optional extra.
+
+## How it differs from other Spanner libraries
+
+| | aiospanner | `sqlalchemy-spanner` | `google-cloud-spanner` `AsyncClient` |
+|---|---|---|---|
+| asyncio | Native, with a threaded fallback | Synchronous | Native, marked experimental |
+| SQLAlchemy | 2.1 asyncio dialect | Synchronous dialect over `spanner_dbapi` | None |
+| Retry on abort | `run_transaction` reruns the unit of work, keeping lock priority | Statement replay with checksums in the DB-API | `run_in_transaction` on the client, without SQLAlchemy |
+| Vector search | `Vector` type, distance functions, vector index DDL and reflection | No vector types | Raw SQL |
+| Install-time dependencies | Spanner client and SQLAlchemy | Also requires Alembic | Spanner client |
+
+[Alternatives and comparisons](about/alternatives.md) explains each row and when another library is the better fit.
+
 ## Where next
+
+Pick the path that fits you; [Choose your path](learn/index.md) lists the pages of each in order.
 
 <div class="grid cards" markdown>
 
-- :material-school: **[Tutorial - User Guide](tutorial/index.md)**
+- :material-application-braces: **[Build an app with the ORM](learn/index.md#build-an-asyncio-app-with-the-orm)**
 
-    Ten chapters, from the first query to a web app and its tests. Every example is a file you can run.
+    Async and Spanner, then the tutorial from the first query to a web app and its tests.
 
-- :material-sync: **[Async and Spanner](learn/async.md)**
+- :material-database-search: **[Learn SQLAlchemy, not Spanner](learn/index.md#learn-sqlalchemy-not-spanner)**
 
-    When async helps, how the event loop and the two backends fit together, and the rules that follow.
+    What Spanner does differently: transactions, keys, limits and types.
 
-- :material-cog: **[Advanced User Guide](advanced/index.md)**
+- :material-swap-horizontal: **[Move from another Spanner library](learn/index.md#move-from-another-spanner-library)**
 
-    Backends, pool and engine options, isolation, request tags, the data API and the DB-API in depth.
+    Recipes for `sqlalchemy-spanner` and the synchronous `google-cloud-spanner` client.
 
-- :material-robot: **[Use with coding agents](agents.md)**
+- :material-table-arrow-right: **[Use the data API or the DB-API](learn/index.md#use-the-data-api-or-the-db-api-without-the-orm)**
 
-    The rules that prevent most bugs, on one page, and `llms.txt` for tools that read docs.
+    Bulk writes, partitioned DML and a PEP 249 connection, without the ORM.
+
+- :material-vector-line: **[Search by vector similarity](learn/index.md#search-by-vector-similarity)**
+
+    The `Vector` column, distance functions and vector indexes.
+
+- :material-book-open-variant: **[Reference](reference/index.md)**
+
+    Options, type mapping, schema options and the Python API.
 
 </div>
+
+Also: [Advanced User Guide](advanced/index.md), [How-to recipes](how-to/index.md), [Test with the emulator](tutorial/testing.md), [Use with coding agents](agents.md) and [how to contribute](https://github.com/dammianhr/aiospanner/blob/main/CONTRIBUTING.md).
 
 ## License
 
