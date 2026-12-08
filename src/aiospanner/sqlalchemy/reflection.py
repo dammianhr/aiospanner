@@ -17,6 +17,16 @@ Mapping to SQLAlchemy concepts:
 - Indexes that Spanner manages to back foreign keys are not reported.
 - Vector and search indexes are not reported by ``get_indexes``; use
   :meth:`SpannerReflectionMixin.get_vector_indexes`.
+
+The PostgreSQL dialect reuses every query. ``INFORMATION_SCHEMA`` has the same
+tables in both dialects, and PostgreSQL folds the unquoted upper-case names to
+the lower-case ones it stores. The class attributes and small methods of
+:class:`SpannerReflectionMixin` hold what differs: the schema name (``''`` or
+``public``), array membership (``IN UNNEST`` or ``= ANY``), ``YES``/``NO``
+strings instead of booleans, the type syntax and the vector index type. Two
+PostgreSQL limits: ``IS_NULL_FILTERED`` is always ``NO``, so a unique index
+that the dialect creates for a unique constraint is reported as a unique index
+only, and the ``WHERE`` of a partial index is not reported.
 """
 
 from __future__ import annotations
@@ -34,7 +44,12 @@ from sqlalchemy.engine.reflection import ReflectionDefaults
 
 from aiospanner.sqlalchemy import types as spanner_types
 
-__all__ = ["SpannerReflectionMixin", "parse_spanner_type"]
+__all__ = [
+    "SpannerReflectionMixin",
+    "parse_pg_row_deletion",
+    "parse_pg_spanner_type",
+    "parse_spanner_type",
+]
 
 _SCALARS: dict[str, Any] = {
     "INT64": spanner_types.INT64,
@@ -53,6 +68,21 @@ _NOT_NULL_CHECK = "CK_IS_NOT_NULL_"
 _ROW_DELETION = re.compile(
     r"OLDER_THAN\(\s*`?(\w+)`?\s*,\s*INTERVAL\s+(\d+)\s+DAY\s*\)", re.IGNORECASE
 )
+_PG_ROW_DELETION = re.compile(r"INTERVAL\s+'([^']*)'\s+ON\s+\"?(\w+)\"?", re.IGNORECASE)
+_PG_INTERVAL_PART = re.compile(r"(\d+)\s+(WEEK|DAY)S?", re.IGNORECASE)
+_PG_SCALARS: dict[str, Any] = {
+    "bigint": spanner_types.INT64,
+    "double precision": spanner_types.FLOAT64,
+    "real": spanner_types.FLOAT32,
+    "numeric": spanner_types.NUMERIC,
+    "boolean": spanner_types.BOOL,
+    "date": spanner_types.DATE,
+    "timestamp with time zone": spanner_types.TIMESTAMP,
+    "jsonb": spanner_types.JSON,
+    "uuid": spanner_types.UUID,
+}
+_PG_SIZED = re.compile(r"^(character varying|bytea|text)(?:\((\d+)\))?$")
+_PG_VECTOR = re.compile(r"^(real|double precision)\[\]\s+vector length\s+(\d+)$")
 
 
 def parse_spanner_type(spanner_type: str) -> sqltypes.TypeEngine[Any]:
@@ -87,8 +117,94 @@ def parse_spanner_type(spanner_type: str) -> sqltypes.TypeEngine[Any]:
     return sqltypes.NullType()
 
 
+def parse_pg_row_deletion(policy: str) -> tuple[str, int] | None:
+    """Parse a PostgreSQL-dialect ``ROW_DELETION_POLICY_EXPRESSION``.
+
+    Args:
+        policy: For example ``INTERVAL '7 DAYS' ON created``. Spanner reports
+            the interval normalized, so 30 days read ``4 WEEKS 2 DAYS``.
+
+    Returns:
+        ``(column, days)``, or ``None`` if the interval uses other units.
+    """
+    match = _PG_ROW_DELETION.search(policy)
+    if match is None:
+        return None
+    interval = match.group(1)
+    parts = _PG_INTERVAL_PART.findall(interval)
+    if not parts or _PG_INTERVAL_PART.sub("", interval).strip():
+        return None
+    days = sum(int(count) * (7 if unit.upper() == "WEEK" else 1) for count, unit in parts)
+    return match.group(2), days
+
+
+def parse_pg_spanner_type(spanner_type: str) -> sqltypes.TypeEngine[Any]:
+    """Convert a PostgreSQL-dialect ``SPANNER_TYPE`` value to a SQLAlchemy type.
+
+    Args:
+        spanner_type: For example ``bigint``, ``character varying(20)``,
+            ``timestamp with time zone``, ``real[]`` or
+            ``real[] vector length 768``. A vector column is also accepted in
+            the GoogleSQL form that the emulator reports for it,
+            ``ARRAY<FLOAT32>(vector_length=>768)``.
+
+    Returns:
+        The SQLAlchemy type, or ``NullType`` (with a warning) for unknown types.
+    """
+    value = spanner_type.strip()
+    scalar = _PG_SCALARS.get(value)
+    if scalar is not None:
+        return scalar()  # type: ignore[no-any-return]
+    if value.startswith("ARRAY<"):
+        return parse_spanner_type(value)
+    vector = _PG_VECTOR.match(value)
+    if vector:
+        return spanner_types.Vector(
+            int(vector.group(2)), "FLOAT32" if vector.group(1) == "real" else "FLOAT64"
+        )
+    sized = _PG_SIZED.match(value)
+    if sized:
+        kind, length = sized.group(1), sized.group(2)
+        if kind == "bytea":
+            return spanner_types.BYTES(None)
+        return spanner_types.STRING(None if length is None else int(length))
+    if value.endswith("[]"):
+        return spanner_types.ARRAY(parse_pg_spanner_type(value[:-2]))
+    util.warn(f"did not recognize Spanner type {spanner_type!r}")
+    return sqltypes.NullType()
+
+
 class SpannerReflectionMixin:
-    """Reflection methods mixed into :class:`~aiospanner.sqlalchemy.dialect.SpannerDialect`."""
+    """Reflection methods mixed into :class:`~aiospanner.sqlalchemy.dialect.SpannerDialect`.
+
+    The class attributes and the ``_in_names``/``_flag``/``_parse_*`` methods are
+    the hooks the PostgreSQL dialect overrides.
+    """
+
+    # SQL text of the default schema: a literal of this module, never user input.
+    _schema = "''"
+    _vector_index_type = "VECTOR"
+    # ``SPANNER_IS_MANAGED`` is a BOOL in GoogleSQL and a YES/NO string in PostgreSQL.
+    _not_managed = "NOT i.SPANNER_IS_MANAGED"
+    # ``INFORMATION_SCHEMA.SEQUENCES`` names its columns differently per dialect.
+    _sequence_schema, _sequence_name = "SCHEMA", "NAME"
+
+    @staticmethod
+    def _in_names(column: str, parameter: str = "names") -> str:
+        return f"{column} IN UNNEST(:{parameter})"
+
+    @staticmethod
+    def _flag(value: Any) -> bool:
+        return bool(value)
+
+    @staticmethod
+    def _parse_type(spanner_type: str) -> sqltypes.TypeEngine[Any]:
+        return parse_spanner_type(spanner_type)
+
+    @staticmethod
+    def _parse_row_deletion(policy: str) -> tuple[str, int] | None:
+        match = _ROW_DELETION.search(policy)
+        return (match.group(1), int(match.group(2))) if match else None
 
     def _query(self, connection: Any, sql: str, params: dict[str, Any] | None = None) -> list[Any]:
         statement = text(sql).execution_options(single_use_read=True)
@@ -98,7 +214,8 @@ class SpannerReflectionMixin:
         rows = self._query(
             connection,
             "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES "
-            "WHERE TABLE_SCHEMA = '' AND TABLE_TYPE = :table_type ORDER BY TABLE_NAME",
+            f"WHERE TABLE_SCHEMA = {self._schema} AND TABLE_TYPE = :table_type "
+            "ORDER BY TABLE_NAME",
             {"table_type": table_type},
         )
         return [row[0] for row in rows]
@@ -121,7 +238,7 @@ class SpannerReflectionMixin:
         rows = self._query(
             connection,
             "SELECT VIEW_DEFINITION FROM INFORMATION_SCHEMA.VIEWS "
-            "WHERE TABLE_SCHEMA = '' AND TABLE_NAME = :name",
+            f"WHERE TABLE_SCHEMA = {self._schema} AND TABLE_NAME = :name",
             {"name": view_name},
         )
         if not rows:
@@ -138,7 +255,7 @@ class SpannerReflectionMixin:
         rows = self._query(
             connection,
             "SELECT 1 FROM INFORMATION_SCHEMA.TABLES "
-            "WHERE TABLE_SCHEMA = '' AND TABLE_NAME = :name",
+            f"WHERE TABLE_SCHEMA = {self._schema} AND TABLE_NAME = :name",
             {"name": table_name},
         )
         return bool(rows)
@@ -155,7 +272,7 @@ class SpannerReflectionMixin:
         """Return whether an index exists on a table."""
         rows = self._query(
             connection,
-            "SELECT 1 FROM INFORMATION_SCHEMA.INDEXES WHERE TABLE_SCHEMA = '' "
+            f"SELECT 1 FROM INFORMATION_SCHEMA.INDEXES WHERE TABLE_SCHEMA = {self._schema} "
             "AND TABLE_NAME = :table AND INDEX_NAME = :name",
             {"table": table_name, "name": index_name},
         )
@@ -168,7 +285,8 @@ class SpannerReflectionMixin:
         """Return whether a sequence exists."""
         rows = self._query(
             connection,
-            "SELECT 1 FROM INFORMATION_SCHEMA.SEQUENCES WHERE SCHEMA = '' AND NAME = :name",
+            "SELECT 1 FROM INFORMATION_SCHEMA.SEQUENCES "
+            f"WHERE {self._sequence_schema} = {self._schema} AND {self._sequence_name} = :name",
             {"name": sequence_name},
         )
         return bool(rows)
@@ -180,7 +298,8 @@ class SpannerReflectionMixin:
         """Return the sequences of the default schema."""
         rows = self._query(
             connection,
-            "SELECT NAME FROM INFORMATION_SCHEMA.SEQUENCES WHERE SCHEMA = '' ORDER BY NAME",
+            f"SELECT {self._sequence_name} FROM INFORMATION_SCHEMA.SEQUENCES "
+            f"WHERE {self._sequence_schema} = {self._schema} ORDER BY {self._sequence_name}",
         )
         return [row[0] for row in rows]
 
@@ -225,15 +344,15 @@ class SpannerReflectionMixin:
             connection,
             "SELECT TABLE_NAME, COLUMN_NAME, SPANNER_TYPE, IS_NULLABLE, COLUMN_DEFAULT, "
             "GENERATION_EXPRESSION, IS_STORED, IS_IDENTITY "
-            "FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = '' "
-            "AND TABLE_NAME IN UNNEST(:names) ORDER BY TABLE_NAME, ORDINAL_POSITION",
+            f"FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = {self._schema} "
+            f"AND {self._in_names('TABLE_NAME')} ORDER BY TABLE_NAME, ORDINAL_POSITION",
             {"names": names},
         )
         result: dict[tuple[str | None, str], list[dict[str, Any]]] = {(None, n): [] for n in names}
         for table, column, spanner_type, nullable, default, generated, stored, identity in rows:
             info: dict[str, Any] = {
                 "name": column,
-                "type": parse_spanner_type(spanner_type),
+                "type": self._parse_type(spanner_type),
                 "nullable": nullable == "YES",
                 "default": default,
                 "autoincrement": identity == "YES",
@@ -267,8 +386,8 @@ class SpannerReflectionMixin:
             "JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE AS kcu "
             "ON kcu.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA "
             "AND kcu.CONSTRAINT_NAME = tc.CONSTRAINT_NAME "
-            "WHERE tc.TABLE_SCHEMA = '' AND tc.CONSTRAINT_TYPE = 'PRIMARY KEY' "
-            "AND tc.TABLE_NAME IN UNNEST(:names) ORDER BY tc.TABLE_NAME, kcu.ORDINAL_POSITION",
+            f"WHERE tc.TABLE_SCHEMA = {self._schema} AND tc.CONSTRAINT_TYPE = 'PRIMARY KEY' "
+            f"AND {self._in_names('tc.TABLE_NAME')} ORDER BY tc.TABLE_NAME, kcu.ORDINAL_POSITION",
             {"names": names},
         )
         result: dict[tuple[str | None, str], dict[str, Any]] = {
@@ -309,8 +428,8 @@ class SpannerReflectionMixin:
             "ON ref.CONSTRAINT_SCHEMA = rc.UNIQUE_CONSTRAINT_SCHEMA "
             "AND ref.CONSTRAINT_NAME = rc.UNIQUE_CONSTRAINT_NAME "
             "AND ref.ORDINAL_POSITION = kcu.POSITION_IN_UNIQUE_CONSTRAINT "
-            "WHERE tc.TABLE_SCHEMA = '' AND tc.CONSTRAINT_TYPE = 'FOREIGN KEY' "
-            "AND tc.TABLE_NAME IN UNNEST(:names) "
+            f"WHERE tc.TABLE_SCHEMA = {self._schema} AND tc.CONSTRAINT_TYPE = 'FOREIGN KEY' "
+            f"AND {self._in_names('tc.TABLE_NAME')} "
             "ORDER BY tc.TABLE_NAME, tc.CONSTRAINT_NAME, kcu.ORDINAL_POSITION",
             {"names": names},
         )
@@ -319,8 +438,8 @@ class SpannerReflectionMixin:
             entry = grouped.get((table, constraint))
             if entry is None:
                 options: dict[str, Any] = {}
-                if delete_rule and delete_rule.upper() == "CASCADE":
-                    options["ondelete"] = "CASCADE"
+                if delete_rule and delete_rule.upper() in ("CASCADE", "SET NULL"):
+                    options["ondelete"] = delete_rule.upper()
                 dialect_options = {}
                 if enforced == "NO":
                     dialect_options["spanner_not_enforced"] = True
@@ -352,9 +471,10 @@ class SpannerReflectionMixin:
             "JOIN INFORMATION_SCHEMA.INDEX_COLUMNS AS ic "
             "ON ic.TABLE_SCHEMA = i.TABLE_SCHEMA AND ic.TABLE_NAME = i.TABLE_NAME "
             "AND ic.INDEX_NAME = i.INDEX_NAME "
-            "WHERE i.TABLE_SCHEMA = '' AND i.INDEX_TYPE IN UNNEST(:types) "
-            "AND NOT i.SPANNER_IS_MANAGED "
-            "AND i.TABLE_NAME IN UNNEST(:names) "
+            f"WHERE i.TABLE_SCHEMA = {self._schema} "
+            f"AND {self._in_names('i.INDEX_TYPE', 'types')} "
+            f"AND {self._not_managed} "
+            f"AND {self._in_names('i.TABLE_NAME')} "
             "ORDER BY i.TABLE_NAME, i.INDEX_NAME, ic.ORDINAL_POSITION",
             {"names": names, "types": list(index_types)},
         )
@@ -393,13 +513,13 @@ class SpannerReflectionMixin:
                 entry = grouped[(table, index)] = {
                     "name": index,
                     "column_names": [],
-                    "unique": bool(unique),
+                    "unique": self._flag(unique),
                     "column_sorting": {},
                     "dialect_options": {},
                     "_storing": [],
-                    "_null_filtered": bool(null_filtered),
+                    "_null_filtered": self._flag(null_filtered),
                 }
-                if null_filtered:
+                if entry["_null_filtered"]:
                     entry["dialect_options"]["spanner_null_filtered"] = True
                 if parent:
                     entry["dialect_options"]["spanner_interleave_in"] = parent
@@ -493,8 +613,8 @@ class SpannerReflectionMixin:
             "JOIN INFORMATION_SCHEMA.CHECK_CONSTRAINTS AS cc "
             "ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA "
             "AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME "
-            "WHERE tc.TABLE_SCHEMA = '' AND tc.CONSTRAINT_TYPE = 'CHECK' "
-            "AND tc.TABLE_NAME IN UNNEST(:names) ORDER BY tc.TABLE_NAME, tc.CONSTRAINT_NAME",
+            f"WHERE tc.TABLE_SCHEMA = {self._schema} AND tc.CONSTRAINT_TYPE = 'CHECK' "
+            f"AND {self._in_names('tc.TABLE_NAME')} ORDER BY tc.TABLE_NAME, tc.CONSTRAINT_NAME",
             {"names": names},
         )
         result: dict[tuple[str | None, str], list[dict[str, Any]]] = {(None, n): [] for n in names}
@@ -522,8 +642,8 @@ class SpannerReflectionMixin:
             connection,
             "SELECT TABLE_NAME, PARENT_TABLE_NAME, ON_DELETE_ACTION, "
             "ROW_DELETION_POLICY_EXPRESSION "
-            "FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = '' "
-            "AND TABLE_NAME IN UNNEST(:names)",
+            f"FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = {self._schema} "
+            f"AND {self._in_names('TABLE_NAME')}",
             {"names": names},
         )
         result: dict[tuple[str | None, str], dict[str, Any]] = {(None, n): {} for n in names}
@@ -534,9 +654,9 @@ class SpannerReflectionMixin:
                 if on_delete and on_delete.upper() == "CASCADE":
                     options["spanner_interleave_on_delete_cascade"] = True
             if policy:
-                match = _ROW_DELETION.search(policy)
-                if match:
-                    options["spanner_row_deletion_policy"] = (match.group(1), int(match.group(2)))
+                parsed = self._parse_row_deletion(policy)
+                if parsed:
+                    options["spanner_row_deletion_policy"] = parsed
             result[(None, table)] = options
         return result.items()
 
@@ -611,7 +731,7 @@ class SpannerReflectionMixin:
         """
         grouped: dict[str, dict[str, Any]] = {}
         for _, index, _, _, _, column, position, _, _ in self._index_rows(
-            connection, [table_name], ("VECTOR",)
+            connection, [table_name], (self._vector_index_type,)
         ):
             entry = grouped.setdefault(index, {"name": index, "column_names": [], "storing": []})
             entry["column_names" if position is not None else "storing"].append(column)

@@ -78,9 +78,9 @@ A Spanner database can use the PostgreSQL dialect instead of GoogleSQL. PostgreS
 
 **What it does well.** You reuse PostgreSQL drivers and tools.
 
-**What aiospanner does differently.** aiospanner targets **GoogleSQL** databases only. It renders GoogleSQL (`@param` binds, backtick quoting, `THEN RETURN`) and talks to Spanner directly, with no proxy to run.
+**What aiospanner does differently.** aiospanner renders GoogleSQL by default (`@param` binds, backtick quoting, `THEN RETURN`) and PostgreSQL-dialect SQL with `?dialect=postgresql` (`$1` binds, double quotes, `RETURNING`). It talks to Spanner directly, with no proxy to run. See [PostgreSQL-dialect databases](../advanced/postgresql.md).
 
-**Pick it instead** if your database uses the PostgreSQL dialect.
+**Pick it instead** if your application is not Python, or if you want a PostgreSQL driver's own features, such as `COPY` or `LISTEN`, which Spanner does not offer through aiospanner.
 
 ## Summary
 
@@ -91,4 +91,5 @@ A Spanner database can use the PostgreSQL dialect instead of GoogleSQL. PostgreS
 | Bulk loads that respect the commit limits, from async code | aiospanner's data API |
 | Synchronous SQLAlchemy, or Alembic migrations | `sqlalchemy-spanner` |
 | Synchronous code, admin APIs or change streams | `google-cloud-spanner` |
-| A PostgreSQL-dialect database | PGAdapter with a PostgreSQL driver |
+| A PostgreSQL-dialect database from Python | aiospanner with `?dialect=postgresql` |
+| A PostgreSQL-dialect database from another language or tool | PGAdapter with a PostgreSQL driver |

@@ -10,6 +10,12 @@ be used directly::
     await cur.execute("SELECT @x AS x", {"x": 1})
     print(await cur.fetchall())
     await conn.close()
+
+On a PostgreSQL-dialect database (``dialect="postgresql"``) the parameters are
+``$1``, ``$2``, and a cursor takes a sequence or a mapping keyed ``p1``, ``p2``::
+
+    conn = await dbapi.connect(path="projects/p/instances/i/databases/d", dialect="postgresql")
+    await conn.cursor().execute("SELECT $1 AS x", (1,))
 """
 
 from __future__ import annotations

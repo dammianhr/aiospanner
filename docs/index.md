@@ -41,7 +41,7 @@ The key features are:
 ## Requirements
 
 - Python 3.11 or later.
-- A Cloud Spanner database that uses the GoogleSQL dialect, or the [Spanner emulator](https://cloud.google.com/spanner/docs/emulator) in Docker for local work and tests.
+- A Cloud Spanner database that uses the GoogleSQL dialect or, with [`?dialect=postgresql`](advanced/postgresql.md), the PostgreSQL dialect, or the [Spanner emulator](https://cloud.google.com/spanner/docs/emulator) in Docker for local work and tests.
 
 ## Install
 

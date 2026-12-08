@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import functools
 from typing import Any, TypeVar
 
 from sqlalchemy import exc
 from sqlalchemy.sql import Select
-from sqlalchemy.sql.compiler import IdentifierPreparer
 from sqlalchemy.sql.expression import FromClause
 
 __all__ = ["force_index", "statement_hint"]
@@ -18,10 +16,11 @@ S = TypeVar("S", bound=Select[Any])
 def force_index(statement: S, table: FromClause, index: str) -> S:
     """Add ``@{FORCE_INDEX=index}`` to a table in a SELECT.
 
-    The index name is quoted like any other identifier, so a reserved word or
-    a name with unusual characters cannot change the statement. On an alias
-    of a table, such as ``aliased(Singer)`` or ``table.alias("s")``, the hint
-    goes after the table name: ``singers@{FORCE_INDEX=idx} AS s``.
+    The compiler quotes the index name like any other identifier, with the
+    quoting of the dialect it compiles for, so a reserved word or a name with
+    unusual characters cannot change the statement. On an alias of a table,
+    such as ``aliased(Singer)`` or ``table.alias("s")``, the hint goes after
+    the table name: ``singers@{FORCE_INDEX=idx} AS s``.
 
     Args:
         statement: The SELECT.
@@ -29,7 +28,9 @@ def force_index(statement: S, table: FromClause, index: str) -> S:
         index: Index name, or ``_BASE_TABLE`` to force a base table scan.
 
     Returns:
-        A new SELECT with the hint, rendered only by the Spanner dialect.
+        A new SELECT with the hint, rendered only by the Spanner dialect
+    (``table@{FORCE_INDEX=index}`` in GoogleSQL, ``table /*@ FORCE_INDEX=index */``
+    in PostgreSQL).
 
     Raises:
         sqlalchemy.exc.ArgumentError: If ``index`` is empty.
@@ -37,8 +38,8 @@ def force_index(statement: S, table: FromClause, index: str) -> S:
     if not index:
         raise exc.ArgumentError("force_index() needs an index name")
     # SQLAlchemy formats table hints with %, so a literal % is doubled.
-    quoted = _preparer().quote(index).replace("%", "%%")
-    return statement.with_hint(table, f"FORCE_INDEX={quoted}", dialect_name="spanner")
+    raw = index.replace("%", "%%")
+    return statement.with_hint(table, f"FORCE_INDEX={raw}", dialect_name="spanner")
 
 
 def statement_hint(statement: S, hint: str) -> S:
@@ -55,11 +56,3 @@ def statement_hint(statement: S, hint: str) -> S:
         A new SELECT with the hint, rendered only by the Spanner dialect.
     """
     return statement.with_statement_hint(hint, dialect_name="spanner")
-
-
-@functools.cache
-def _preparer() -> IdentifierPreparer:
-    # Imported here: the dialect module imports this package.
-    from aiospanner.sqlalchemy.dialect import SpannerDialect
-
-    return SpannerDialect().identifier_preparer

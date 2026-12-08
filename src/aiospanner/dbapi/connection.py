@@ -47,6 +47,33 @@ IsolationLevel = Literal["serializable", "repeatable_read"]
 _BATCH_DML_CHUNK = 500
 
 
+def _named_parameters(
+    parameters: Mapping[str, Any] | Sequence[Any] | None, dialect: str
+) -> dict[str, Any]:
+    """Return the parameters of a statement by name.
+
+    A PostgreSQL-dialect statement refers to its parameters as ``$1``, ``$2``...,
+    which Spanner receives under the names ``p1``, ``p2``...: a sequence is
+    numbered that way.
+
+    Raises:
+        ProgrammingError: For a sequence on a GoogleSQL database, or for
+            anything else that is not a mapping or a sequence.
+    """
+    if parameters is None:
+        return {}
+    if isinstance(parameters, Mapping):
+        return dict(parameters)
+    if dialect == "postgresql":
+        if isinstance(parameters, Sequence) and not isinstance(parameters, str | bytes | bytearray):
+            return {f"p{position}": value for position, value in enumerate(parameters, 1)}
+        raise ProgrammingError(
+            "pass the parameters of a PostgreSQL-dialect statement as a sequence, "
+            "or as a mapping with the keys p1, p2..."
+        )
+    raise ProgrammingError("aiospanner uses named parameters: pass a mapping")
+
+
 class AsyncConnection:
     """An async DB-API connection to one Spanner database.
 
@@ -93,6 +120,12 @@ class AsyncConnection:
     def backend(self) -> Backend:
         """The backend this connection runs on."""
         return self._backend
+
+    @property
+    def dialect(self) -> str:
+        """The SQL dialect of the database: ``"googlesql"`` or ``"postgresql"``."""
+        config = getattr(self._backend, "config", None)
+        return str(getattr(config, "dialect", "googlesql"))
 
     @property
     def in_transaction(self) -> bool:
@@ -360,31 +393,36 @@ class AsyncCursor:
         self._rows = collections.deque(result.rows)
         self.rowcount = result.row_count if result.row_count is not None else len(result.rows)
 
-    async def execute(self, operation: str, parameters: Mapping[str, Any] | None = None) -> None:
+    async def execute(
+        self, operation: str, parameters: Mapping[str, Any] | Sequence[Any] | None = None
+    ) -> None:
         """Execute a statement.
 
         Args:
-            operation: SQL with ``@name`` parameters.
-            parameters: Parameter values by name.
+            operation: SQL with ``@name`` parameters, or ``$1``, ``$2``...
+                on a PostgreSQL-dialect database.
+            parameters: Parameter values by name. On a PostgreSQL-dialect
+                database a mapping uses the keys ``p1``, ``p2``..., and a
+                sequence is numbered in that way.
 
         Raises:
-            ProgrammingError: For positional parameters, DML or DDL on a
-                read-only connection, or DDL after DML in one transaction.
+            ProgrammingError: For positional parameters on a GoogleSQL database,
+                DML or DDL on a read-only connection, or DDL after DML in one
+                transaction.
             TransactionAbortedError: When Spanner aborts the transaction.
         """
         conn = self._connection
         conn._check_open()
         types, request_tag, kind, single_use = self._take_statement_state()
-        if parameters is not None and not isinstance(parameters, Mapping):
-            raise ProgrammingError("aiospanner uses named parameters: pass a mapping")
-        params = dict(parameters) if parameters else None
-        kind = kind or classify(operation)
+        dialect = conn.dialect
+        params = _named_parameters(parameters, dialect) or None
+        kind = kind or classify(operation, dialect)
         backend = conn.backend
 
         if kind is StatementKind.DDL:
             if conn.read_only:
                 raise ProgrammingError("a read-only connection cannot run DDL")
-            statements = split_statements(operation)
+            statements = split_statements(operation, dialect)
             if conn.autocommit:
                 await conn.flush_ddl()
                 await backend.update_ddl(statements)
@@ -445,7 +483,7 @@ class AsyncCursor:
             self.rowcount = result.row_count if result.row_count is not None else -1
 
     async def executemany(
-        self, operation: str, seq_of_parameters: Sequence[Mapping[str, Any]]
+        self, operation: str, seq_of_parameters: Sequence[Mapping[str, Any] | Sequence[Any]]
     ) -> None:
         """Execute a statement once per parameter set.
 
@@ -453,13 +491,16 @@ class AsyncCursor:
         statements; anything else runs statement by statement.
 
         Args:
-            operation: SQL with ``@name`` parameters.
-            seq_of_parameters: One mapping of parameter values per execution.
+            operation: SQL with ``@name`` parameters, or ``$1``, ``$2``... on a
+                PostgreSQL-dialect database.
+            seq_of_parameters: One mapping (or, on a PostgreSQL-dialect
+                database, sequence) of parameter values per execution.
         """
         conn = self._connection
         conn._check_open()
         types, request_tag, kind, _ = self._take_statement_state()
-        kind = kind or classify(operation)
+        dialect = conn.dialect
+        kind = kind or classify(operation, dialect)
         if kind is not StatementKind.DML:
             total = 0
             rows: list[tuple[Any, ...]] = []
@@ -476,7 +517,9 @@ class AsyncCursor:
         if conn.read_only:
             raise ProgrammingError("a read-only transaction cannot run DML")
         await conn.flush_ddl()
-        statements = [Statement(operation, dict(p), types) for p in seq_of_parameters]
+        statements = [
+            Statement(operation, _named_parameters(p, dialect), types) for p in seq_of_parameters
+        ]
         if not statements:
             self.rowcount = 0
             return

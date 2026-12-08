@@ -10,9 +10,11 @@ class FakeEmulator:
         self.live: list[DatabasePath] = []
         self.failing_drops = 0
         self.count = 0
+        self.dialects: list[str] = []
 
-    async def create(self, ddl=()) -> DatabasePath:
+    async def create(self, ddl=(), dialect="googlesql") -> DatabasePath:
         self.count += 1
+        self.dialects.append(dialect)
         path = DatabasePath("p", "i", f"t{self.count}")
         self.live.append(path)
         return path
@@ -30,6 +32,13 @@ def emulator(monkeypatch: pytest.MonkeyPatch) -> FakeEmulator:
     monkeypatch.setattr(pytest_plugin, "create_database", fake.create)
     monkeypatch.setattr(pytest_plugin, "drop_database", fake.drop)
     return fake
+
+
+async def test_dialect_reaches_the_emulator(emulator: FakeEmulator) -> None:
+    factory = DatabaseFactory()
+    await factory()
+    await factory(dialect="postgresql")
+    assert emulator.dialects == ["googlesql", "postgresql"]
 
 
 async def test_drop_frees_the_database_at_once(emulator: FakeEmulator) -> None:

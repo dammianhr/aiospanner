@@ -103,7 +103,8 @@ class Statement:
     """A SQL statement with its parameters, for batch DML.
 
     Attributes:
-        sql: The statement, with ``@name`` parameters.
+        sql: The statement, with ``@name`` parameters (``$1`` on a PostgreSQL-dialect
+                database, with the values under ``p1``).
         params: Parameter values by name.
         param_types: Parameter types by name; missing ones are inferred.
     """

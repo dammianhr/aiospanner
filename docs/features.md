@@ -58,7 +58,7 @@ Everything aiospanner does, grouped by the job it helps with. Each item links to
 
 ## Small and typed
 
-- **GoogleSQL databases.** aiospanner renders GoogleSQL and works with databases that use that dialect. PostgreSQL-dialect databases are not supported; see [Alternatives](about/alternatives.md#spanners-postgresql-interface).
+- **GoogleSQL and PostgreSQL-dialect databases.** aiospanner renders GoogleSQL by default. Add `?dialect=postgresql` to the URL for a database created with the PostgreSQL interface: the dialect, the DB-API and the data API then use `$1` parameters, PostgreSQL types and `RETURNING`. See [PostgreSQL-dialect databases](advanced/postgresql.md).
 - **Two dependencies.** `google-cloud-spanner` and `sqlalchemy[asyncio]`. numpy, pytest, FastAPI and Alembic are optional extras.
 - **Typed.** The package ships `py.typed` and passes `mypy --strict`.
 - **Spanner's own errors, translated.** Errors follow the PEP 249 hierarchy (`IntegrityError`, `ProgrammingError`, `OperationalError`...) with the client's exception kept as `__cause__`. See [Errors](advanced/errors.md).

@@ -33,12 +33,14 @@ __all__ = [
     "SpannerIdentifierPreparer",
     "SpannerSQLCompiler",
     "SpannerTypeCompiler",
+    "quote_force_index",
     "quote_string",
     "render_literal",
     "render_typed_literal",
 ]
 
 _BIND_TEMPLATE = "@%(name)s"
+_FORCE_INDEX = re.compile(r"\AFORCE_INDEX=(.*)\Z", re.DOTALL)
 INT64_MAX = 9_223_372_036_854_775_807
 """Largest ``INT64`` value."""
 
@@ -160,6 +162,25 @@ RESERVED_WORDS = frozenset(
 The list follows
 https://cloud.google.com/spanner/docs/reference/standard-sql/lexical#reserved_keywords.
 """
+
+
+def quote_force_index(preparer: compiler.IdentifierPreparer, text: str | None) -> str | None:
+    """Quote the index name of a ``FORCE_INDEX=<index>`` hint with ``preparer``.
+
+    Args:
+        preparer: The identifier preparer of the compiling dialect.
+        text: The hint text.
+
+    Returns:
+        The text with the index quoted when it needs quotes; ``_BASE_TABLE``
+        and hints that are not ``FORCE_INDEX`` come back unchanged.
+    """
+    if text is None:
+        return None
+    match = _FORCE_INDEX.match(text)
+    if match is None or match.group(1) == "_BASE_TABLE":
+        return text
+    return "FORCE_INDEX=" + preparer.quote(match.group(1))
 
 
 def quote_string(value: str) -> str:
@@ -434,12 +455,12 @@ class SpannerSQLCompiler(compiler.SQLCompiler):
         return text
 
     def get_from_hint_text(self, table: Any, text: str | None) -> str | None:
-        """Return the hint text unchanged, for example ``FORCE_INDEX=my_index``."""
-        return text
+        """Return the hint text; the index of ``FORCE_INDEX=my_index`` is quoted if needed."""
+        return quote_force_index(self.preparer, text)
 
     def get_crud_hint_text(self, table: Any, text: str | None) -> str | None:
-        """Return the hint text unchanged for ``UPDATE`` and ``DELETE`` targets."""
-        return text
+        """Return the hint text for ``UPDATE`` and ``DELETE`` targets, index quoted."""
+        return quote_force_index(self.preparer, text)
 
     def get_statement_hint_text(self, hint_texts: list[str]) -> str:
         """Statement hints are rendered as a prefix by :meth:`visit_select`."""
@@ -671,16 +692,21 @@ class SpannerDDLCompiler(compiler.DDLCompiler):
             if rendered:
                 parts.append(rendered)
 
-        if_not_exists = "IF NOT EXISTS " if create.if_not_exists else ""
         pk = ", ".join(preparer.format_column(c) for c in table.primary_key.columns)
-        text = (
-            f"\nCREATE TABLE {if_not_exists}{preparer.format_table(table)} (\n\t"
-            + ",\n\t".join(parts)
-            + f"\n) PRIMARY KEY ({pk}){self.post_create_table(table)}"
-        )
+        text = self._table_statement(create, parts, pk)
         for constraint in uniques:
             text += ";\n" + self._unique_index(constraint)
         return text
+
+    def _table_statement(self, create: Any, parts: list[str], pk: str) -> str:
+        """The ``CREATE TABLE`` text: columns and constraints, key and table options."""
+        table = create.element
+        if_not_exists = "IF NOT EXISTS " if create.if_not_exists else ""
+        return (
+            f"\nCREATE TABLE {if_not_exists}{self.preparer.format_table(table)} (\n\t"
+            + ",\n\t".join(parts)
+            + f"\n) PRIMARY KEY ({pk}){self.post_create_table(table)}"
+        )
 
     def post_create_table(self, table: Any) -> str:
         """Render ``INTERLEAVE IN PARENT`` and ``ROW DELETION POLICY`` options."""
@@ -703,8 +729,7 @@ class SpannerDDLCompiler(compiler.DDLCompiler):
 
     def get_column_specification(self, column: Any, **kw: Any) -> str:
         """Column definition in Spanner's order: type, NOT NULL, default or generation, options."""
-        type_text = self.dialect.type_compiler_instance.process(column.type, type_expression=column)
-        spec = f"{self.preparer.format_column(column)} {type_text}"
+        spec = f"{self.preparer.format_column(column)} {self._column_type(column)}"
         if not column.nullable:
             spec += " NOT NULL"
         if column.computed is not None:
@@ -717,9 +742,15 @@ class SpannerDDLCompiler(compiler.DDLCompiler):
             default = self.get_column_default_string(column)
             if default is not None:
                 spec += f" DEFAULT ({default})"
+        return spec + self._column_options(column)
+
+    def _column_type(self, column: Any) -> str:
+        return str(self.dialect.type_compiler_instance.process(column.type, type_expression=column))
+
+    def _column_options(self, column: Any) -> str:
         if column.dialect_options["spanner"]["allow_commit_timestamp"]:
-            spec += " OPTIONS (allow_commit_timestamp = true)"
-        return spec
+            return " OPTIONS (allow_commit_timestamp = true)"
+        return ""
 
     @staticmethod
     def _is_implicit_identity(column: Any) -> bool:
@@ -814,12 +845,7 @@ class SpannerDDLCompiler(compiler.DDLCompiler):
         options = index.dialect_options["spanner"]
         if options["vector"]:
             return self._create_vector_index(create, index, options)
-        vector_only = [f"spanner_{key}" for key in VECTOR_INDEX_OPTIONS if options[key] is not None]
-        if vector_only:
-            raise exc.CompileError(
-                f"index {index.name!r}: {', '.join(vector_only)} apply to vector indexes "
-                "only; add spanner_vector=True"
-            )
+        self._reject_vector_options(index, options)
         text = "CREATE "
         if index.unique:
             text += "UNIQUE "
@@ -843,6 +869,15 @@ class SpannerDDLCompiler(compiler.DDLCompiler):
         if parent is not None:
             text += f", INTERLEAVE IN {self.preparer.quote(_name(parent))}"
         return text
+
+    @staticmethod
+    def _reject_vector_options(index: Any, options: Any) -> None:
+        vector_only = [f"spanner_{key}" for key in VECTOR_INDEX_OPTIONS if options[key] is not None]
+        if vector_only:
+            raise exc.CompileError(
+                f"index {index.name!r}: {', '.join(vector_only)} apply to vector indexes "
+                "only; add spanner_vector=True"
+            )
 
     def _create_vector_index(self, create: Any, index: Any, options: Any) -> str:
         """``CREATE VECTOR INDEX ... [STORING (...)] [WHERE ... IS NOT NULL] OPTIONS (...)``.
@@ -912,13 +947,25 @@ class SpannerDDLCompiler(compiler.DDLCompiler):
             if name not in predicates:
                 predicates.append(name)
 
+        return self._render_vector_index(create, index, expressions, storing, predicates, rendered)
+
+    def _render_vector_index(
+        self,
+        create: Any,
+        index: Any,
+        columns: list[Any],
+        storing: list[str],
+        predicates: list[str],
+        options: list[str],
+    ) -> str:
+        """Render a validated vector index: its columns, stored columns, filter and options."""
         text = "CREATE VECTOR INDEX "
         if create.if_not_exists:
             text += "IF NOT EXISTS "
-        columns = ", ".join(self.preparer.format_column(c) for c in expressions)
+        names = ", ".join(self.preparer.format_column(c) for c in columns)
         text += (
             f"{self._prepared_index_name(index)} ON "
-            f"{self.preparer.format_table(index.table)} ({columns})"
+            f"{self.preparer.format_table(index.table)} ({names})"
         )
         if storing:
             text += " STORING (" + ", ".join(self.preparer.quote(c) for c in storing) + ")"
@@ -926,7 +973,7 @@ class SpannerDDLCompiler(compiler.DDLCompiler):
             text += " WHERE " + " AND ".join(
                 f"{self.preparer.quote(name)} IS NOT NULL" for name in predicates
             )
-        return text + " OPTIONS (" + ", ".join(rendered) + ")"
+        return text + " OPTIONS (" + ", ".join(options) + ")"
 
     @staticmethod
     def _vector_index_options(options: Any, invalid: Any) -> list[str]:

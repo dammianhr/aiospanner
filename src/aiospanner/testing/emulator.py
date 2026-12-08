@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from aiospanner.backends._common import client_kwargs
-from aiospanner.config import EMULATOR_HOST_ENV, DatabaseConfig, DatabasePath
+from aiospanner.config import EMULATOR_HOST_ENV, DatabaseConfig, DatabasePath, DialectKind
 from aiospanner.errors import ConfigurationError
 
 __all__ = [
@@ -39,7 +39,9 @@ def _client(path: DatabasePath, host: str) -> Any:
     return Client(**client_kwargs(DatabaseConfig(path=path, emulator_host=host)))
 
 
-def _create(path: DatabasePath, ddl: Sequence[str], host: str) -> None:
+def _create(path: DatabasePath, ddl: Sequence[str], host: str, dialect: str) -> None:
+    from google.cloud.spanner_admin_database_v1 import DatabaseDialect
+
     client = _client(path, host)
     config = f"projects/{path.project}/instanceConfigs/emulator-config"
     instance = client.instance(path.instance, configuration_name=config, node_count=1)
@@ -49,6 +51,14 @@ def _create(path: DatabasePath, ddl: Sequence[str], host: str) -> None:
         except Exception as exc:
             if "already exists" not in str(exc).lower():
                 raise
+    if dialect == "postgresql":
+        # Cloud Spanner rejects a schema in the CREATE DATABASE request of a
+        # PostgreSQL-dialect database, so the schema goes in a second step.
+        database = instance.database(path.database, database_dialect=DatabaseDialect.POSTGRESQL)
+        database.create().result(timeout=120)
+        if ddl:
+            database.update_ddl(list(ddl)).result(timeout=120)
+        return
     database = instance.database(path.database, ddl_statements=list(ddl))
     database.create().result(timeout=120)
 
@@ -65,27 +75,33 @@ async def create_database(
     instance: str = DEFAULT_INSTANCE,
     database: str | None = None,
     host: str | None = None,
+    dialect: DialectKind = "googlesql",
 ) -> DatabasePath:
     """Create a database on the emulator, creating the instance if needed.
 
     Args:
-        ddl: Schema statements applied at creation.
+        ddl: Schema statements, applied at creation (GoogleSQL) or right after
+            it (PostgreSQL, whose databases take no schema when created).
         project: Project id; the emulator accepts any.
         instance: Instance id.
         database: Database id. Defaults to a random ``t<hex>`` id.
         host: Emulator ``host:port``. Defaults to ``SPANNER_EMULATOR_HOST``.
+        dialect: ``"googlesql"`` (default) or ``"postgresql"``.
 
     Returns:
         The path of the new database.
 
     Raises:
-        ConfigurationError: If no emulator host is configured.
+        ConfigurationError: If no emulator host is configured or the dialect
+            is unknown.
     """
     host = host or emulator_host()
     if not host:
         raise ConfigurationError(f"{EMULATOR_HOST_ENV} is not set")
+    if dialect not in ("googlesql", "postgresql"):
+        raise ConfigurationError(f"unknown dialect {dialect!r}")
     path = DatabasePath(project, instance, database or f"t{uuid.uuid4().hex[:20]}")
-    await asyncio.to_thread(_create, path, ddl, host)
+    await asyncio.to_thread(_create, path, ddl, host, dialect)
     return path
 
 

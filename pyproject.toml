@@ -124,6 +124,7 @@ files = ["src/aiospanner"]
 module = [
     "aiospanner.sqlalchemy.compiler",
     "aiospanner.sqlalchemy.dialect",
+    "aiospanner.sqlalchemy.postgresql",
     "aiospanner.sqlalchemy.reflection",
 ]
 disable_error_code = ["override", "misc", "no-untyped-call", "assignment"]

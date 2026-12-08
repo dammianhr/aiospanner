@@ -1,6 +1,6 @@
 # Query hints
 
-GoogleSQL hints tell Spanner's optimizer how to run a query. `aiospanner.sqlalchemy` has two helpers for `SELECT` statements: `force_index` for a table hint and `statement_hint` for a hint on the whole statement. Other dialects ignore both, so a statement with hints still compiles elsewhere.
+GoogleSQL hints tell Spanner's optimizer how to run a query. `aiospanner.sqlalchemy` has two helpers for `SELECT` statements: `force_index` for a table hint and `statement_hint` for a hint on the whole statement. Other dialects ignore both, so a statement with hints still compiles elsewhere. On a [PostgreSQL-dialect database](postgresql.md) the same helpers render `FROM t /*@ FORCE_INDEX=idx */` and `/*@ hint */`.
 
 The examples use this table:
 

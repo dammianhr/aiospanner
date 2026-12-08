@@ -5,7 +5,9 @@ URL format::
     spanner+aiospanner:///projects/<project>/instances/<instance>/databases/<database>
 
 Query string options: ``backend`` (``native`` or ``threaded``), ``emulator_host``,
-``database_role`` and ``max_workers``; any other key is an error. The remaining
+``database_role``, ``max_workers`` and ``dialect`` (``googlesql``, the default, or
+``postgresql`` for a database created with the PostgreSQL interface; see
+:mod:`aiospanner.sqlalchemy.postgresql`); any other key is an error. The remaining
 :class:`aiospanner.DatabaseConfig` fields go in ``connect_args``, for example
 ``connect_args={"credentials": credentials}``. Pass
 ``connect_args={"backend": backend}`` to share the backend of an
@@ -49,7 +51,7 @@ from sqlalchemy.sql import schema
 from sqlalchemy.util.concurrency import await_
 
 from aiospanner import dbapi as aiospanner_dbapi
-from aiospanner.config import DatabaseConfig, DatabasePath
+from aiospanner.config import DatabaseConfig, DatabasePath, DialectKind
 from aiospanner.dbapi import StatementKind
 from aiospanner.sqlalchemy import types as spanner_types
 from aiospanner.sqlalchemy.compiler import (
@@ -72,7 +74,7 @@ if TYPE_CHECKING:
 
 __all__ = ["SpannerDialect"]
 
-_URL_OPTIONS = frozenset({"backend", "emulator_host", "database_role", "max_workers"})
+_URL_OPTIONS = frozenset({"backend", "emulator_host", "database_role", "max_workers", "dialect"})
 
 _ISOLATION_LEVELS = {
     "SERIALIZABLE": "serializable",
@@ -153,7 +155,7 @@ class AsyncAdaptSpannerConnection(AsyncAdapt_terminate, AsyncAdapt_dbapi_connect
 class AsyncAdaptSpannerDbapi(AsyncAdapt_dbapi_module):
     """SQLAlchemy view of :mod:`aiospanner.dbapi` as a synchronous DB-API module."""
 
-    def __init__(self) -> None:
+    def __init__(self, paramstyle: str = "named") -> None:
         super().__init__(aiospanner_dbapi, dbapi_module=aiospanner_dbapi)
         for name in (
             "Error",
@@ -173,7 +175,7 @@ class AsyncAdaptSpannerDbapi(AsyncAdapt_dbapi_module):
             "ROWID",
         ):
             setattr(self, name, getattr(aiospanner_dbapi, name))
-        self.paramstyle = "named"
+        self.paramstyle = paramstyle
         self.apilevel = "2.0"
         self.threadsafety = 1
         self.Binary = bytes
@@ -263,7 +265,7 @@ def _batch_parameter_key(name: str, declared: Mapping[str, Any], batch_size: int
     return name
 
 
-def _is_row_at_a_time(batch: _InsertManyValuesBatch) -> bool:
+def is_row_at_a_time(batch: _InsertManyValuesBatch) -> bool:
     """Whether SQLAlchemy sends this batch as the statement with one row's parameters.
 
     Such a batch executes one of the original parameter sets as it is, so its
@@ -323,6 +325,8 @@ class SpannerDialect(SpannerReflectionMixin, default.DefaultDialect):
 
     name = "spanner"
     driver = "aiospanner"
+    database_dialect: DialectKind = "googlesql"
+    """The SQL dialect of the databases this class serves."""
     is_async = True
     supports_statement_cache = True
 
@@ -419,6 +423,16 @@ class SpannerDialect(SpannerReflectionMixin, default.DefaultDialect):
         return AsyncAdaptSpannerDbapi()
 
     @classmethod
+    def get_dialect_cls(cls, url: URL) -> type[default.DefaultDialect]:
+        """Serve ``?dialect=postgresql`` URLs with the PostgreSQL variant."""
+        if url.query.get("dialect") == "postgresql":
+            # Imported here: the PostgreSQL module imports this one.
+            from aiospanner.sqlalchemy.postgresql import SpannerPGDialect
+
+            return SpannerPGDialect
+        return cls
+
+    @classmethod
     def get_pool_class(cls, url: URL) -> type[pool.Pool]:
         """Use the asyncio-aware queue pool."""
         return pool.AsyncAdaptedQueuePool
@@ -441,6 +455,11 @@ class SpannerDialect(SpannerReflectionMixin, default.DefaultDialect):
                 f"unknown URL options {unknown}; expected any of {sorted(_URL_OPTIONS)}. "
                 "Pass other DatabaseConfig fields, such as credentials, in connect_args"
             )
+        if query.get("dialect", self.database_dialect) != self.database_dialect:
+            raise exc.ArgumentError(
+                f"the URL asks for dialect={query['dialect']!r}, but this engine serves "
+                f"{self.database_dialect!r} databases"
+            )
         options: dict[str, Any] = {
             name: query[name] for name in ("emulator_host", "database_role") if name in query
         }
@@ -450,6 +469,7 @@ class SpannerDialect(SpannerReflectionMixin, default.DefaultDialect):
             config = DatabaseConfig.from_path(
                 DatabasePath.parse(url.database),
                 backend=query.get("backend", "native"),
+                dialect=self.database_dialect,
                 **options,
             )
         except ValueError as error:
@@ -520,7 +540,7 @@ class SpannerDialect(SpannerReflectionMixin, default.DefaultDialect):
         )
         for batch in batches:
             names = batch.replaced_parameters
-            if not isinstance(names, Mapping) or _is_row_at_a_time(batch):
+            if not isinstance(names, Mapping) or is_row_at_a_time(batch):
                 yield batch
                 continue
             _check_row_name_collisions(context, parameters, batch.current_batch_size)
@@ -558,6 +578,55 @@ class SpannerDialect(SpannerReflectionMixin, default.DefaultDialect):
     def get_default_isolation_level(self, dbapi_conn: Any) -> str:
         """Spanner's default is ``SERIALIZABLE``."""
         return "SERIALIZABLE"
+
+    def initialize(self, connection: Connection) -> None:
+        """Check, on the first connection, that the database speaks this dialect.
+
+        A GoogleSQL engine on a PostgreSQL database (or the reverse) would
+        otherwise fail on its first statement with a syntax error that hides
+        the cause.
+
+        Raises:
+            sqlalchemy.exc.ArgumentError: If the database reports another dialect.
+        """
+        super().initialize(connection)
+        actual = self._database_dialect_of(connection)
+        if actual is not None and actual != self.database_dialect:
+            raise exc.ArgumentError(
+                f"the database is a {actual} database, but the URL selects "
+                f"{self.database_dialect!r}"
+                + (
+                    "; add ?dialect=postgresql to the URL"
+                    if actual == "postgresql"
+                    else "; remove dialect=postgresql from the URL"
+                )
+            )
+
+    @staticmethod
+    def _database_dialect_of(connection: Connection) -> DialectKind | None:
+        """Return the dialect the database reports, or ``None`` if it does not say.
+
+        ``information_schema.database_options`` exists in both dialects and
+        needs no admin permission. Failing to read it (a restricted role, an
+        emulator that omits the row) skips the check instead of blocking the
+        connection.
+        """
+        try:
+            value = (
+                connection.execution_options(single_use_read=True)
+                .exec_driver_sql(
+                    "SELECT option_value FROM information_schema.database_options "
+                    "WHERE option_name = 'database_dialect'"
+                )
+                .scalar()
+            )
+        except exc.DBAPIError:
+            return None
+        if value == "POSTGRESQL":
+            return "postgresql"
+        if value == "GOOGLE_STANDARD_SQL":
+            return "googlesql"
+        return None
 
     def _get_server_version_info(self, connection: Any) -> tuple[int, ...]:
         return ()

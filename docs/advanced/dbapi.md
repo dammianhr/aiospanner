@@ -33,7 +33,7 @@ Passing no source or two raises `InterfaceError: pass exactly one of config, pat
 !!! warning "SQL is sent as written"
     `cursor.execute()` and `cursor.executemany()` send your SQL to Spanner as written. Pass values as `@name` parameters, never build the text from untrusted input, and check a table or column name that comes from a user against a fixed list of allowed names. See [SECURITY.md](https://github.com/dammianhr/aiospanner/blob/main/SECURITY.md).
 
-The module's `paramstyle` is `"named"`, and parameters are written `@name` in the SQL, as GoogleSQL expects, not `:name`. Pass a mapping; a sequence of positional values raises `ProgrammingError`.
+The module's `paramstyle` is `"named"`, and parameters are written `@name` in the SQL, as GoogleSQL expects, not `:name`. Pass a mapping; a sequence of positional values raises `ProgrammingError`. On a PostgreSQL-dialect database (`dialect="postgresql"`) the parameters are `$1`, `$2` and a cursor takes a sequence, or a mapping keyed `p1`, `p2`: see [PostgreSQL-dialect databases](postgresql.md).
 
 Types are inferred from the Python values. To declare them, call `setinputsizes` with a mapping of parameter names to `google.cloud.spanner_v1.param_types` values before `execute`; it applies to the next statement only:
 

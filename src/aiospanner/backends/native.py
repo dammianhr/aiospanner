@@ -102,7 +102,7 @@ class NativeBackend(Backend):
         options: ReadOptions | None = None,
     ) -> ResultSet:
         """Run a query in a single-use read-only transaction."""
-        values, types = prepare_params(params, param_types)
+        values, types = prepare_params(params, param_types, self.config.dialect)
         kwargs = options.snapshot_kwargs() if options else {}
         with translating():
             async with self.database.snapshot(**kwargs) as snapshot:
@@ -124,7 +124,7 @@ class NativeBackend(Backend):
         options: ReadOptions | None = None,
     ) -> AsyncIterator[tuple[Any, ...]]:
         """Stream query rows from a single-use read-only transaction."""
-        values, types = prepare_params(params, param_types)
+        values, types = prepare_params(params, param_types, self.config.dialect)
         kwargs = options.snapshot_kwargs() if options else {}
         with translating():
             async with self.database.snapshot(**kwargs) as snapshot:
@@ -162,7 +162,7 @@ class NativeBackend(Backend):
         # The block runs outside translating(): its statements translate their own
         # errors, and an exception raised by the caller propagates untouched.
         try:
-            yield _NativeReadOnly(snapshot, options)
+            yield _NativeReadOnly(snapshot, options, self.config.dialect)
         except BaseException as exc:
             with translating():
                 await checkout.__aexit__(type(exc), exc, exc.__traceback__)
@@ -185,7 +185,12 @@ class NativeBackend(Backend):
         txn = session.transaction()
         _common.configure_transaction(txn, options)
         _common.mark_retry(session, txn, retry_of)
-        return _NativeReadWrite(txn, options, release=lambda: manager.put_session(session))
+        return _NativeReadWrite(
+            txn,
+            options,
+            release=lambda: manager.put_session(session),
+            dialect=self.config.dialect,
+        )
 
     async def run_in_transaction(
         self,
@@ -205,7 +210,15 @@ class NativeBackend(Backend):
             nonlocal returned, raised
             returned, raised = False, None
             try:
-                value = await fn(_NativeReadWrite(txn, options, release=None, managed=True))
+                value = await fn(
+                    _NativeReadWrite(
+                        txn,
+                        options,
+                        release=None,
+                        managed=True,
+                        dialect=self.config.dialect,
+                    )
+                )
             except gexc.Aborted:
                 raise  # the client's retry loop handles it
             except BaseException as exc:
@@ -264,7 +277,7 @@ class NativeBackend(Backend):
         param_types: Mapping[str, Type] | None = None,
     ) -> int:
         """Run partitioned DML and return the lower bound of affected rows."""
-        values, types = prepare_params(params, param_types)
+        values, types = prepare_params(params, param_types, self.config.dialect)
         with translating():
             count = await self.database.execute_partitioned_dml(
                 sql, params=values, param_types=types
@@ -281,9 +294,12 @@ class NativeBackend(Backend):
 
 
 class _NativeReadOnly(ReadOnlyTransaction):
-    def __init__(self, snapshot: Any, options: ReadOptions | None) -> None:
+    def __init__(
+        self, snapshot: Any, options: ReadOptions | None, dialect: str = "googlesql"
+    ) -> None:
         self._snapshot = snapshot
         self._options = options
+        self._dialect = dialect
 
     async def execute_sql(
         self,
@@ -293,7 +309,7 @@ class _NativeReadOnly(ReadOnlyTransaction):
         *,
         request_tag: str | None = None,
     ) -> ResultSet:
-        values, types = prepare_params(params, param_types)
+        values, types = prepare_params(params, param_types, self._dialect)
         with translating(), _common.decoding_results():
             streamed = await self._snapshot.execute_sql(
                 sql,
@@ -321,8 +337,9 @@ class _NativeReadWrite(_common.BaseReadWrite):
         *,
         release: Any,
         managed: bool = False,
+        dialect: str = "googlesql",
     ) -> None:
-        super().__init__(txn, options, release)
+        super().__init__(txn, options, release, dialect)
         self._managed = managed
 
     async def execute_sql(
@@ -334,7 +351,7 @@ class _NativeReadWrite(_common.BaseReadWrite):
         request_tag: str | None = None,
     ) -> ResultSet:
         self._check_open()
-        values, types = prepare_params(params, param_types)
+        values, types = prepare_params(params, param_types, self._dialect)
         self._used = True
         with translating(keep_aborted=self._managed), _common.decoding_results():
             streamed = await self._txn.execute_sql(
@@ -356,7 +373,7 @@ class _NativeReadWrite(_common.BaseReadWrite):
         request_tag: str | None = None,
     ) -> int:
         self._check_open()
-        values, types = prepare_params(params, param_types)
+        values, types = prepare_params(params, param_types, self._dialect)
         self._used = True
         with translating(keep_aborted=self._managed):
             count = await self._txn.execute_update(
@@ -370,7 +387,7 @@ class _NativeReadWrite(_common.BaseReadWrite):
 
     async def batch_update(self, statements: Sequence[Statement]) -> list[int]:
         self._check_open()
-        prepared = _common.prepare_statements(statements)
+        prepared = _common.prepare_statements(statements, self._dialect)
         self._used = True
         with translating(keep_aborted=self._managed):
             status, counts = await self._txn.batch_update(

@@ -38,8 +38,9 @@ array: it is bound as a query parameter with the type of the first, so it is
 sent as ``ARRAY<FLOAT32>`` or ``ARRAY<FLOAT64>`` like the column, and its
 length is checked against the vector's dimensions.
 
-The functions compile for the Spanner dialect only. ``str()`` of a statement
-renders the same SQL for debugging; any other dialect raises
+The functions compile for the Spanner dialect only, in both its GoogleSQL
+(``COSINE_DISTANCE(...)``) and PostgreSQL (``spanner.cosine_distance(...)``)
+forms. ``str()`` of a statement renders the same SQL for debugging; any other dialect raises
 :class:`sqlalchemy.exc.CompileError`.
 """
 
@@ -88,7 +89,7 @@ class _VectorFunction(FunctionElement[float]):
     def _arguments(self, a: Any, b: Any) -> tuple[ColumnElement[Any], ...]:
         return _vector_arguments(self.sql_name, a, b, zero_ok=not self.rejects_zero_vector)
 
-    def _render_options(self) -> str:
+    def _render_options(self, postgresql: bool = False) -> str:
         return ""
 
 
@@ -199,12 +200,14 @@ class _ApproxVectorFunction(_VectorFunction):
             )
         return arguments
 
-    def _render_options(self) -> str:
+    def _render_options(self, postgresql: bool = False) -> str:
         # Both values were validated as numbers, so the JSON text holds no user string.
         if self.num_leaves_to_search is not None:
             options = f'{{"num_leaves_to_search": {int(self.num_leaves_to_search)}}}'
         else:
             options = f'{{"pct_leaves_to_search": {_decimal_text(self.pct_leaves_to_search)}}}'
+        if postgresql:
+            return f", options => '{options}'::jsonb"
         return f", options => JSON {quote_string(options)}"
 
 
@@ -295,6 +298,10 @@ class approx_dot_product(_ApproxVectorFunction):
 
 def _render(element: _VectorFunction, compiler: SQLCompiler, **kw: Any) -> str:
     arguments = compiler.process(element.clauses, **kw)
+    if getattr(compiler.dialect, "database_dialect", None) == "postgresql":
+        # PostgreSQL-dialect databases keep the functions in the spanner schema.
+        name = f"spanner.{element.sql_name.lower()}"
+        return f"{name}({arguments}{element._render_options(postgresql=True)})"
     return f"{element.sql_name}({arguments}{element._render_options()})"
 
 

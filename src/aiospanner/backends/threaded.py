@@ -130,7 +130,7 @@ class ThreadedBackend(Backend):
         options: ReadOptions | None = None,
     ) -> ResultSet:
         """Run a query in a single-use read-only transaction."""
-        values, types = prepare_params(params, param_types)
+        values, types = prepare_params(params, param_types, self.config.dialect)
         kwargs = options.snapshot_kwargs() if options else {}
         database = self.database
 
@@ -156,7 +156,7 @@ class ThreadedBackend(Backend):
         options: ReadOptions | None = None,
     ) -> AsyncIterator[tuple[Any, ...]]:
         """Stream query rows, fetching them from a worker thread in chunks."""
-        values, types = prepare_params(params, param_types)
+        values, types = prepare_params(params, param_types, self.config.dialect)
         kwargs = options.snapshot_kwargs() if options else {}
         database = self.database
 
@@ -214,7 +214,7 @@ class ThreadedBackend(Backend):
         checkout = self.database.snapshot(**kwargs)
         snapshot = await self._run(checkout.__enter__)
         try:
-            yield _ThreadedReadOnly(self, snapshot, options)
+            yield _ThreadedReadOnly(self, snapshot, options, self.config.dialect)
         finally:
             await self._run(checkout.__exit__, None, None, None)
 
@@ -233,7 +233,11 @@ class ThreadedBackend(Backend):
         _common.configure_transaction(txn, options)
         _common.mark_retry(session, txn, retry_of)
         return _ThreadedReadWrite(
-            self, txn, options, lambda: self._run(manager.put_session, session)
+            self,
+            txn,
+            options,
+            lambda: self._run(manager.put_session, session),
+            self.config.dialect,
         )
 
     async def run_in_transaction(
@@ -286,7 +290,7 @@ class ThreadedBackend(Backend):
         param_types: Mapping[str, Type] | None = None,
     ) -> int:
         """Run partitioned DML and return the lower bound of affected rows."""
-        values, types = prepare_params(params, param_types)
+        values, types = prepare_params(params, param_types, self.config.dialect)
         count = await self._run(
             partial(self.database.execute_partitioned_dml, sql, params=values, param_types=types)
         )
@@ -306,11 +310,16 @@ class ThreadedBackend(Backend):
 
 class _ThreadedReadOnly(ReadOnlyTransaction):
     def __init__(
-        self, backend: ThreadedBackend, snapshot: Any, options: ReadOptions | None
+        self,
+        backend: ThreadedBackend,
+        snapshot: Any,
+        options: ReadOptions | None,
+        dialect: str = "googlesql",
     ) -> None:
         self._backend = backend
         self._snapshot = snapshot
         self._options = options
+        self._dialect = dialect
 
     async def execute_sql(
         self,
@@ -320,7 +329,7 @@ class _ThreadedReadOnly(ReadOnlyTransaction):
         *,
         request_tag: str | None = None,
     ) -> ResultSet:
-        values, types = prepare_params(params, param_types)
+        values, types = prepare_params(params, param_types, self._dialect)
 
         def _query() -> ResultSet:
             with _common.decoding_results():
@@ -345,8 +354,9 @@ class _ThreadedReadWrite(_common.BaseReadWrite):
         txn: Any,
         options: TransactionOptions | None,
         release: Callable[[], Any],
+        dialect: str = "googlesql",
     ) -> None:
-        super().__init__(txn, options, release)
+        super().__init__(txn, options, release, dialect)
         self._backend = backend
 
     async def execute_sql(
@@ -358,7 +368,7 @@ class _ThreadedReadWrite(_common.BaseReadWrite):
         request_tag: str | None = None,
     ) -> ResultSet:
         self._check_open()
-        values, types = prepare_params(params, param_types)
+        values, types = prepare_params(params, param_types, self._dialect)
         self._used = True
 
         def _query() -> tuple[ResultSet, Any]:
@@ -384,7 +394,7 @@ class _ThreadedReadWrite(_common.BaseReadWrite):
         request_tag: str | None = None,
     ) -> int:
         self._check_open()
-        values, types = prepare_params(params, param_types)
+        values, types = prepare_params(params, param_types, self._dialect)
         self._used = True
         count = await self._backend._run(
             partial(
@@ -400,7 +410,7 @@ class _ThreadedReadWrite(_common.BaseReadWrite):
 
     async def batch_update(self, statements: Sequence[Statement]) -> list[int]:
         self._check_open()
-        prepared = _common.prepare_statements(statements)
+        prepared = _common.prepare_statements(statements, self._dialect)
         self._used = True
         status, counts = await self._backend._run(
             partial(self._txn.batch_update, prepared, request_options=self._statement_options())

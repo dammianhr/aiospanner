@@ -133,6 +133,7 @@ nav:
           - Data API in depth: advanced/data-api.md
           - Async DB-API: advanced/dbapi.md
           - Query hints: advanced/hints.md
+          - PostgreSQL-dialect databases: advanced/postgresql.md
           - Errors: advanced/errors.md
           - SQLModel: advanced/sqlmodel.md
           - Limits and unsupported features: advanced/limitations.md
@@ -157,5 +158,6 @@ nav:
       - Alternatives and comparisons: about/alternatives.md
       - "ADR-0001: Architecture": decisions/0001-architecture.md
       - "ADR-0002: Retry priority": decisions/0002-retry-priority.md
+      - "ADR-0003: PostgreSQL dialect": decisions/0003-postgresql-dialect.md
       - Release notes: changelog.md
       - Security: security.md

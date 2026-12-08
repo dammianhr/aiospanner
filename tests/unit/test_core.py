@@ -52,6 +52,17 @@ class TestDatabasePath:
         with pytest.raises(ConfigurationError, match="unknown backend"):
             DatabaseConfig.from_path("projects/p/instances/i/databases/d", backend="sync")
 
+    def test_config_dialect_defaults_to_googlesql(self) -> None:
+        assert DatabaseConfig(DatabasePath("p", "i", "d")).dialect == "googlesql"
+        config = DatabaseConfig.from_path(
+            "projects/p/instances/i/databases/d", dialect="postgresql"
+        )
+        assert config.dialect == "postgresql"
+
+    def test_config_rejects_unknown_dialect(self) -> None:
+        with pytest.raises(ConfigurationError, match="unknown dialect"):
+            DatabaseConfig.from_path("projects/p/instances/i/databases/d", dialect="mysql")
+
     def test_config_rejects_bad_workers(self) -> None:
         with pytest.raises(ConfigurationError, match="max_workers"):
             DatabaseConfig(DatabasePath("p", "i", "d"), max_workers=0)
@@ -282,6 +293,41 @@ class TestParams:
         assert [type(item) for item in sent] == [float, int]
         typed = to_spanner_value([np.float32(1.5)], param_types.Array(param_types.FLOAT32))
         assert [type(item) for item in typed] == [float]
+
+
+class TestPostgresqlParams:
+    def test_googlesql_inference_is_unchanged(self) -> None:
+        assert infer_param_type(decimal.Decimal("1.5")) == param_types.NUMERIC
+        assert infer_param_type({"a": 1}) == param_types.JSON
+
+    def test_postgresql_annotates_numeric_and_json(self) -> None:
+        assert infer_param_type(decimal.Decimal("1.5"), "postgresql") == param_types.PG_NUMERIC
+        assert infer_param_type({"a": 1}, "postgresql") == param_types.PG_JSONB
+        assert infer_param_type(1, "postgresql") == param_types.INT64
+        assert infer_param_type("x", "postgresql") == param_types.STRING
+
+    def test_postgresql_annotates_array_elements(self) -> None:
+        assert infer_param_type([decimal.Decimal(1)], "postgresql") == param_types.Array(
+            param_types.PG_NUMERIC
+        )
+
+    def test_prepare_params_uses_the_dialect_for_inferred_types(self) -> None:
+        values, types = prepare_params({"p1": {"a": 1}, "p2": 3}, None, "postgresql")
+        assert types == {"p1": param_types.PG_JSONB, "p2": param_types.INT64}
+        assert isinstance(values["p1"], JsonObject)
+
+    def test_declared_types_win_over_the_dialect(self) -> None:
+        _, types = prepare_params({"p1": {"a": 1}}, {"p1": param_types.JSON}, "postgresql")
+        assert types == {"p1": param_types.JSON}
+
+    def test_pg_numeric_floats_are_not_rounded(self) -> None:
+        assert to_spanner_value(0.1234567891, param_types.NUMERIC) == decimal.Decimal("0.123456789")
+        exact = to_spanner_value(0.1234567891, param_types.PG_NUMERIC)
+        assert exact == decimal.Decimal("0.1234567891")
+
+    def test_pg_numeric_array_elements_are_not_rounded(self) -> None:
+        sent = to_spanner_value([0.1234567891], param_types.Array(param_types.PG_NUMERIC))
+        assert sent == [decimal.Decimal("0.1234567891")]
 
 
 class TestLimits:

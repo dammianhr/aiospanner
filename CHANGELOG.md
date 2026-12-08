@@ -6,7 +6,18 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- Support for Cloud Spanner databases created with the PostgreSQL interface, in the SQLAlchemy dialect, the DB-API and the data API. `DatabaseConfig(dialect="postgresql")`, `Database.from_path(..., dialect="postgresql")`, `dbapi.connect(..., dialect="postgresql")` and the URL option `?dialect=postgresql` select it; `googlesql` stays the default. See the PostgreSQL-dialect databases page of the advanced guide and ADR-0003.
+- `SpannerPGDialect`, served for `?dialect=postgresql` URLs under the same `spanner+aiospanner` name. It compiles `$n` parameters, double-quoted identifiers, `RETURNING`, PostgreSQL types, `INTERLEAVE IN PARENT`, `TTL`, `INCLUDE`, `ON CONFLICT` upserts, table and statement hints, the `spanner.*` vector distance functions and `USING scann` vector indexes, and reflects the schema from `information_schema`.
+- The DB-API and the data API take `$1`, `$2` parameters on PostgreSQL databases: a cursor accepts a sequence or a mapping keyed `p1`, `p2`, and `Decimal` and mapping values are sent as `PG_NUMERIC` and `PG_JSONB`. `classify()` and `split_statements()` take a `dialect` and read PostgreSQL strings, `$$` quoting and nested comments.
+- The first connection of a SQLAlchemy engine checks that the database speaks the dialect of the URL and raises `ArgumentError` if it does not. A role that cannot read `information_schema.database_options` skips the check.
+- `aiospanner.testing.create_database(..., dialect="postgresql")`, a `dialect` argument for the `spanner_database_factory` fixture and a `spanner_pg_database_path` fixture, which drops its database when the test ends.
+- `quote_force_index` and `postgresql_param_type` in the public API of `aiospanner.sqlalchemy.compiler` and `aiospanner.params`.
 - `spanner_database_factory` yields a `DatabaseFactory`. It is still called as `await factory(ddl)`, and `await factory.drop(path)` drops a database at once, for fixtures that create a database for every test. Databases not dropped that way are still dropped at the end of the session.
+
+### Changed
+
+- `force_index()` stores the index name unquoted and each dialect quotes it when it compiles the statement. The SQL it produces for GoogleSQL does not change.
+- The first connection of an engine runs one extra `SELECT` on `information_schema.database_options`.
 
 ### Fixed
 
