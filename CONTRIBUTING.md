@@ -72,7 +72,7 @@ Test files need unique names across `tests/unit` and `tests/integration`: pytest
 This section is for maintainers. Two branches live for good, and neither takes direct pushes: changes arrive in pull requests whose checks pass.
 
 - `develop` is where work is integrated. Pull requests target it: check the base branch when you open one, since GitHub may offer `main`. Every push to it runs the CI jobs, and when they pass builds a development version, `X.Y.Z.dev<timestamp>` (`X.Y.Z` comes from `version` in `pyproject.toml`), and uploads it to TestPyPI.
-- `main` is released code. Only `develop` merges into it (the `Branch flow` check fails for any other branch), with a merge commit, never a squash, so that both branches keep the same history. A tag on `main` publishes to PyPI.
+- `main` is released code. Only `develop` merges into it (the `Branch flow` check fails for any other branch), with a merge commit, never a squash, so that both branches keep the same history. A push to `main` publishes the documentation site, and a tag on `main` publishes to PyPI.
 
 To release:
 
@@ -85,7 +85,9 @@ To release:
 
 A fix for a released version goes through `develop` like any change.
 
-Configure a trusted publisher once in TestPyPI and once in PyPI: project `aiospanner`, owner and repository of this repository, workflow `publish.yml`, and environment `testpypi` or `pypi`. After the first PyPI release, change the install commands in the README and the docs from TestPyPI to `pip install aiospanner`, and build the documentation site from `main` instead of `develop` (the `push` trigger of `docs.yml` and `edit_uri` in `mkdocs.yml`).
+Configure a trusted publisher once in TestPyPI and once in PyPI: project `aiospanner`, owner and repository of this repository, workflow `publish.yml`, and environment `testpypi` or `pypi`.
+
+The documentation site is published by `docs.yml` from `main` only, so it documents the latest release and a push to `develop` does not change it. GitHub Pages serves one site per repository, so `develop` has no site of its own: the `Docs build` check of a pull request tells you that the docs build, and `uv run mkdocs serve` shows them. The edit links of the site open the files on `develop` (`edit_uri` in `mkdocs.yml`), because pull requests target `develop`.
 
 ## Git
 

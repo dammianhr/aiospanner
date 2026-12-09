@@ -2,7 +2,7 @@
 
 Which versions of Python, SQLAlchemy, the Spanner client and the emulator aiospanner supports, and what it implements. Check this page before you upgrade a dependency.
 
-aiospanner is a pre-release. Pre-release builds are published on [TestPyPI](https://test.pypi.org/project/aiospanner/), and the API can change between them.
+aiospanner is experimental. Releases are published on [PyPI](https://pypi.org/project/aiospanner/). While the version is `0.x`, the API can change between minor releases.
 
 ## Supported versions
 

@@ -17,7 +17,7 @@ If `async` and `await` are new to you, read [Async and Spanner](../learn/async.m
 - aiospanner installed with the extras the chapters use:
 
     ```bash
-    pip install --pre --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ "aiospanner[numpy,testing,fastapi]" httpx
+    pip install "aiospanner[numpy,testing,fastapi]" httpx
     ```
 
     The `numpy` extra is only for the numpy part of [Vector search](vector-search.md), `testing` for [Test with the emulator](testing.md), and `fastapi` with `httpx` for [Use it in a web app](web-app.md).

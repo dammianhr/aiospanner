@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-09
+
 ### Added
 
 - `ReadOptions(timeout=...)` and `TransactionOptions(timeout=...)` set, in seconds, the deadline of each request a query or statement sends, and `Database.update_ddl(timeout=...)` how long to wait for a schema change before raising `OperationalError`. The DB-API passes on the timeout of its `staleness` options. On the threaded backend a timeout also frees the worker thread.
@@ -21,7 +23,7 @@ All notable changes to this project are documented in this file. The format foll
 
 - Development builds are published to TestPyPI on every push to the `develop` branch, as `X.Y.Z.dev<timestamp>`. Releases are tags on `main` and go to PyPI.
 - The `Publish` workflow runs the jobs of `ci.yml` first and publishes to TestPyPI or PyPI only when they pass. CI fails when `uv.lock` does not match `pyproject.toml`, runs on Ubuntu 24.04 and the emulator image pinned by digest, and the sdist includes the files its tests read.
-- The documentation site is built from `develop`, like the development builds, until the first stable release, and its edit links open the files on `develop`. `version` in `pyproject.toml` holds the next release, `0.1.0`.
+- The documentation site is published from `main` only, so it documents the latest release and a push to `develop` does not change it. Its edit links open the files on `develop`, where pull requests go. `version` in `pyproject.toml` holds the next release, `0.1.0`.
 - The package description and keywords mention PostgreSQL-dialect databases, vector search and SQLAlchemy 2.1, and the `Framework :: Pytest` classifier is set.
 - `force_index()` stores the index name unquoted and each dialect quotes it when it compiles the statement. The SQL it produces for GoogleSQL does not change.
 - The first connection of an engine runs one extra `SELECT` on `information_schema.database_options`.
@@ -55,6 +57,7 @@ All notable changes to this project are documented in this file. The format foll
 - The Learn page is now Choose your path: six reading lists by kind of project and a table to choose between the ORM, Core, the data API and the DB-API. The home page puts the install and the first example before the feature list and ends with one card per path, and the README, features page, advanced guide and testing chapter link to the paths.
 - Each advanced guide and how-to recipe ends with a Related section of up to four links: the tutorial chapter, sibling guides and the reference page for its topic.
 - The tests and `docker/compose.yml` use Spanner emulator 1.5.60. On PostgreSQL-dialect databases it accepts `USING scann` vector indexes and the `spanner.approx_*` functions, which 1.5.59 rejected, so the integration tests now create a vector index, reflect it and run approximate searches. The emulator does not enforce the rules of an approximate search on those databases: the PostgreSQL-dialect databases and limitations pages say what it accepts.
+- aiospanner is published on PyPI. The README, the documentation and the FastAPI example install it with `pip install aiospanner` instead of a pre-release build from TestPyPI, and `SECURITY.md` supports the latest release. Development builds of `develop` still go to TestPyPI.
 
 ### Removed
 
@@ -176,7 +179,8 @@ All notable changes to this project are documented in this file. The format foll
 - Opening a database now raises `ConfigurationError` when `SPANNER_EMULATOR_HOST` would override the configuration: when the variable is set, even to an empty value, and the configuration has no emulator host, or when it is non-empty and differs from the configured `emulator_host`. google-cloud-spanner reads the variable itself and ignores any other host, so `emulator_host=None` still reached the emulator, a different `emulator_host` was silently ignored, and an empty value failed with "Failed to create channel to ''". `DatabaseConfig` treats an empty variable as unset.
 - Change stream queries raise `NotSupportedError`, with the original `OverflowError` as `__cause__`, instead of an `OverflowError` outside the PEP 249 hierarchy: google-cloud-spanner cannot decode their result metadata ([googleapis/google-cloud-python#19127](https://github.com/googleapis/google-cloud-python/issues/19127)).
 
-[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.1.0.dev3...HEAD
+[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/dammianhr/aiospanner/compare/v0.1.0.dev3...v0.1.0
 [0.1.0.dev3]: https://github.com/dammianhr/aiospanner/compare/v0.1.0.dev2...v0.1.0.dev3
 [0.1.0.dev2]: https://github.com/dammianhr/aiospanner/compare/v0.1.0.dev1...v0.1.0.dev2
 [0.1.0.dev1]: https://github.com/dammianhr/aiospanner/releases/tag/v0.1.0.dev1
