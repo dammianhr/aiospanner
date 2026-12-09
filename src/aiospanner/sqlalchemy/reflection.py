@@ -32,10 +32,11 @@ only, and the ``WHERE`` of a partial index is not reported.
 from __future__ import annotations
 
 import copy
+import functools
 import re
 from collections import defaultdict
 from collections.abc import Collection, Iterable
-from typing import Any
+from typing import Any, TypeVar
 
 from sqlalchemy import text, util
 from sqlalchemy import types as sqltypes
@@ -174,6 +175,36 @@ def parse_pg_spanner_type(spanner_type: str) -> sqltypes.TypeEngine[Any]:
     return sqltypes.NullType()
 
 
+_M = TypeVar("_M")
+
+
+def _keyed_as_requested(method: _M) -> _M:
+    """Key the result of a ``get_multi_*`` method by the names SQLAlchemy asked for.
+
+    GoogleSQL names are case-insensitive, so ``Table("singers", autoload_with=...)``
+    finds a table created as ``Singers``. The queries run with the stored
+    names; the result goes back under the requested ones, which is where the
+    inspector looks for it.
+    """
+
+    @functools.wraps(method)  # type: ignore[arg-type]
+    def wrapper(
+        self: SpannerReflectionMixin,
+        connection: Any,
+        *,
+        filter_names: Collection[str] | None = None,
+        **kw: Any,
+    ) -> Any:
+        stored = self._stored_names(connection, filter_names, kw.get("info_cache"))
+        result = method(self, connection, filter_names=list(stored.values()) or filter_names, **kw)  # type: ignore[operator]
+        if not stored:
+            return result
+        requested = {actual: name for name, actual in stored.items()}
+        return [((schema, requested.get(name, name)), value) for (schema, name), value in result]
+
+    return wrapper  # type: ignore[return-value]
+
+
 class SpannerReflectionMixin:
     """Reflection methods mixed into :class:`~aiospanner.sqlalchemy.dialect.SpannerDialect`.
 
@@ -188,6 +219,31 @@ class SpannerReflectionMixin:
     _not_managed = "NOT i.SPANNER_IS_MANAGED"
     # ``INFORMATION_SCHEMA.SEQUENCES`` names its columns differently per dialect.
     _sequence_schema, _sequence_name = "SCHEMA", "NAME"
+    # GoogleSQL names are case-insensitive; PostgreSQL folds unquoted names to
+    # lower case and compares quoted ones exactly.
+    _names_ignore_case = True
+
+    def _name_is(self, column: str, parameter: str = "name") -> str:
+        if self._names_ignore_case:
+            return f"LOWER({column}) = LOWER(:{parameter})"
+        return f"{column} = :{parameter}"
+
+    def _stored_names(
+        self, connection: Any, filter_names: Collection[str] | None, info_cache: Any
+    ) -> dict[str, str]:
+        """Map each requested name that differs only in case to the stored name."""
+        if not filter_names or not self._names_ignore_case:
+            return {}
+        stored = self.get_table_names(connection, info_cache=info_cache) + self.get_view_names(
+            connection, info_cache=info_cache
+        )
+        exact = set(stored)
+        by_lower = {name.lower(): name for name in stored}
+        return {
+            name: by_lower[name.lower()]
+            for name in filter_names
+            if name not in exact and name.lower() in by_lower
+        }
 
     @staticmethod
     def _in_names(column: str, parameter: str = "names") -> str:
@@ -238,7 +294,7 @@ class SpannerReflectionMixin:
         rows = self._query(
             connection,
             "SELECT VIEW_DEFINITION FROM INFORMATION_SCHEMA.VIEWS "
-            f"WHERE TABLE_SCHEMA = {self._schema} AND TABLE_NAME = :name",
+            f"WHERE TABLE_SCHEMA = {self._schema} AND {self._name_is('TABLE_NAME')}",
             {"name": view_name},
         )
         if not rows:
@@ -255,7 +311,7 @@ class SpannerReflectionMixin:
         rows = self._query(
             connection,
             "SELECT 1 FROM INFORMATION_SCHEMA.TABLES "
-            f"WHERE TABLE_SCHEMA = {self._schema} AND TABLE_NAME = :name",
+            f"WHERE TABLE_SCHEMA = {self._schema} AND {self._name_is('TABLE_NAME')}",
             {"name": table_name},
         )
         return bool(rows)
@@ -273,7 +329,7 @@ class SpannerReflectionMixin:
         rows = self._query(
             connection,
             f"SELECT 1 FROM INFORMATION_SCHEMA.INDEXES WHERE TABLE_SCHEMA = {self._schema} "
-            "AND TABLE_NAME = :table AND INDEX_NAME = :name",
+            f"AND {self._name_is('TABLE_NAME', 'table')} AND {self._name_is('INDEX_NAME')}",
             {"table": table_name, "name": index_name},
         )
         return bool(rows)
@@ -326,6 +382,7 @@ class SpannerReflectionMixin:
             names = [n for n in names if n in wanted]
         return names
 
+    @_keyed_as_requested
     def get_multi_columns(
         self,
         connection: Any,
@@ -365,6 +422,7 @@ class SpannerReflectionMixin:
             result[(None, table)].append(info)
         return result.items()
 
+    @_keyed_as_requested
     def get_multi_pk_constraint(
         self,
         connection: Any,
@@ -399,6 +457,7 @@ class SpannerReflectionMixin:
             entry["constrained_columns"] = [*entry["constrained_columns"], column]
         return result.items()
 
+    @_keyed_as_requested
     def get_multi_foreign_keys(
         self,
         connection: Any,
@@ -440,9 +499,10 @@ class SpannerReflectionMixin:
                 options: dict[str, Any] = {}
                 if delete_rule and delete_rule.upper() in ("CASCADE", "SET NULL"):
                     options["ondelete"] = delete_rule.upper()
-                dialect_options = {}
                 if enforced == "NO":
-                    dialect_options["spanner_not_enforced"] = True
+                    # SQLAlchemy passes a reflected foreign key its options,
+                    # and only them, as keyword arguments.
+                    options["spanner_not_enforced"] = True
                 entry = grouped[(table, constraint)] = {
                     "name": constraint,
                     "constrained_columns": [],
@@ -450,7 +510,6 @@ class SpannerReflectionMixin:
                     "referred_table": ref_table,
                     "referred_columns": [],
                     "options": options,
-                    "dialect_options": dialect_options,
                 }
             entry["constrained_columns"].append(column)
             entry["referred_columns"].append(ref_column)
@@ -539,6 +598,7 @@ class SpannerReflectionMixin:
             result[table].append(entry)
         return result
 
+    @_keyed_as_requested
     def get_multi_indexes(
         self,
         connection: Any,
@@ -568,6 +628,7 @@ class SpannerReflectionMixin:
             result[(None, name)] = entries
         return result.items()
 
+    @_keyed_as_requested
     def get_multi_unique_constraints(
         self,
         connection: Any,
@@ -592,6 +653,7 @@ class SpannerReflectionMixin:
             ]
         return result.items()
 
+    @_keyed_as_requested
     def get_multi_check_constraints(
         self,
         connection: Any,
@@ -624,6 +686,7 @@ class SpannerReflectionMixin:
             result[(None, table)].append({"name": constraint, "sqltext": clause})
         return result.items()
 
+    @_keyed_as_requested
     def get_multi_table_options(
         self,
         connection: Any,

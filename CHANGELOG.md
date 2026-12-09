@@ -60,6 +60,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- Reflection on GoogleSQL databases ignores the case of the names you ask for, as GoogleSQL does: `Table("singers", autoload_with=...)` reflects a table created as `Singers` instead of raising `NoSuchTableError`, and `has_table()`, `has_index()` and `get_view_definition()` agree.
+- A reflected `NOT ENFORCED` foreign key keeps `spanner_not_enforced=True` on the `ForeignKeyConstraint`. The flag was returned where SQLAlchemy does not read it, so `create_all()` on reflected metadata made the key enforced.
 - A table hint written with `with_hint()` that holds several hints, such as `FORCE_INDEX=ix,GROUPBY_SCAN_OPTIMIZATION=TRUE`, quotes only the index name; the whole text after `FORCE_INDEX=` was quoted as one name. `force_index()` rejects an index name with a comma.
 - Splitting a DDL script on semicolons reads a backslash-escaped backtick inside a quoted name (`` `a\`;b` ``) as part of the name, as GoogleSQL does, instead of ending the name there.
 - A `JsonObject` that holds an array, written as a mutation value or a parameter without a declared type, is sent as that array. It was copied into a dict first, so `JsonObject([1, 2])` was stored as `{"0": 1, "1": 2}`.

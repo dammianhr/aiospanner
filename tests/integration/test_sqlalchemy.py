@@ -696,3 +696,47 @@ async def test_integer_floor_division_rounds_down_like_python(
     async with engine.connect() as conn:
         value = await conn.scalar(select(literal(left, BigInteger) // literal(right, BigInteger)))
     assert value == left // right
+
+
+MIXED_CASE_SCHEMA = [
+    "CREATE TABLE Singers (SingerId INT64 NOT NULL, Name STRING(64)) PRIMARY KEY (SingerId)",
+    "CREATE INDEX SingersByName ON Singers (Name)",
+    """CREATE TABLE Albums (
+        AlbumId INT64 NOT NULL,
+        SingerId INT64,
+        CONSTRAINT FK_AlbumSinger FOREIGN KEY (SingerId) REFERENCES Singers (SingerId) NOT ENFORCED,
+    ) PRIMARY KEY (AlbumId)""",
+]
+
+
+async def test_reflection_ignores_the_case_of_names(spanner_database_factory) -> None:
+    path = await spanner_database_factory(MIXED_CASE_SCHEMA)
+    engine = create_async_engine(f"spanner+aiospanner:///{path}")
+    try:
+
+        def reflect(sync_conn):
+            insp = inspect(sync_conn)
+            reflected = MetaData()
+            albums = Table("albums", reflected, autoload_with=sync_conn)
+            return {
+                "has_table": insp.has_table("singers"),
+                "has_index": insp.has_index("SINGERS", "singersbyname"),
+                "columns": [c.name for c in albums.columns],
+                "fks": [
+                    fk.dialect_options["spanner"]["not_enforced"]
+                    for fk in albums.foreign_key_constraints
+                ],
+                "singers": sorted(reflected.tables),
+            }
+
+        async with engine.connect() as conn:
+            info = await conn.run_sync(reflect)
+    finally:
+        await engine.dispose()
+        await spanner_database_factory.drop(path)
+
+    assert info["has_table"] is True
+    assert info["has_index"] is True
+    assert info["columns"] == ["AlbumId", "SingerId"]
+    assert info["fks"] == [True]
+    assert info["singers"] == ["Singers", "albums"]
