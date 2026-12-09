@@ -93,8 +93,8 @@ The dialect builds on SQLAlchemy's PostgreSQL compiler, so `RETURNING`, `ILIKE`,
 | `APPROX_COSINE_DISTANCE(a, b, options => JSON '{...}')` | `spanner.approx_cosine_distance(a, b, options => '{...}'::jsonb)` |
 | `CREATE VECTOR INDEX i ON t (c) STORING (s) OPTIONS (...)` | `CREATE INDEX i ON t USING scann (c) INCLUDE (s) WITH (...)` |
 
-!!! warning "Not run against the emulator"
-    Emulator 1.5.59 rejects `USING scann` and the `spanner.approx_*` functions, so the integration tests cover exact search only. The approximate functions and the vector index DDL are checked by compile tests against the documented syntax, and have not run against Spanner.
+!!! note "Not run against the emulator"
+    Emulator 1.5.59 rejects `USING scann` and the `spanner.approx_*` functions, so the integration tests cover exact search only. The vector index DDL, its reflection and the approximate functions run against an Enterprise edition instance in `tests/cloud/test_cloud_postgresql.py`.
 
 ## Reflection
 
@@ -104,7 +104,7 @@ The dialect builds on SQLAlchemy's PostgreSQL compiler, so `RETURNING`, `ILIKE`,
 - It normalizes a row deletion policy interval, so `30 days` reads back as `4 WEEKS 2 DAYS`. The dialect converts weeks and days to days, and leaves out a policy in other units.
 - The emulator reports a vector column as `ARRAY<FLOAT32>(vector_length=>3)`. The dialect reads that form and `real[] vector length 3`.
 
-`get_vector_indexes()` looks for indexes of type `ScaNN`. The emulator cannot create a vector index, so that index type name has not been checked against a database.
+`get_vector_indexes()` looks for indexes of type `ScaNN`, the type name Cloud Spanner reports. The emulator cannot create a vector index, so only the cloud tests cover it.
 
 ## Related
 

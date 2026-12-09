@@ -120,7 +120,7 @@ During a migration you can keep both packages installed, for example to move ser
 aiospanner also registers the bare name `spanner`, which SQLAlchemy uses to check the `spanner_*` arguments of tables, columns and indexes, such as `spanner_interleave_in` or `spanner_storing`. `sqlalchemy-spanner` registers only `spanner.spanner`. With both installed, those arguments are checked against aiospanner's list, and two things follow:
 
 - Every `spanner_*` argument that `sqlalchemy-spanner` documents is on that list, so models written for it keep working, and its DDL does not change.
-- An argument that is on neither list used to produce a warning (`Can't validate argument`) when only `sqlalchemy-spanner` was installed. It now raises `sqlalchemy.exc.ArgumentError`, which catches typos in an option name.
+- An argument that is on neither list raises `sqlalchemy.exc.ArgumentError`, which catches typos in an option name. With only `sqlalchemy-spanner` installed, the same argument produces a warning (`Can't validate argument`).
 
 Do not use the bare `spanner://` URL: with aiospanner installed it selects the aiospanner dialect, which needs `create_async_engine`.
 

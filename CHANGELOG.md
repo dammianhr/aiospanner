@@ -13,14 +13,44 @@ All notable changes to this project are documented in this file. The format foll
 - `aiospanner.testing.create_database(..., dialect="postgresql")`, a `dialect` argument for the `spanner_database_factory` fixture and a `spanner_pg_database_path` fixture, which drops its database when the test ends.
 - `quote_force_index` and `postgresql_param_type` in the public API of `aiospanner.sqlalchemy.compiler` and `aiospanner.params`.
 - `spanner_database_factory` yields a `DatabaseFactory`. It is still called as `await factory(ddl)`, and `await factory.drop(path)` drops a database at once, for fixtures that create a database for every test. Databases not dropped that way are still dropped at the end of the session.
+- `SECURITY.md`: supported versions, how to report a vulnerability privately, the scope of reports and how to use aiospanner safely (raw SQL APIs, access control, credentials, the emulator).
 
 ### Changed
 
-- Development builds are published to TestPyPI on every merge into the `develop` branch, as `X.Y.Z.dev<timestamp>`. Releases are tags on `main` and go to PyPI.
+- Development builds are published to TestPyPI on every push to the `develop` branch, as `X.Y.Z.dev<timestamp>`. Releases are tags on `main` and go to PyPI.
+- The documentation site is built from `develop`, like the development builds, until the first stable release, and its edit links open the files on `develop`. `version` in `pyproject.toml` holds the next release, `0.1.0`.
 - The package description and keywords mention PostgreSQL-dialect databases, vector search and SQLAlchemy 2.1, and the `Framework :: Pytest` classifier is set.
 - `force_index()` stores the index name unquoted and each dialect quotes it when it compiles the statement. The SQL it produces for GoogleSQL does not change.
 - The first connection of an engine runs one extra `SELECT` on `information_schema.database_options`.
 - `backoff_delay` of `aiospanner.errors`, and `INT64_MAX`, `VECTOR_INDEX_OPTIONS` and `json_path` of `aiospanner.sqlalchemy.compiler`, are now private (`_backoff_delay`...): they were never documented. `TransactionFn` is in `aiospanner.backends.base.__all__`.
+- DDL on a read-only DB-API or SQLAlchemy connection (`read_only=True`) raises `ProgrammingError`, as DML already did. Before, the DDL ran, in autocommit mode at once and otherwise at commit.
+- `repr()` of a `DatabaseConfig` leaves out `credentials` and `client_options`, so a logged configuration or a traceback does not show credentials or an API key.
+- `docker/compose.yml` publishes the emulator ports on `127.0.0.1` only. The emulator has no authentication, and before it listened on every network interface of the host.
+- The `/search` endpoint of `examples/fastapi` accepts `k` from 1 to 100.
+- The README, the home page and the package description say that aiospanner is an unofficial project, not affiliated with Google.
+- The guide to migrate from `sqlalchemy-spanner` explains how both packages coexist in one environment: their URL schemes, the shared check of `spanner_*` arguments and why the bare `spanner://` URL selects aiospanner.
+- The documentation site is reorganized: a home page with a feature overview and a comparison with other Spanner libraries, a features page, an async concepts page, a ten-chapter tutorial, an advanced user guide, how-to recipes (other async frameworks and workers, vector recall, migrating from `sqlalchemy-spanner`), a reference page per module (now including the async DB-API, the backends, the Spanner types and the pytest plugin) and an alternatives page.
+- Every example in the documentation is a file under `docs_src/`, included in the pages and run by `tests/docs` against the emulator on both backends. The FastAPI example in `examples/fastapi` is covered by the same tests.
+- The site publishes `llms.txt` and `llms-full.txt`, and a page for coding agents lists the rules that prevent most bugs.
+- The site includes `SECURITY.md`.
+- `SECURITY.md` also lists `execute_sql()`, `execute_update()` and `batch_update()` of data API transactions among the APIs that take SQL as written.
+- The project has a visual identity: an isotype, a favicon and a petrol color palette with light and dark tokens, under `docs/assets/brand/` and `docs/stylesheets/brand.css`.
+- The documentation site uses the isotype, the favicon, the petrol palette in both themes and the IBM Plex Sans and JetBrains Mono fonts. A Brand page under About lists the files, the colors with their measured contrast and the usage rules.
+- The README shows the isotype above the title, in a light and a dark version.
+- The documentation build checks the anchors of internal links, so a moved or renamed section fails the build.
+- The web app tutorial says that the `fastapi` extra installs only FastAPI, the FastAPI example no longer says there is no integration "yet", the home page no longer gives a wrong line count for the quickstart, and the page for coding agents points contributors to `AGENTS.md`. The recipe for other async frameworks has one title in the navigation and in every link.
+- The guides use one term per Spanner concept: a single read for a one-statement read-only transaction, a snapshot for a multi-statement one, and a key range for what Spanner calls a split of a table.
+- A Type mapping page in the reference lists the Spanner column type of every Python and SQLAlchemy type on GoogleSQL and PostgreSQL-dialect databases, the exact Spanner types, how values are read back and converted, and the types Spanner does not have. The tutorial, the data API, SQLModel and PostgreSQL pages link to it instead of repeating the tables. An `Interval` column no longer appears to fail with `CompileError`: it is stored as a timestamp.
+- A Schema options page in the reference lists the 15 `spanner_*` arguments of tables, columns, foreign keys, indexes and vector indexes, what each renders on GoogleSQL and PostgreSQL-dialect databases, and what reflection returns. The reference for the SQLAlchemy dialect documents `get_vector_indexes()`.
+- A Configuration and execution options page in the reference lists the settings of a connection for the URL, `connect_args`, `Database.from_path` and `dbapi.connect`, the pool options and every execution option. The engine options and data API pages link to it instead of repeating the tables.
+- A Versions and compatibility page in the reference states the supported Python, SQLAlchemy, `google-cloud-spanner` and emulator versions and includes the status table of the README. A test fails when the page and `pyproject.toml` or `docker/compose.yml` disagree. A Glossary page defines the terms the documentation uses.
+- A Spanner for SQLAlchemy users page under Learn explains the transaction kinds, aborts, sessions, DML and mutations, commit limits, schema changes, keys and the emulator, and links each topic to the page that covers it. The emulator table of the limitations page lists five more differences.
+- Each repeated explanation now lives on one page and the others link to it: partitioned DML rules, the backend comparison, impersonated credentials, the list of APIs that take SQL as written, and why `read_only=True` is not access control.
+- The DB-API page includes its retry example from a tested script in `docs_src/` and no longer repeats the connection and cursor tables of the reference.
+- Two how-to recipes: apply schema changes (add a column and an index to a table that holds data, with a tested script) and migrate from the google-cloud-spanner client (a table of equivalent calls and the ones with no counterpart).
+- A Troubleshoot an error page lists the messages you can see, grouped by task, and links each to the page that explains it.
+- The Learn page is now Choose your path: six reading lists by kind of project and a table to choose between the ORM, Core, the data API and the DB-API. The home page puts the install and the first example before the feature list and ends with one card per path, and the README, features page, advanced guide and testing chapter link to the paths.
+- Each advanced guide and how-to recipe ends with a Related section of up to four links: the tutorial chapter, sibling guides and the reference page for its topic.
 
 ### Removed
 
@@ -47,46 +77,11 @@ All notable changes to this project are documented in this file. The format foll
 - `force_index()` on an alias, such as `aliased(Singer)` or `table.alias("s")`, puts the hint between the table name and the alias: `singers@{FORCE_INDEX=idx} AS s`. Before, it rendered `singers AS s@{FORCE_INDEX=idx}`, which Spanner rejects with a syntax error.
 - The `spanner_database_path` fixture of the pytest plugin drops its database when the test ends. Before, every database waited for the end of the session, so a suite with more than about 100 database tests failed with `429 Too many databases for instance`: the emulator allows 100 databases per instance.
 
-### Documentation
-
-- The README, the home page and the package description say that aiospanner is an unofficial project, not affiliated with Google.
-- The guide to migrate from `sqlalchemy-spanner` explains how both packages coexist in one environment: their URL schemes, the shared check of `spanner_*` arguments and why the bare `spanner://` URL selects aiospanner.
-- The documentation site is reorganized: a home page with a feature overview and a comparison with other Spanner libraries, a features page, an async concepts page, a ten-chapter tutorial, an advanced user guide, how-to recipes (other async frameworks and workers, vector recall, migrating from `sqlalchemy-spanner`), a reference page per module (now including the async DB-API, the backends, the Spanner types and the pytest plugin) and an alternatives page.
-- Every example in the documentation is a file under `docs_src/`, included in the pages and run by `tests/docs` against the emulator on both backends. The FastAPI example in `examples/fastapi` is covered by the same tests.
-- The site publishes `llms.txt` and `llms-full.txt`, and a page for coding agents lists the rules that prevent most bugs.
-- The site includes `SECURITY.md`.
-- `SECURITY.md` also lists `execute_sql()`, `execute_update()` and `batch_update()` of data API transactions among the APIs that take SQL as written.
-- The project has a visual identity: an isotype, a favicon and a petrol color palette with light and dark tokens, under `docs/assets/brand/` and `docs/stylesheets/brand.css`.
-- The documentation site uses the isotype, the favicon, the petrol palette in both themes and the IBM Plex Sans and JetBrains Mono fonts. A Brand page under About lists the files, the colors with their measured contrast and the usage rules.
-- The README shows the isotype above the title, in a light and a dark version.
-- The documentation build checks the anchors of internal links, so a moved or renamed section fails the build.
-- The web app tutorial says that the `fastapi` extra installs only FastAPI, the FastAPI example no longer says there is no integration "yet", the home page no longer gives a wrong line count for the quickstart, and the page for coding agents points contributors to `AGENTS.md`. The recipe for other async frameworks has one title in the navigation and in every link.
-- The guides use one term per Spanner concept: a single read for a one-statement read-only transaction, a snapshot for a multi-statement one, and a key range for what Spanner calls a split of a table.
-- A Type mapping page in the reference lists the Spanner column type of every Python and SQLAlchemy type on GoogleSQL and PostgreSQL-dialect databases, the exact Spanner types, how values are read back and converted, and the types Spanner does not have. The tutorial, the data API, SQLModel and PostgreSQL pages link to it instead of repeating the tables. An `Interval` column no longer appears to fail with `CompileError`: it is stored as a timestamp.
-- A Schema options page in the reference lists the 15 `spanner_*` arguments of tables, columns, foreign keys, indexes and vector indexes, what each renders on GoogleSQL and PostgreSQL-dialect databases, and what reflection returns. The reference for the SQLAlchemy dialect documents `get_vector_indexes()`.
-- A Configuration and execution options page in the reference lists the settings of a connection for the URL, `connect_args`, `Database.from_path` and `dbapi.connect`, the pool options and every execution option. The engine options and data API pages link to it instead of repeating the tables.
-- A Versions and compatibility page in the reference states the supported Python, SQLAlchemy, `google-cloud-spanner` and emulator versions and includes the status table of the README. A test fails when the page and `pyproject.toml` or `docker/compose.yml` disagree. A Glossary page defines the terms the documentation uses.
-- A Spanner for SQLAlchemy users page under Learn explains the transaction kinds, aborts, sessions, DML and mutations, commit limits, schema changes, keys and the emulator, and links each topic to the page that covers it. The emulator table of the limitations page lists five more differences.
-- Each repeated explanation now lives on one page and the others link to it: partitioned DML rules, the backend comparison, impersonated credentials, the list of APIs that take SQL as written, and why `read_only=True` is not access control.
-- The DB-API page includes its retry example from a tested script in `docs_src/` and no longer repeats the connection and cursor tables of the reference.
-- Two how-to recipes: apply schema changes (add a column and an index to a table that holds data, with a tested script) and migrate from the google-cloud-spanner client (a table of equivalent calls and the ones with no counterpart).
-- A Troubleshoot an error page lists the messages you can see, grouped by task, and links each to the page that explains it.
-- The Learn page is now Choose your path: six reading lists by kind of project and a table to choose between the ORM, Core, the data API and the DB-API. The home page puts the install and the first example before the feature list and ends with one card per path, and the README, features page, advanced guide and testing chapter link to the paths.
-- Each advanced guide and how-to recipe ends with a Related section of up to four links: the tutorial chapter, sibling guides and the reference page for its topic.
-
 ## [0.1.0.dev3] - 2026-12-08
 
 ### Added
 
 - `examples/fastapi`: a FastAPI app on the SQLAlchemy dialect with a script that runs it against the Spanner emulator on both backends.
-- `SECURITY.md`: supported versions, how to report a vulnerability privately, the scope of reports and how to use aiospanner safely (raw SQL APIs, access control, credentials, the emulator).
-
-### Changed
-
-- DDL on a read-only DB-API or SQLAlchemy connection (`read_only=True`) raises `ProgrammingError`, as DML already did. Before, the DDL ran, in autocommit mode at once and otherwise at commit.
-- `repr()` of a `DatabaseConfig` leaves out `credentials` and `client_options`, so a logged configuration or a traceback does not show credentials or an API key.
-- `docker/compose.yml` publishes the emulator ports on `127.0.0.1` only. The emulator has no authentication, and before it listened on every network interface of the host.
-- The `/search` endpoint of `examples/fastapi` accepts `k` from 1 to 100.
 
 ## [0.1.0.dev2] - 2026-12-08
 

@@ -11,7 +11,7 @@ resolution-markers = [
 
 [[package]]
 name = "aiospanner"
-version = "0.1.0.dev3"
+version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "google-cloud-spanner" },

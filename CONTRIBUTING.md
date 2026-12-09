@@ -71,19 +71,21 @@ Test files need unique names across `tests/unit` and `tests/integration`: pytest
 
 This section is for maintainers. Two branches live for good, and neither takes direct pushes: changes arrive in pull requests whose checks pass.
 
-- `develop` is where work is integrated. Pull requests target it. Every push to it builds a development version, `X.Y.Z.dev<timestamp>` (`X.Y.Z` comes from `version` in `pyproject.toml`), and uploads it to TestPyPI.
+- `develop` is where work is integrated. Pull requests target it: check the base branch when you open one, since GitHub may offer `main`. Every push to it builds a development version, `X.Y.Z.dev<timestamp>` (`X.Y.Z` comes from `version` in `pyproject.toml`), and uploads it to TestPyPI.
 - `main` is released code. Only `develop` merges into it (the `Branch flow` check fails for any other branch), with a merge commit, never a squash, so that both branches keep the same history. A tag on `main` publishes to PyPI.
 
 To release:
 
-1. In a pull request into `develop`, set `version` to the final `X.Y.Z`, run `uv lock`, and move the `Unreleased` entries of `CHANGELOG.md` under that version.
+1. In a pull request into `develop`, check that `version` is the final `X.Y.Z` (between releases it already holds the next one), move the `Unreleased` entries of `CHANGELOG.md` under a `[X.Y.Z]` heading with the date, and update the compare links at the end of the file: `[Unreleased]` compares `vX.Y.Z...HEAD` and `[X.Y.Z]` compares the previous tag with `vX.Y.Z`.
 2. Open a pull request from `develop` into `main` and merge it with a merge commit.
 3. Tag the merge commit and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 4. The `Publish` workflow checks that the commit is on `main` and that the tag matches `version` and is not a development version. It builds the package and waits for you to approve the `pypi` environment, then uploads it with trusted publishing.
 
+5. In a pull request into `develop`, set `version` to the next release, for example `X.Y+1.0`, and run `uv lock`. Development builds take the release part of `version`, so until this step they would be numbered below the release just published.
+
 A fix for a released version goes through `develop` like any change.
 
-Configure a trusted publisher once in TestPyPI and once in PyPI: project `aiospanner`, owner and repository of this repository, workflow `publish.yml`, and environment `testpypi` or `pypi`. After the first PyPI release, change the install commands in the README and the docs from TestPyPI to `pip install aiospanner`.
+Configure a trusted publisher once in TestPyPI and once in PyPI: project `aiospanner`, owner and repository of this repository, workflow `publish.yml`, and environment `testpypi` or `pypi`. After the first PyPI release, change the install commands in the README and the docs from TestPyPI to `pip install aiospanner`, and build the documentation site from `main` instead of `develop` (the `push` trigger of `docs.yml` and `edit_uri` in `mkdocs.yml`).
 
 ## Git
 
