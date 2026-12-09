@@ -37,7 +37,7 @@ Experimental. Pre-release builds are published on [TestPyPI](https://test.pypi.o
 | `Vector` column type and vector index reflection | Implemented |
 | pytest plugin and emulator helpers (`aiospanner.testing`) | Implemented |
 | Vector search helpers: distance functions and vector index DDL | Implemented |
-| PostgreSQL-dialect databases (`?dialect=postgresql`) in the dialect, the DB-API and the data API | Implemented; vector indexes and `approx_*` functions are not run against the emulator |
+| PostgreSQL-dialect databases (`?dialect=postgresql`) in the dialect, the DB-API and the data API | Implemented; the emulator runs vector indexes and `approx_*` functions since version 1.5.60, without the ANN query rules |
 | Alembic integration | Not implemented |
 | FastAPI dependencies | Not implemented; [`examples/fastapi`](https://github.com/dammianhr/aiospanner/tree/main/examples/fastapi) shows the plain pattern |
 

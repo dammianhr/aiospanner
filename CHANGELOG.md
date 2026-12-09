@@ -54,6 +54,7 @@ All notable changes to this project are documented in this file. The format foll
 - A Troubleshoot an error page lists the messages you can see, grouped by task, and links each to the page that explains it.
 - The Learn page is now Choose your path: six reading lists by kind of project and a table to choose between the ORM, Core, the data API and the DB-API. The home page puts the install and the first example before the feature list and ends with one card per path, and the README, features page, advanced guide and testing chapter link to the paths.
 - Each advanced guide and how-to recipe ends with a Related section of up to four links: the tutorial chapter, sibling guides and the reference page for its topic.
+- The tests and `docker/compose.yml` use Spanner emulator 1.5.60. On PostgreSQL-dialect databases it accepts `USING scann` vector indexes and the `spanner.approx_*` functions, which 1.5.59 rejected, so the integration tests now create a vector index, reflect it and run approximate searches. The emulator does not enforce the rules of an approximate search on those databases: the PostgreSQL-dialect databases and limitations pages say what it accepts.
 
 ### Removed
 
