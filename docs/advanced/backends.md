@@ -29,6 +29,8 @@ conn = await dbapi.connect(path=path, backend="threaded", max_workers=16)
 
 `max_workers` must be a positive integer; only the threaded backend uses it. Size it to the number of statements you expect to run at once: a call that finds every worker busy waits for one.
 
+Cancelling a task frees the task, not the worker: the statement it was running finishes in its thread. A rollback or commit of the same transaction waits for that statement, so it ends the transaction the statement began. Closing the backend fails the calls still waiting for a worker with `InterfaceError`.
+
 ## Share one client between an engine and a Database
 
 An engine and a `Database` can run on the same backend, and so on the same client, gRPC channel and session. Open the `Database` first and pass its backend in `connect_args`:

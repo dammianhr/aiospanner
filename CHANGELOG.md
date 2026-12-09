@@ -59,6 +59,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- A rollback or commit on the threaded backend waits for a statement of the same transaction that is still running in a worker thread, for example after its task was cancelled. The rollback could run first, find no transaction yet, and leave the one the statement then began holding its locks until Spanner expired it.
+- Closing the threaded backend fails the calls still waiting for a worker, and those whose channel it closes, with `InterfaceError`. They raised `CancelledError` in tasks that were never cancelled, or a bare `ValueError`.
+- A session that cannot go back to its pool after a commit or rollback is logged on the `aiospanner` logger instead of replacing the outcome: a successful commit no longer raises because the backend closed meanwhile.
+- Closing a backend also closes the channel of the database admin client that schema changes open.
 - `BatchLimits(max_bytes=...)` counts the bytes the data API really sends. A value was sized by its Python type, so a 768-dimension `FLOAT64` embedding counted 6,146 bytes and takes 8,454, and an integer counted 8 bytes while it travels as decimal text. Large writes split into a few more commits, so the row data of a commit no longer goes over the 100 MiB limit because it was underestimated. Sizing an embedding is about as fast as before.
 - The first read-write statement after a DB-API or SQLAlchemy connection applied DDL is retried once when Cloud Spanner aborts its transaction, which it can do right after a schema change (`Database schema probably changed during transaction, retry may succeed`). Only a statement that opened its transaction is retried, so nothing read or written is lost. Other connections, and an abort at commit, still need `run_transaction`.
 - Integer `//` rounds down as in Python: `-7 // 2` is `-4`. `DIV` truncates toward zero, so the dialect renders `DIV(a, b)` minus one when the division is inexact and the operands have different signs.

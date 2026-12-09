@@ -826,3 +826,148 @@ class TestBatchWriteStreamFailure:
             await backend.batch_write([[]])
 
         assert raised.value.partial_batch_results is None
+
+
+class BlockingTxn:
+    """A synchronous client transaction whose first statement waits for a signal.
+
+    Like the client, it only gets a transaction id when that statement returns.
+    """
+
+    def __init__(self) -> None:
+        self.started = threading.Event()
+        self.proceed = threading.Event()
+        self.events: list[str] = []
+        self.committed = None
+        self.rolled_back = False
+        self._transaction_id: bytes | None = None
+
+    def execute_update(self, sql, params=None, param_types=None, request_options=None):
+        self.started.set()
+        self.proceed.wait(5)
+        self._transaction_id = b"txn"
+        self.events.append("statement finished")
+        return 1
+
+    def rollback(self):
+        self.events.append(f"rollback of {self._transaction_id!r}")
+        self.rolled_back = True
+
+
+def open_threaded(max_workers: int = 2, **database) -> ThreadedBackend:
+    backend = ThreadedBackend(config())
+    backend._executor = ThreadPoolExecutor(max_workers=max_workers)
+    backend._database = SimpleNamespace(sessions_manager=None, _spanner_api=None, **database)
+    return backend
+
+
+class TestThreadedCancellation:
+    async def test_rollback_after_a_cancelled_statement_waits_for_it(self) -> None:
+        backend = open_threaded()
+        txn = BlockingTxn()
+        released: list[list[str]] = []
+
+        async def release() -> None:
+            released.append(list(txn.events))
+
+        wrapper = _ThreadedReadWrite(backend, txn, None, release)
+        task = asyncio.create_task(wrapper.execute_update("UPDATE t SET a = 1 WHERE TRUE"))
+        await asyncio.to_thread(txn.started.wait, 5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        asyncio.get_running_loop().call_later(0.1, txn.proceed.set)
+
+        await wrapper.rollback()
+
+        # The rollback saw the transaction the statement began, and the session
+        # went back to the pool after both.
+        assert txn.events == ["statement finished", "rollback of b'txn'"]
+        assert released == [txn.events]
+        await backend.close()
+
+    async def test_close_fails_queued_calls_with_interface_error(self) -> None:
+        backend = open_threaded(max_workers=1)
+        busy, proceed = threading.Event(), threading.Event()
+
+        def block() -> str:
+            busy.set()
+            proceed.wait(5)
+            return "done"
+
+        running = asyncio.create_task(backend._run(block))
+        await asyncio.to_thread(busy.wait, 5)
+        queued = asyncio.create_task(backend._run(lambda: "never"))
+        await asyncio.sleep(0)
+
+        await backend.close()
+        proceed.set()
+
+        with pytest.raises(InterfaceError, match="closed"):
+            await queued
+        assert await running == "done"
+
+    async def test_a_caller_cancellation_stays_a_cancellation(self) -> None:
+        backend = open_threaded(max_workers=1)
+        proceed = threading.Event()
+        task = asyncio.create_task(backend._run(proceed.wait, 5))
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        proceed.set()
+        await backend.close()
+
+
+class TestSessionRelease:
+    @pytest.mark.parametrize("kind", ["native", "threaded"])
+    async def test_failed_release_does_not_hide_a_commit(
+        self, kind: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        lifecycle = Lifecycle(kind)
+
+        async def failing_release() -> None:
+            raise InterfaceError("the backend is closed")
+
+        lifecycle.release = failing_release  # type: ignore[method-assign]
+        txn, wrapper = lifecycle.wrap()
+        wrapper.buffer([Mutation.insert("t", ["id"], [(1,)])])
+
+        result = await wrapper.commit()
+
+        assert result.commit_timestamp == STAMP
+        assert txn.committed == STAMP
+        assert "could not release the session" in caplog.text
+
+
+class TestAdminChannel:
+    @staticmethod
+    def admin_database(closed: list[str], *, is_async: bool) -> dict:
+        async def aclose() -> None:
+            closed.append("admin")
+
+        def close() -> None:
+            closed.append("admin")
+
+        transport = SimpleNamespace(close=aclose if is_async else close)
+        client = SimpleNamespace(_database_admin_api=SimpleNamespace(transport=transport))
+        return {"_instance": SimpleNamespace(_client=client)}
+
+    async def test_threaded_close_closes_the_admin_channel(self) -> None:
+        closed: list[str] = []
+        backend = open_threaded(**self.admin_database(closed, is_async=False))
+        await backend.close()
+        assert closed == ["admin"]
+
+    async def test_native_close_closes_the_admin_channel(self) -> None:
+        closed: list[str] = []
+        backend = NativeBackend(config())
+        backend._database = SimpleNamespace(
+            close=_noop, _spanner_api=None, **self.admin_database(closed, is_async=True)
+        )
+        await backend.close()
+        assert closed == ["admin"]
+
+    def test_a_database_without_ddl_has_no_admin_channel(self) -> None:
+        database = SimpleNamespace(_instance=SimpleNamespace(_client=SimpleNamespace()))
+        assert _common.close_admin_transport(database) is None

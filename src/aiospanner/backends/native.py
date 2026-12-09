@@ -91,9 +91,12 @@ class NativeBackend(Backend):
             try:
                 await database.close()
             finally:
-                result = _common.close_transport(database)
-                if inspect.isawaitable(result):
-                    await result
+                for result in (
+                    _common.close_transport(database),
+                    _common.close_admin_transport(database),
+                ):
+                    if inspect.isawaitable(result):
+                        await result
 
     async def execute_query(
         self,

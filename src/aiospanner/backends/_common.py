@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import os
 from abc import abstractmethod
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
@@ -44,6 +45,8 @@ from aiospanner.errors import (
 from aiospanner.params import prepare_params, row_normalizer, to_spanner_value
 
 T = TypeVar("T")
+
+_logger = logging.getLogger("aiospanner")
 
 _PRIORITIES: Mapping[Priority, Any] = {
     "low": RequestOptions.Priority.PRIORITY_LOW,
@@ -159,6 +162,25 @@ def close_transport(database: Any) -> Any:
         transport), or ``None`` when there is no transport to close.
     """
     api = getattr(database, "_spanner_api", None)
+    closing = getattr(getattr(api, "transport", None), "close", None)
+    return closing() if callable(closing) else None
+
+
+def close_admin_transport(database: Any) -> Any:
+    """Close the gRPC transport of the admin client a ``Database`` used for DDL.
+
+    The client creates a separate database admin client, with its own channel,
+    the first time it applies a schema change, and never closes it.
+
+    Args:
+        database: A client ``Database`` object, synchronous or asynchronous.
+
+    Returns:
+        What the transport's ``close()`` returned (an awaitable for the asyncio
+        transport), or ``None`` when no admin client was created.
+    """
+    client = getattr(getattr(database, "_instance", None), "_client", None)
+    api = getattr(client, "_database_admin_api", None)
     closing = getattr(getattr(api, "transport", None), "close", None)
     return closing() if callable(closing) else None
 
@@ -566,4 +588,9 @@ class BaseReadWrite(ReadWriteTransaction):
         self._done = True
         if self._release is not None:
             release, self._release = self._release, None
-            await release()
+            try:
+                await release()
+            except Exception:
+                # The commit or rollback already decided the outcome: a session
+                # that cannot go back to its pool must not replace it.
+                _logger.warning("could not release the session of a transaction", exc_info=True)
