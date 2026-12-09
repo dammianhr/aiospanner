@@ -531,6 +531,39 @@ class TestErrors:
         assert error.code is None
         assert type(translate_error(error)).__name__ == expected
 
+    @pytest.mark.parametrize("value", ["1.0000000001", "NaN", "Infinity", "-Infinity"])
+    def test_a_decimal_that_numeric_cannot_hold_is_a_data_error(self, value: str) -> None:
+        with pytest.raises(DataError):
+            to_spanner_value(decimal.Decimal(value), param_types.NUMERIC)
+        with pytest.raises(DataError):
+            to_spanner_value([decimal.Decimal(value)], param_types.Array(param_types.NUMERIC))
+        with pytest.raises(DataError):  # an inferred type reaches the same check
+            to_spanner_value(decimal.Decimal(value))
+
+    def test_trailing_zeros_past_the_numeric_scale_are_dropped(self) -> None:
+        assert to_spanner_value(decimal.Decimal("1.5000000000"), param_types.NUMERIC) == (
+            decimal.Decimal("1.5")
+        )
+        assert to_spanner_value(decimal.Decimal("1.123456789"), param_types.NUMERIC) == (
+            decimal.Decimal("1.123456789")
+        )
+
+    @pytest.mark.parametrize(
+        ("value", "text"),
+        [
+            ("100.0000000000", "100.000000000"),
+            ("12345678901234567890123456789.1234567890", "12345678901234567890123456789.123456789"),
+            ("0E-12", "0E-9"),
+        ],
+    )
+    def test_dropping_trailing_zeros_keeps_every_digit_and_positional_notation(
+        self, value: str, text: str
+    ) -> None:
+        result = to_spanner_value(decimal.Decimal(value), param_types.NUMERIC)
+        assert result == decimal.Decimal(value)
+        assert result.as_tuple().exponent == -9
+        assert "E+" not in str(result)
+
     def test_failed_schema_update_without_a_status_stays_a_database_error(self) -> None:
         assert type(translate_error(gexc.GoogleAPICallError("boom"))).__name__ == "DatabaseError"
 
