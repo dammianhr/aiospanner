@@ -48,7 +48,7 @@ SPANNER_EMULATOR_HOST=localhost:9010 uv run pytest --cov --cov-report=term --cov
 
 - `tests/unit` needs no emulator. It covers compilation, value conversion, error mapping, and the backends and the DB-API through fakes.
 - `tests/integration` needs the emulator and is skipped when `SPANNER_EMULATOR_HOST` is unset. The tests run against both backends through `db` and `engine` fixtures defined in each test module, and each test gets its own database.
-- `tests/docs` imports every example in `docs_src/` and, with the emulator, runs each one on both backends. It also runs `examples/fastapi/app.py`.
+- `tests/docs` imports every example in `docs_src/` and, with the emulator, runs each one on both backends. It also runs `examples/fastapi/app.py` and `examples/alembic`.
 - Tests marked `cloud` need a real Spanner instance and run only with `--run-cloud`. They create databases in the instance named by `AIOSPANNER_CLOUD_INSTANCE` (`projects/<project>/instances/<instance>`), which costs money, so use a project of your own and an instance meant for tests. Contributors do not need to run them: say in the pull request if your change calls for it.
 
 Three things to know about the emulator:

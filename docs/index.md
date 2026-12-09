@@ -15,7 +15,7 @@ aiospanner is an independent, unofficial project. It is not affiliated with, end
 aiospanner lets you use [Cloud Spanner](https://cloud.google.com/spanner) from asyncio code the same way you use PostgreSQL or MySQL with SQLAlchemy: `create_async_engine`, `AsyncSession`, the ORM, Core and reflection. Next to the dialect, it gives you what SQL is a poor fit for in Spanner: mutations split under the commit limits, `BatchWrite`, partitioned DML and schema changes. It also adds the parts Spanner apps need and other libraries leave to you: vector search, transaction retries and emulator fixtures for pytest.
 
 !!! warning "Status: experimental"
-    Releases are published on [PyPI](https://pypi.org/project/aiospanner/). While the version is `0.x`, the API can change between minor releases. aiospanner has no FastAPI or Alembic integration. The [web app chapter](tutorial/web-app.md) shows the plain FastAPI pattern.
+    Releases are published on [PyPI](https://pypi.org/project/aiospanner/). While the version is `0.x`, the API can change between minor releases. aiospanner has no FastAPI integration; the [web app chapter](tutorial/web-app.md) shows the plain pattern. [Alembic migrations](advanced/alembic.md) work on both dialects.
 
 ## Requirements
 
@@ -34,6 +34,7 @@ pip install aiospanner
 |---|---|---|
 | `numpy` | numpy | numpy arrays as vectors and query parameters |
 | `testing` | pytest, pytest-asyncio | The pytest plugin in `aiospanner.testing` |
+| `alembic` | Alembic | [Migrations](advanced/alembic.md) on both dialects |
 | `fastapi` | FastAPI | Running the [web app example](tutorial/web-app.md); aiospanner has no FastAPI integration |
 
 Install extras as `"aiospanner[numpy,testing]"`.
@@ -133,7 +134,7 @@ Two Spanner behaviors differ from other databases and shape how you use aiospann
 | SQLAlchemy | 2.1 asyncio dialect | Synchronous dialect over `spanner_dbapi` | None |
 | Retry on abort | `run_transaction` reruns the unit of work, keeping lock priority | Statement replay with checksums in the DB-API | `run_in_transaction` on the client, without SQLAlchemy |
 | Vector search | `Vector` type, distance functions, vector index DDL and reflection | No vector types | Raw SQL |
-| Install-time dependencies | Spanner client and SQLAlchemy | Also requires Alembic | Spanner client |
+| Install-time dependencies | Spanner client and SQLAlchemy; Alembic is an extra | Also requires Alembic | Spanner client |
 
 [Alternatives and comparisons](about/alternatives.md) explains each row and when another library is the better fit.
 

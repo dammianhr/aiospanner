@@ -28,7 +28,7 @@ Both are generated from these pages when the site is built.
     from aiospanner.testing import create_database, drop_database
     ```
 
-- Not implemented: Alembic integration and FastAPI helpers. Do not import `aiospanner.alembic` or `aiospanner.fastapi`; the `fastapi` extra only installs FastAPI for `examples/fastapi`.
+- Alembic: `pip install "aiospanner[alembic]"`. The dialect registers `aiospanner.alembic.SpannerImpl` by itself; use Alembic's async `env.py` and see `docs/advanced/alembic.md` and `examples/alembic`. After DML a migration puts DDL in `op.get_context().autocommit_block()`. Not implemented: FastAPI helpers. Do not import `aiospanner.fastapi`; the `fastapi` extra only installs FastAPI for `examples/fastapi`.
 
 ## Choose the API
 
@@ -40,6 +40,7 @@ Both are generated from these pages when the site is built.
 | Load or delete many rows | `Database.insert_or_update`, `Database.delete` (mutations, split under limits) |
 | `UPDATE` or `DELETE` over a whole table | `Database.execute_partitioned_dml`, or `autocommit_dml_mode="partitioned_non_atomic"` |
 | Schema changes outside SQLAlchemy | `Database.update_ddl([...])` |
+| Versioned schema migrations | Alembic with `aiospanner[alembic]`: `docs/advanced/alembic.md` |
 | Nearest neighbors, exact | `order_by(cosine_distance(Model.embedding, query)).limit(k)` |
 | Nearest neighbors, approximate | `force_index(select(...).order_by(approx_cosine_distance(..., num_leaves_to_search=n)).limit(k), Model.__table__, "index_name")` |
 | Tests | `pytest_plugins = ["aiospanner.testing.pytest_plugin"]` and the `spanner_database_path` fixture |

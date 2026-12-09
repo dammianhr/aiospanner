@@ -18,7 +18,7 @@ This page lists what the dialect does not support, the Spanner behaviors that di
 
 ## Integrations aiospanner does not have
 
-aiospanner has no FastAPI dependencies and no Alembic migration environment; the `fastapi` extra only installs FastAPI so that you can run the example app. For FastAPI, create the engine in the app's lifespan, as the tutorial's [web app chapter](../tutorial/web-app.md) shows.
+aiospanner has no FastAPI dependencies; the `fastapi` extra only installs FastAPI so that you can run the example app. For FastAPI, create the engine in the app's lifespan, as the tutorial's [web app chapter](../tutorial/web-app.md) shows. Alembic is supported: see [Migrations with Alembic](alembic.md), which also lists the operations Spanner cannot do.
 
 ## Spanner behaviors that surprise
 
