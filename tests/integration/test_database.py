@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 import pytest_asyncio
-from google.cloud.spanner_v1 import param_types
+from google.cloud.spanner_v1 import JsonObject, param_types
 
 from aiospanner import (
     BatchLimits,
@@ -151,6 +151,11 @@ async def test_insert_mutations_commit_once(db: Database) -> None:
     with pytest.raises(IntegrityError):
         await db.insert("things", ["id", "name"], [(1, "again")])
     assert (await db.execute("SELECT name FROM things WHERE id = 1")).scalar() == "a"
+
+
+async def test_json_object_array_is_written_as_an_array(db: Database) -> None:
+    await db.insert("things", ["id", "meta"], [(1, JsonObject([1, 2, "x"]))])
+    assert (await db.execute("SELECT meta FROM things WHERE id = 1")).scalar() == [1, 2, "x"]
 
 
 async def test_struct_fields_are_normalized(db: Database) -> None:

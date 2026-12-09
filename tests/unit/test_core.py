@@ -152,6 +152,11 @@ class TestParams:
         assert to_spanner_value([1, 2], param_types.JSON).serialize() == "[1,2]"
         assert to_spanner_value('{"a": 1}', param_types.JSON) == '{"a": 1}'
 
+    def test_json_object_holding_an_array_is_kept(self) -> None:
+        value = JsonObject([1, 2, "x"])
+        assert to_spanner_value(value).serialize() == '[1,2,"x"]'
+        assert to_spanner_value(value, param_types.JSON).serialize() == '[1,2,"x"]'
+
     def test_naive_datetimes_become_utc(self) -> None:
         converted = to_spanner_value(dt.datetime(2026, 1, 1, 12))
         assert converted.tzinfo is dt.UTC

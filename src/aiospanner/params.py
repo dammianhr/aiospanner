@@ -164,6 +164,8 @@ def to_spanner_value(value: Any, spanner_type: Type | None = None) -> Any:
         return JsonObject(value)
     if isinstance(value, bytes | bytearray | memoryview):
         return base64.b64encode(bytes(value))
+    if isinstance(value, JsonObject):
+        return value  # may hold an array, which dict() would turn into an object
     if isinstance(value, Mapping):
         return JsonObject(dict(value))
     if isinstance(value, dt.datetime) and value.tzinfo is None:
