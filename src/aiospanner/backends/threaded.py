@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from functools import partial
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from google.cloud.spanner_v1.types import Type
 
@@ -286,7 +286,16 @@ class ThreadedBackend(Backend):
     async def commit_mutations(
         self, mutations: Sequence[Mutation], options: TransactionOptions | None = None
     ) -> CommitResult:
-        """Apply mutations atomically in one blind-write commit."""
+        """Apply mutations atomically in one commit.
+
+        Mutations with an insert commit in a begun transaction, which Spanner
+        applies once even when the client resends the commit; the others go
+        out as a blind write, which applies the same rows when it is resent.
+        """
+        if any(mutation.kind == "insert" for mutation in mutations):
+            return await _common.commit_in_transaction(
+                self, mutations, options, buffer=_buffer_in_pool
+            )
         database = self.database
         kwargs = _common.batch_kwargs(options)
 
@@ -385,6 +394,12 @@ class _ThreadedReadOnly(ReadOnlyTransaction):
         return await self._backend._run(_query)
 
 
+async def _buffer_in_pool(txn: ReadWriteTransaction, mutations: Sequence[Mutation]) -> None:
+    # The client encodes mutations to protobuf as they are added: keep that off
+    # the event loop, as the blind-write commit does.
+    await cast(_ThreadedReadWrite, txn).buffer_in_pool(mutations)
+
+
 class _ThreadedReadWrite(_common.BaseReadWrite):
     """Wraps a synchronous client ``Transaction``; every call runs in the thread pool.
 
@@ -420,6 +435,14 @@ class _ThreadedReadWrite(_common.BaseReadWrite):
                 return fn(*args, **kwargs)
 
         return await self._backend._run(locked)
+
+    async def buffer_in_pool(self, mutations: Sequence[Mutation]) -> None:
+        """Like :meth:`buffer`, encoding the mutations in the thread pool."""
+        self._check_open()
+        if mutations:
+            self._used = True
+            self._writes = True
+            await self._call(_common.apply_mutations, self._txn, mutations)
 
     async def rollback(self) -> None:
         if self._done or not self._busy.locked():

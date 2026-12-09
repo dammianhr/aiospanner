@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import datetime as dt
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -7,9 +8,10 @@ from types import SimpleNamespace
 import pytest
 from google.api_core import exceptions as gexc
 from google.auth import exceptions as auth_exc
-from google.cloud.spanner_v1 import RequestOptions
+from google.cloud.spanner_v1 import RequestOptions, param_types
 
 from aiospanner import (
+    CommitResult,
     DatabaseConfig,
     InterfaceError,
     Mutation,
@@ -1018,3 +1020,128 @@ class TestAdminChannel:
     def test_a_database_without_ddl_has_no_admin_channel(self) -> None:
         database = SimpleNamespace(_instance=SimpleNamespace(_client=SimpleNamespace()))
         assert _common.close_admin_transport(database) is None
+
+
+class TestInsertCommits:
+    async def test_inserts_commit_in_a_begun_transaction_that_retries(self) -> None:
+        class Attempt:
+            def __init__(self, abort: bool) -> None:
+                self.abort = abort
+                self.transaction_id = b"id"
+                self.buffered: list[Mutation] = []
+
+            def buffer(self, mutations) -> None:
+                self.buffered.extend(mutations)
+
+            async def commit(self) -> CommitResult:
+                if self.abort:
+                    raise TransactionAbortedError("conflict", retry_delay=0)
+                return CommitResult(commit_timestamp=dt.datetime(2026, 1, 1, tzinfo=dt.UTC))
+
+            async def rollback(self) -> None:
+                pass
+
+        attempts = [Attempt(True), Attempt(False)]
+        begun: list[tuple[TransactionOptions | None, bytes | None]] = []
+
+        class Backend:
+            async def begin(self, options=None, *, retry_of=None):
+                begun.append((options, retry_of))
+                return attempts.pop(0) if attempts else None
+
+        first, second = attempts
+        options = TransactionOptions(transaction_tag="load", priority="high")
+        mutations = [Mutation.insert("t", ["a"], [(1,)])]
+        result = await _common.commit_in_transaction(Backend(), mutations, options)
+        assert result.commit_timestamp == dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+        assert first.buffered == mutations
+        assert second.buffered == mutations
+        # Every attempt gets the options; the retry names the aborted transaction.
+        assert begun == [(options, None), (options, b"id")]
+
+    async def test_threaded_inserts_are_encoded_in_the_pool(self) -> None:
+        encoded_in: list[str] = []
+
+        class Txn:
+            committed = None
+            rolled_back = False
+
+            def insert(self, table, columns, values) -> None:
+                encoded_in.append(threading.current_thread().name)
+
+        backend = open_threaded()
+        wrapper = _ThreadedReadWrite(backend, Txn(), None, release=None)
+        await wrapper.buffer_in_pool([Mutation.insert("t", ["a"], [(1,)])])
+        await backend.close()
+        assert len(encoded_in) == 1
+        assert encoded_in[0] != threading.current_thread().name
+        assert wrapper.has_writes
+
+    @pytest.mark.parametrize("backend_class", [NativeBackend, ThreadedBackend])
+    @pytest.mark.parametrize(
+        ("mutations", "begun"),
+        [
+            ([Mutation.insert("t", ["a"], [(1,)])], True),
+            ([Mutation.update("t", ["a"], [(1,)]), Mutation.insert("t", ["a"], [(2,)])], True),
+            ([Mutation.insert_or_update("t", ["a"], [(1,)])], False),
+            ([Mutation.delete("t", [(1,)])], False),
+        ],
+        ids=["insert", "mixed", "upsert", "delete"],
+    )
+    async def test_only_inserts_avoid_blind_writes(
+        self, backend_class, mutations, begun: bool, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        routed: list[str] = []
+
+        async def commit_in_transaction(backend, mutations, options, **kwargs) -> CommitResult:
+            routed.append("begun")
+            return CommitResult()
+
+        class Batch:
+            committed = None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc) -> None:
+                routed.append("blind")
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc) -> None:
+                routed.append("blind")
+
+            def __getattr__(self, name):
+                return lambda *args: None
+
+        monkeypatch.setattr(_common, "commit_in_transaction", commit_in_transaction)
+        backend = backend_class(config())
+        backend._executor = ThreadPoolExecutor(max_workers=1)
+        backend._database = SimpleNamespace(batch=lambda **kwargs: Batch())
+        try:
+            await backend.commit_mutations(mutations)
+        finally:
+            backend._executor.shutdown()
+        assert routed == ["begun" if begun else "blind"]
+
+
+class TestMutationRows:
+    @pytest.mark.parametrize("row", [(1, 2, 3), (1,)], ids=["long", "short"])
+    def test_a_row_needs_one_value_per_column(self, row) -> None:
+        with pytest.raises(ValueError, match="row 1 has"):
+            Mutation.insert("t", ["a", "b"], [(0, 0), row])
+
+    def test_column_types_cannot_change_after_validation(self) -> None:
+        declared = {"a": param_types.FLOAT64}
+        mutation = Mutation.insert("t", ["a"], [(1,)], column_types=declared)
+        declared["b"] = param_types.NUMERIC
+        assert dict(mutation.column_types or {}) == {"a": param_types.FLOAT64}
+        with pytest.raises(TypeError):
+            mutation.column_types["b"] = param_types.NUMERIC  # type: ignore[index]
+
+    def test_untyped_rows_are_sent_whole(self) -> None:
+        sent: list[list[list[object]]] = []
+        target = SimpleNamespace(insert=lambda table, columns, rows: sent.append(rows))
+        _common.apply_mutations(target, [Mutation.insert("t", ["a", "b"], [(1, b"x")])])
+        assert sent == [[[1, base64.b64encode(b"x")]]]

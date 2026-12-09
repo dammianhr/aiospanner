@@ -152,6 +152,11 @@ class TestParams:
         assert to_spanner_value([1, 2], param_types.JSON).serialize() == "[1,2]"
         assert to_spanner_value('{"a": 1}', param_types.JSON) == '{"a": 1}'
 
+    def test_json_object_holding_an_array_is_kept(self) -> None:
+        value = JsonObject([1, 2, "x"])
+        assert to_spanner_value(value).serialize() == '[1,2,"x"]'
+        assert to_spanner_value(value, param_types.JSON).serialize() == '[1,2,"x"]'
+
     def test_naive_datetimes_become_utc(self) -> None:
         converted = to_spanner_value(dt.datetime(2026, 1, 1, 12))
         assert converted.tzinfo is dt.UTC
@@ -248,6 +253,25 @@ class TestParams:
         assert array_of_bytes([base64.b64encode(b"a"), None]) == [b"a", None]
         array_of_floats = value_normalizer(param_types.Array(param_types.FLOAT32))
         assert array_of_floats((1.0, 2.0)) == [1.0, 2.0]
+
+    def test_normalize_struct_fields(self) -> None:
+        field = param_types.StructField
+        inner = param_types.Struct([field("j", param_types.JSON)])
+        struct = param_types.Struct(
+            [
+                field("b", param_types.BYTES),
+                field("n", param_types.INT64),
+                field("inner", inner),
+                field("list", param_types.Array(param_types.BYTES)),
+            ]
+        )
+        normalize = value_normalizer(struct)
+        row = [base64.b64encode(b"x"), 1, [JsonObject({"k": 1})], [base64.b64encode(b"y")]]
+        assert normalize(row) == [b"x", 1, [{"k": 1}], [b"y"]]
+        assert normalize([None, None, None, None]) == [None, None, None, None]
+        assert normalize(None) is None
+        plain = param_types.Struct([field("n", param_types.INT64), field("s", param_types.STRING)])
+        assert value_normalizer(plain) is None
 
     @pytest.mark.parametrize(
         "spanner_type",

@@ -14,6 +14,7 @@ from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any, Literal, TypeVar
 
 from google.cloud.spanner_v1.types import Type
@@ -197,6 +198,12 @@ class Mutation:
         values: Rows of column values, for every kind except ``delete``.
         keys: Primary keys to delete, each a sequence of key column values.
         all_keys: For ``delete``, delete every row of the table.
+        column_types: Spanner types of some or all columns, by name as written
+            in ``columns`` (the match is exact). A value is
+            converted to the form its type expects, as for query parameters: an
+            ``int`` for a ``FLOAT64`` column is sent as a float, and a ``float``
+            for a ``NUMERIC`` column as a ``Decimal``. Spanner rejects both
+            without a declared type.
     """
 
     kind: MutationKind
@@ -205,10 +212,28 @@ class Mutation:
     values: Sequence[Sequence[Any]] = ()
     keys: Sequence[Sequence[Any]] = ()
     all_keys: bool = False
+    column_types: Mapping[str, Type] | None = field(default=None, hash=False)
+
+    def __post_init__(self) -> None:
+        width = len(self.columns)
+        for index, row in enumerate(self.values):
+            if len(row) != width:
+                raise ValueError(f"row {index} has {len(row)} values for {width} columns")
+        if self.column_types is not None:
+            unknown = set(self.column_types) - set(self.columns)
+            if unknown:
+                raise ValueError(f"column_types names columns not written: {sorted(unknown)}")
+            # A read-only copy: the caller's dict cannot change after validation.
+            object.__setattr__(self, "column_types", MappingProxyType(dict(self.column_types)))
 
     @classmethod
     def insert(
-        cls, table: str, columns: Sequence[str], values: Sequence[Sequence[Any]]
+        cls,
+        table: str,
+        columns: Sequence[str],
+        values: Sequence[Sequence[Any]],
+        *,
+        column_types: Mapping[str, Type] | None = None,
     ) -> Mutation:
         """Insert rows; fails if a row already exists.
 
@@ -216,15 +241,25 @@ class Mutation:
             table: Table name.
             columns: Column names, in the order of each row's values.
             values: One sequence of values per row.
+            column_types: Spanner types of some or all columns, by name.
 
         Returns:
             The mutation.
+
+        Raises:
+            ValueError: If a row does not have one value per column, or
+                ``column_types`` names a column not in ``columns``.
         """
-        return cls("insert", table, tuple(columns), values)
+        return cls("insert", table, tuple(columns), values, column_types=column_types)
 
     @classmethod
     def update(
-        cls, table: str, columns: Sequence[str], values: Sequence[Sequence[Any]]
+        cls,
+        table: str,
+        columns: Sequence[str],
+        values: Sequence[Sequence[Any]],
+        *,
+        column_types: Mapping[str, Type] | None = None,
     ) -> Mutation:
         """Update existing rows; fails if a row does not exist.
 
@@ -232,15 +267,25 @@ class Mutation:
             table: Table name.
             columns: Column names, in the order of each row's values.
             values: One sequence of values per row.
+            column_types: Spanner types of some or all columns, by name.
 
         Returns:
             The mutation.
+
+        Raises:
+            ValueError: If a row does not have one value per column, or
+                ``column_types`` names a column not in ``columns``.
         """
-        return cls("update", table, tuple(columns), values)
+        return cls("update", table, tuple(columns), values, column_types=column_types)
 
     @classmethod
     def insert_or_update(
-        cls, table: str, columns: Sequence[str], values: Sequence[Sequence[Any]]
+        cls,
+        table: str,
+        columns: Sequence[str],
+        values: Sequence[Sequence[Any]],
+        *,
+        column_types: Mapping[str, Type] | None = None,
     ) -> Mutation:
         """Insert rows or update the given columns of existing ones.
 
@@ -248,15 +293,25 @@ class Mutation:
             table: Table name.
             columns: Column names, in the order of each row's values.
             values: One sequence of values per row.
+            column_types: Spanner types of some or all columns, by name.
 
         Returns:
             The mutation.
+
+        Raises:
+            ValueError: If a row does not have one value per column, or
+                ``column_types`` names a column not in ``columns``.
         """
-        return cls("insert_or_update", table, tuple(columns), values)
+        return cls("insert_or_update", table, tuple(columns), values, column_types=column_types)
 
     @classmethod
     def replace(
-        cls, table: str, columns: Sequence[str], values: Sequence[Sequence[Any]]
+        cls,
+        table: str,
+        columns: Sequence[str],
+        values: Sequence[Sequence[Any]],
+        *,
+        column_types: Mapping[str, Type] | None = None,
     ) -> Mutation:
         """Insert rows, or delete and re-insert existing ones (unset columns become NULL).
 
@@ -264,11 +319,16 @@ class Mutation:
             table: Table name.
             columns: Column names, in the order of each row's values.
             values: One sequence of values per row.
+            column_types: Spanner types of some or all columns, by name.
 
         Returns:
             The mutation.
+
+        Raises:
+            ValueError: If a row does not have one value per column, or
+                ``column_types`` names a column not in ``columns``.
         """
-        return cls("replace", table, tuple(columns), values)
+        return cls("replace", table, tuple(columns), values, column_types=column_types)
 
     @classmethod
     def delete(

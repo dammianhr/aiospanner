@@ -363,7 +363,15 @@ def apply_mutations(target: Any, mutations: Sequence[Mutation]) -> None:
             )
             target.delete(mutation.table, keyset)
             continue
-        rows = [[to_spanner_value(value) for value in row] for row in mutation.values]
+        declared = mutation.column_types
+        if declared:
+            types = [declared.get(column) for column in mutation.columns]
+            rows = [
+                [to_spanner_value(value, type_) for value, type_ in zip(row, types, strict=True)]
+                for row in mutation.values
+            ]
+        else:
+            rows = [[to_spanner_value(value) for value in row] for row in mutation.values]
         getattr(target, mutation.kind)(mutation.table, mutation.columns, rows)
 
 
@@ -443,6 +451,51 @@ async def retry_transaction(
     Raises:
         TransactionAbortedError: When retries run past ``timeout``.
     """
+    result, _commit = await _retry_unit(backend, fn, options, timeout)
+    return result
+
+
+async def commit_in_transaction(
+    backend: Backend,
+    mutations: Sequence[Mutation],
+    options: TransactionOptions | None,
+    buffer: Callable[[ReadWriteTransaction, Sequence[Mutation]], Awaitable[None]] | None = None,
+) -> CommitResult:
+    """Commit mutations in a transaction that begins before its commit.
+
+    A blind-write commit carries its own single-use transaction, which Spanner
+    does not protect from replays: when the client resends a commit whose
+    response was lost, the mutations apply twice, and an insert then fails with
+    ``ALREADY_EXISTS`` although its rows were written. The commit of a begun
+    transaction applies once, at the cost of a ``BeginTransaction`` call.
+
+    Args:
+        backend: The backend that opens the transaction.
+        mutations: The mutations to commit.
+        options: Transaction options of the commit.
+        buffer: Adds the mutations to a transaction; defaults to its
+            ``buffer()``. The threaded backend encodes them in its thread pool.
+
+    Returns:
+        The commit timestamp.
+    """
+
+    async def unit(txn: ReadWriteTransaction) -> None:
+        if buffer is None:
+            txn.buffer(mutations)
+        else:
+            await buffer(txn, mutations)
+
+    _result, commit = await _retry_unit(backend, unit, options, None)
+    return commit
+
+
+async def _retry_unit(
+    backend: Backend,
+    fn: TransactionFn[T],
+    options: TransactionOptions | None,
+    timeout: float | None,
+) -> tuple[T, CommitResult]:
     loop = asyncio.get_running_loop()
     deadline = loop.time() + (timeout if timeout is not None else DEFAULT_TRANSACTION_TIMEOUT)
     attempt = 0
@@ -451,8 +504,8 @@ async def retry_transaction(
         txn = await backend.begin(options, retry_of=retry_of)
         try:
             result = await fn(txn)
-            await txn.commit()
-            return result
+            commit = await txn.commit()
+            return result, commit
         except TransactionAbortedError as exc:
             retry_of = txn.transaction_id  # the next attempt inherits its lock priority
             await txn.rollback()

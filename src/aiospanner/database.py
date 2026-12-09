@@ -355,6 +355,7 @@ class Database:
         limits: BatchLimits | None = None,
         concurrency: int = 1,
         options: TransactionOptions | None = None,
+        column_types: Mapping[str, Type] | None = None,
     ) -> WriteResult:
         """Write rows with mutations, split into commits that fit Spanner's limits.
 
@@ -369,6 +370,10 @@ class Database:
                 table has secondary indexes.
             concurrency: Commits in flight at once.
             options: Tag, priority and commit options for every commit.
+            column_types: Spanner types of some or all columns, by name, as in
+                :class:`~aiospanner.Mutation`. Declare them for ``FLOAT64``
+                columns written from ``int`` values and ``NUMERIC`` columns
+                written from ``float`` values.
 
         Returns:
             Rows written, commits used and their timestamps.
@@ -399,7 +404,10 @@ class Database:
             raise ValueError(
                 f"{len(rows)} rows need {len(batches)} commits; atomic=True allows only one"
             )
-        mutations = [Mutation(kind, table, tuple(columns), batch) for batch in batches]
+        mutations = [
+            Mutation(kind, table, tuple(columns), batch, column_types=column_types)
+            for batch in batches
+        ]
         return await self._commit_each(mutations, [len(b) for b in batches], concurrency, options)
 
     async def delete(
