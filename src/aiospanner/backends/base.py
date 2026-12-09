@@ -129,9 +129,13 @@ class ReadOptions:
         min_read_timestamp: Read at a timestamp no older than this; single-use reads only.
         request_tag: Tag attached to the request for query statistics.
         priority: Request priority.
+        timeout: Seconds each call to Spanner may take, including a whole
+            streamed query, before it fails with ``OperationalError``. ``None``
+            keeps the client's defaults (one hour for a streamed query).
 
     Raises:
-        ValueError: If more than one staleness option is set.
+        ValueError: If more than one staleness option is set, or ``timeout`` is
+            not positive.
     """
 
     exact_staleness: dt.timedelta | None = None
@@ -140,8 +144,10 @@ class ReadOptions:
     min_read_timestamp: dt.datetime | None = None
     request_tag: str | None = None
     priority: Priority | None = None
+    timeout: float | None = None
 
     def __post_init__(self) -> None:
+        _check_timeout(self.timeout)
         set_options = [
             name
             for name in ("exact_staleness", "max_staleness", "read_timestamp", "min_read_timestamp")
@@ -176,6 +182,13 @@ class TransactionOptions:
         exclude_txn_from_change_streams: Exclude the writes from change streams
             that allow it.
         isolation_level: ``"serializable"`` (Spanner's default) or ``"repeatable_read"``.
+        timeout: Seconds each statement of a read-write transaction may take
+            before it fails with ``OperationalError``. Commits and rollbacks
+            keep the client's own deadlines. ``None`` keeps the client's
+            defaults (30 seconds for DML, one hour for a streamed query).
+
+    Raises:
+        ValueError: If ``timeout`` is not positive.
     """
 
     transaction_tag: str | None = None
@@ -183,6 +196,15 @@ class TransactionOptions:
     max_commit_delay: dt.timedelta | None = None
     exclude_txn_from_change_streams: bool = False
     isolation_level: Literal["serializable", "repeatable_read"] | None = None
+    timeout: float | None = None
+
+    def __post_init__(self) -> None:
+        _check_timeout(self.timeout)
+
+
+def _check_timeout(timeout: float | None) -> None:
+    if timeout is not None and not timeout > 0:
+        raise ValueError(f"timeout must be positive, got {timeout!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -561,5 +583,11 @@ class Backend(ABC):
         """Run partitioned DML and return the lower bound of affected rows."""
 
     @abstractmethod
-    async def update_ddl(self, statements: Sequence[str]) -> None:
-        """Apply schema statements and wait for the long-running operation."""
+    async def update_ddl(self, statements: Sequence[str], *, timeout: float | None = None) -> None:
+        """Apply schema statements and wait for the long-running operation.
+
+        Args:
+            statements: DDL statements.
+            timeout: Seconds to wait for the operation; ``None`` waits until it
+                ends. When the wait times out the operation keeps running.
+        """

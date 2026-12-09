@@ -165,6 +165,19 @@ async def test_struct_fields_are_normalized(db: Database) -> None:
     assert result.scalar() == [[b"x", {"k": 1}, 1]]
 
 
+async def test_call_timeouts_pass_through(db: Database) -> None:
+    # The emulator answers within the millisecond that gRPC deadlines resolve
+    # to, so a deadline that expires cannot be forced here: the unit tests
+    # check that the timeout reaches every client call.
+    assert (await db.execute("SELECT 1", options=ReadOptions(timeout=30))).scalar() == 1
+
+    async def update(txn: ReadWriteTransaction) -> int:
+        return await txn.execute_update("UPDATE counters SET value = 1 WHERE TRUE")
+
+    assert await db.run_in_transaction(update, options=TransactionOptions(timeout=30)) == 0
+    await db.update_ddl(["CREATE INDEX ix_counters_value ON counters (value)"], timeout=120)
+
+
 async def test_batched_writes_split_commits(db: Database) -> None:
     rows = [(i, f"n{i}") for i in range(25)]
     result = await db.insert_or_update(

@@ -41,13 +41,18 @@ class AsyncTxn:
 
     def __init__(self) -> None:
         self.sent: list[RequestOptions | None] = []
+        self.timeouts: list[float | None] = []
 
-    async def execute_update(self, sql, params=None, param_types=None, request_options=None):
+    async def execute_update(
+        self, sql, params=None, param_types=None, request_options=None, timeout=None
+    ):
         self.sent.append(request_options)
+        self.timeouts.append(timeout)
         return 1
 
-    async def batch_update(self, statements, request_options=None):
+    async def batch_update(self, statements, request_options=None, timeout=None):
         self.sent.append(request_options)
+        self.timeouts.append(timeout)
         return SimpleNamespace(code=0), [1] * len(statements)
 
 
@@ -56,13 +61,18 @@ class SyncTxn:
 
     def __init__(self) -> None:
         self.sent: list[RequestOptions | None] = []
+        self.timeouts: list[float | None] = []
 
-    def execute_update(self, sql, params=None, param_types=None, request_options=None):
+    def execute_update(
+        self, sql, params=None, param_types=None, request_options=None, timeout=None
+    ):
         self.sent.append(request_options)
+        self.timeouts.append(timeout)
         return 1
 
-    def batch_update(self, statements, request_options=None):
+    def batch_update(self, statements, request_options=None, timeout=None):
         self.sent.append(request_options)
+        self.timeouts.append(timeout)
         return SimpleNamespace(code=0), [1] * len(statements)
 
 
@@ -95,6 +105,60 @@ class TestStatementPriority:
         assert await wrapper.batch_update([Statement("UPDATE t SET a = 1 WHERE TRUE")]) == [1]
         assert txn.sent[0].priority == HIGH
         assert wrapper.has_writes
+
+
+class TestCallTimeouts:
+    @pytest.mark.parametrize("kind", ["native", "threaded"])
+    async def test_statements_send_the_transaction_timeout(self, kind: str) -> None:
+        options = TransactionOptions(timeout=2.5)
+        if kind == "native":
+            txn = AsyncTxn()
+            wrapper = _NativeReadWrite(txn, options, release=None)
+        else:
+            txn = SyncTxn()
+            wrapper = _ThreadedReadWrite(InlineRunner(), txn, options, release=lambda: None)
+        await wrapper.execute_update("UPDATE t SET a = 1 WHERE TRUE")
+        await wrapper.batch_update([Statement("UPDATE t SET a = 1 WHERE TRUE")])
+        assert txn.timeouts == [2.5, 2.5]
+
+    async def test_without_a_timeout_the_client_default_applies(self, transaction) -> None:
+        txn, wrapper = transaction
+        await wrapper.execute_update("UPDATE t SET a = 1 WHERE TRUE")
+        assert txn.timeouts == [None]  # the keyword is not sent at all
+
+    @pytest.mark.parametrize("options_class", [ReadOptions, TransactionOptions])
+    @pytest.mark.parametrize("timeout", [0, -1.0])
+    def test_timeout_must_be_positive(self, options_class, timeout: float) -> None:
+        with pytest.raises(ValueError, match="timeout must be positive"):
+            options_class(timeout=timeout)
+
+    @pytest.mark.parametrize("backend_class", [NativeBackend, ThreadedBackend])
+    async def test_update_ddl_waits_at_most_the_timeout(self, backend_class) -> None:
+        waits: list[float | None] = []
+
+        class Operation:
+            def result(self, timeout=None):
+                waits.append(timeout)
+                return self._done() if backend_class is NativeBackend else None
+
+            async def _done(self) -> None:
+                return None
+
+        async def native_update_ddl(statements):
+            return Operation()
+
+        backend = backend_class(config())
+        backend._executor = ThreadPoolExecutor(max_workers=1)
+        update_ddl = (
+            native_update_ddl if backend_class is NativeBackend else (lambda s: Operation())
+        )
+        backend._database = SimpleNamespace(update_ddl=update_ddl)
+        try:
+            await backend.update_ddl(["CREATE TABLE t (a INT64) PRIMARY KEY (a)"], timeout=60)
+            await backend.update_ddl(["CREATE TABLE u (a INT64) PRIMARY KEY (a)"])
+        finally:
+            backend._executor.shutdown()
+        assert waits == [60, None]
 
 
 class TestNativeManagedCommit:

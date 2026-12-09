@@ -175,6 +175,7 @@ class ThreadedBackend(Backend):
                         params=values,
                         param_types=types,
                         request_options=_common.read_request_options(options),
+                        **_common.call_kwargs(options),
                     )
                     rows = list(streamed)
                 return _common.result_set(streamed.fields, rows)
@@ -203,6 +204,7 @@ class ThreadedBackend(Backend):
                         params=values,
                         param_types=types,
                         request_options=_common.read_request_options(options),
+                        **_common.call_kwargs(options),
                     )
                     return checkout, streamed, iter(streamed)
             except BaseException:
@@ -345,14 +347,14 @@ class ThreadedBackend(Backend):
         )
         return int(count)
 
-    async def update_ddl(self, statements: Sequence[str]) -> None:
+    async def update_ddl(self, statements: Sequence[str], *, timeout: float | None = None) -> None:
         """Apply schema statements and wait for the long-running operation."""
         if not statements:
             return
         database = self.database
 
         def _ddl() -> None:
-            database.update_ddl(list(statements)).result()
+            database.update_ddl(list(statements)).result(timeout=timeout)
 
         await self._run(_ddl)
 
@@ -387,6 +389,7 @@ class _ThreadedReadOnly(ReadOnlyTransaction):
                     params=values,
                     param_types=types,
                     request_options=_common.read_request_options(self._options, request_tag),
+                    **_common.call_kwargs(self._options),
                 )
                 rows = list(streamed)
             return _common.result_set(streamed.fields, rows)
@@ -495,6 +498,7 @@ class _ThreadedReadWrite(_common.BaseReadWrite):
                     params=values,
                     param_types=types,
                     request_options=self._statement_options(request_tag),
+                    **self._call_kwargs(),
                 )
                 rows = list(streamed)
             return _common.result_set(streamed.fields, rows), getattr(streamed, "stats", None)
@@ -519,6 +523,7 @@ class _ThreadedReadWrite(_common.BaseReadWrite):
             params=values,
             param_types=types,
             request_options=self._statement_options(request_tag),
+            **self._call_kwargs(),
         )
         self._writes = True
         return int(count)
@@ -528,7 +533,10 @@ class _ThreadedReadWrite(_common.BaseReadWrite):
         prepared = _common.prepare_statements(statements, self._dialect)
         self._used = True
         status, counts = await self._call(
-            self._txn.batch_update, prepared, request_options=self._statement_options()
+            self._txn.batch_update,
+            prepared,
+            request_options=self._statement_options(),
+            **self._call_kwargs(),
         )
         return self._record_batch(status, counts)
 

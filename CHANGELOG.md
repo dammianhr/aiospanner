@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- `ReadOptions(timeout=...)` and `TransactionOptions(timeout=...)` limit, in seconds, how long each call to Spanner may take, and `Database.update_ddl(timeout=...)` how long to wait for a schema change. On the threaded backend a timeout also frees the worker thread.
 - `column_types` on `Database.insert`, `update`, `insert_or_update`, `replace`, `write` and the `Mutation` class methods converts mutation values to their column type, as declared query parameters are: an `int` for a `FLOAT64` column is sent as a float and a `float` for a `NUMERIC` column as a `Decimal`. Spanner rejects both without it.
 - Support for Cloud Spanner databases created with the PostgreSQL interface, in the SQLAlchemy dialect, the DB-API and the data API. `DatabaseConfig(dialect="postgresql")`, `Database.from_path(..., dialect="postgresql")`, `dbapi.connect(..., dialect="postgresql")` and the URL option `?dialect=postgresql` select it; `googlesql` stays the default. See the PostgreSQL-dialect databases page of the advanced guide and ADR-0003.
 - `SpannerPGDialect`, served for `?dialect=postgresql` URLs under the same `spanner+aiospanner` name. It compiles `$n` parameters, double-quoted identifiers, `RETURNING`, PostgreSQL types, `INTERLEAVE IN PARENT`, `TTL`, `INCLUDE`, `ON CONFLICT` upserts, table and statement hints, the `spanner.*` vector distance functions and `USING scann` vector indexes, and reflects the schema from `information_schema`.

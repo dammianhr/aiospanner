@@ -211,6 +211,13 @@ def read_request_options(options: ReadOptions | None, request_tag: str | None = 
     )
 
 
+def call_kwargs(options: ReadOptions | TransactionOptions | None) -> dict[str, Any]:
+    """The ``timeout`` keyword of a client call, when the options set one."""
+    if options is None or options.timeout is None:
+        return {}
+    return {"timeout": options.timeout}
+
+
 def commit_request_options(options: TransactionOptions | None) -> RequestOptions | None:
     """Request options for a commit (priority only; the tag lives on the transaction)."""
     if options is None:
@@ -593,6 +600,9 @@ class BaseReadWrite(ReadWriteTransaction):
 
     def _statement_options(self, request_tag: str | None = None) -> RequestOptions | None:
         return statement_request_options(self._options, request_tag)
+
+    def _call_kwargs(self) -> dict[str, Any]:
+        return call_kwargs(self._options)
 
     def _record_result(self, result: ResultSet, stats: Any) -> ResultSet:
         """Set the row count of a DML statement run through ``execute_sql``."""
