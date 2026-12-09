@@ -18,6 +18,7 @@ All notable changes to this project are documented in this file. The format foll
 ### Changed
 
 - Development builds are published to TestPyPI on every push to the `develop` branch, as `X.Y.Z.dev<timestamp>`. Releases are tags on `main` and go to PyPI.
+- The `Publish` workflow runs the jobs of `ci.yml` first and publishes to TestPyPI or PyPI only when they pass. CI fails when `uv.lock` does not match `pyproject.toml`, runs on Ubuntu 24.04 and the emulator image pinned by digest, and the sdist includes the files its tests read.
 - The documentation site is built from `develop`, like the development builds, until the first stable release, and its edit links open the files on `develop`. `version` in `pyproject.toml` holds the next release, `0.1.0`.
 - The package description and keywords mention PostgreSQL-dialect databases, vector search and SQLAlchemy 2.1, and the `Framework :: Pytest` classifier is set.
 - `force_index()` stores the index name unquoted and each dialect quotes it when it compiles the statement. The SQL it produces for GoogleSQL does not change.

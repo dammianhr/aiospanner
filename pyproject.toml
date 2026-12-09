@@ -81,7 +81,7 @@ default-groups = ["dev"]
 packages = ["src/aiospanner"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/aiospanner", "tests", "docs_src", "examples", "README.md", "CHANGELOG.md", "LICENSE", "SECURITY.md", "CONTRIBUTING.md", "ARCHITECTURE.md"]
+include = ["src/aiospanner", "tests", "docs_src", "examples", "docs/reference/compatibility.md", "docker/compose.yml", "README.md", "CHANGELOG.md", "LICENSE", "SECURITY.md", "CONTRIBUTING.md", "ARCHITECTURE.md"]
 
 [tool.ruff]
 line-length = 100

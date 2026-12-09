@@ -16,3 +16,8 @@ updates:
     groups:
       dev-dependencies:
         patterns: ["*"]
+  - package-ecosystem: docker-compose
+    directory: /docker
+    target-branch: develop
+    schedule:
+      interval: weekly
