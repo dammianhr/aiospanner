@@ -8,6 +8,7 @@ import pytest
 from google.api_core import exceptions as gexc
 from google.auth import exceptions as auth_exc
 from google.cloud.spanner_v1 import JsonObject, RequestOptions, TypeCode, param_types
+from google.rpc.status_pb2 import Status
 
 from aiospanner import (
     ConfigurationError,
@@ -409,6 +410,7 @@ class TestErrors:
                 gexc.FailedPrecondition("does not specify a non-null value for NOT NULL column"),
                 IntegrityError,
             ),
+            (gexc.FailedPrecondition("name must not be NULL in table pets."), IntegrityError),
             (gexc.FailedPrecondition("New value exceeds the maximum size limit"), DataError),
             (gexc.MethodNotImplemented("x"), NotSupportedError),
             (gexc.ServiceUnavailable("x"), OperationalError),
@@ -506,6 +508,31 @@ class TestErrors:
     )
     def test_translate_fallbacks(self, exc: Exception, expected: str) -> None:
         assert type(translate_error(exc)).__name__ == expected
+
+    @pytest.mark.parametrize(
+        ("code", "message", "expected"),
+        [
+            (9, "Duplicate name in schema: ix.", "ProgrammingError"),  # FAILED_PRECONDITION
+            (9, "Unique index violation on index ix", "IntegrityError"),
+            (6, "Index ix already exists", "IntegrityError"),  # ALREADY_EXISTS
+            (5, "Table t not found", "ProgrammingError"),  # NOT_FOUND
+            (3, "Syntax error", "ProgrammingError"),  # INVALID_ARGUMENT
+            (2, "unknown", "DatabaseError"),  # UNKNOWN has no closer class
+            (99, "not a gRPC code", "DatabaseError"),
+        ],
+    )
+    def test_failed_schema_update_is_translated_by_its_status_code(
+        self, code: int, message: str, expected: str
+    ) -> None:
+        # The failed operation of a schema update has no code of its own: the
+        # google.rpc.Status in ``errors`` is the only place that says what failed.
+        status = Status(code=code, message=message)
+        error = gexc.GoogleAPICallError(message, errors=(status,))
+        assert error.code is None
+        assert type(translate_error(error)).__name__ == expected
+
+    def test_failed_schema_update_without_a_status_stays_a_database_error(self) -> None:
+        assert type(translate_error(gexc.GoogleAPICallError("boom"))).__name__ == "DatabaseError"
 
     def test_retry_delay_ignores_malformed_metadata(self) -> None:
         def broken() -> list:

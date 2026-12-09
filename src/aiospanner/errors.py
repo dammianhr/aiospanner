@@ -136,6 +136,7 @@ _INTEGRITY_HINTS = (
     "duplicate",
     "null value for column",
     "not null column",
+    "must not be null",  # "name must not be NULL in table pets."
 )
 _DATA_HINTS = ("exceeds the maximum size",)
 # "Duplicate name in schema: t" answers a CREATE of an existing object: a DDL mistake, not data.
@@ -220,10 +221,37 @@ def translate_error(exc: BaseException) -> Error:
         # The client gave up retrying a transient failure; its message names the cause.
         return OperationalError(message)
     if isinstance(exc, gexc.GoogleAPICallError):
+        mapped = _from_operation_status(exc)
+        if mapped is not None:
+            return translate_error(mapped)
         return DatabaseError(message)
     if isinstance(exc, ValueError | TypeError):
         return ProgrammingError(message)
     return InterfaceError(message)
+
+
+def _from_operation_status(exc: gexc.GoogleAPICallError) -> gexc.GoogleAPICallError | None:
+    """Rebuild the typed exception of a failed long-running operation.
+
+    The operation of a schema update fails with a bare ``GoogleAPICallError``
+    that carries the ``google.rpc.Status`` in ``errors`` and no ``code``, so
+    the status code is the only thing that says what went wrong.
+
+    Args:
+        exc: The exception raised by ``operation.result()``.
+
+    Returns:
+        The exception ``google-api-core`` maps the status code to, or ``None``
+        when ``exc`` has a code of its own, carries no status or has an unmapped code.
+    """
+    if type(exc) is not gexc.GoogleAPICallError:
+        return None
+    for status in exc.errors or ():
+        code = getattr(status, "code", None)
+        if isinstance(code, int) and code != 0:
+            mapped = gexc.from_grpc_status(code, getattr(status, "message", "") or exc.message)
+            return None if type(mapped) is gexc.GoogleAPICallError else mapped
+    return None
 
 
 def retry_delay_for(exc: BaseException) -> float | None:
