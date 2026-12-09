@@ -17,7 +17,7 @@ from app import app
 from aiospanner.testing.emulator import create_database, drop_database
 
 # The 400 below is expected, and the app logs a rejected statement as a warning.
-logging.getLogger("examples.fastapi").setLevel(logging.ERROR)
+logging.getLogger("aiospanner.fastapi").setLevel(logging.ERROR)
 
 
 async def run(backend: str) -> None:

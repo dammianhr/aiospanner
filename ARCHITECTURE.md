@@ -1,6 +1,6 @@
 # Architecture
 
-aiospanner is a set of layers over the official `google-cloud-spanner` client. Each layer talks only to the one below it, and exactly one layer talks to the client. This document says where things live and which rules hold across the code. [ADR-0001](docs/decisions/0001-architecture.md) records why it is built this way, [ADR-0002](docs/decisions/0002-retry-priority.md) how retries keep their lock priority, [ADR-0003](docs/decisions/0003-postgresql-dialect.md) how the PostgreSQL dialect is added, and [ADR-0004](docs/decisions/0004-alembic.md) how Alembic migrations run.
+aiospanner is a set of layers over the official `google-cloud-spanner` client. Each layer talks only to the one below it, and exactly one layer talks to the client. This document says where things live and which rules hold across the code. [ADR-0001](docs/decisions/0001-architecture.md) records why it is built this way, [ADR-0002](docs/decisions/0002-retry-priority.md) how retries keep their lock priority, [ADR-0003](docs/decisions/0003-postgresql-dialect.md) how the PostgreSQL dialect is added, [ADR-0004](docs/decisions/0004-alembic.md) how Alembic migrations run, and [ADR-0005](docs/decisions/0005-fastapi.md) how the FastAPI integration is packaged.
 
 ## Layers
 
@@ -56,6 +56,9 @@ Where to look for what:
 | Retrying a SQLAlchemy unit of work | `src/aiospanner/sqlalchemy/retry.py` |
 | Alembic: the `spanner` DDL implementation, version table and column alterations | `src/aiospanner/alembic/impl.py` |
 | Alembic autogenerate: vector index comparison | `src/aiospanner/alembic/autogenerate.py` |
+| FastAPI: the lifespan that opens the `Database` and the engine over one client | `src/aiospanner/fastapi/lifespan.py` |
+| FastAPI: session, reader and data API dependencies | `src/aiospanner/fastapi/dependencies.py` |
+| FastAPI: the error to HTTP status mapping and its handlers | `src/aiospanner/fastapi/errors.py` |
 | Emulator helpers and the pytest plugin; they create databases with the synchronous client | `src/aiospanner/testing/` |
 
 ## Invariants

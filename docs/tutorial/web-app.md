@@ -6,7 +6,7 @@ This page walks through a small FastAPI app on the aiospanner SQLAlchemy dialect
 --8<-- "examples/fastapi/app.py"
 ```
 
-aiospanner has no FastAPI integration: no dependencies, no settings classes, no middleware. The app uses the plain FastAPI pattern of a lifespan and a dependency, and you can use the same pattern with Starlette, Litestar or any other ASGI framework; [Use aiospanner in other async applications](../how-to/async-workloads.md) covers them. The `fastapi` extra of aiospanner only installs FastAPI.
+The app uses [`aiospanner.fastapi`](../advanced/fastapi.md) for the parts every FastAPI app needs: the lifespan, the session dependencies and the error handlers. It adds its own settings, tables and routes. For Starlette, Litestar or another ASGI framework, [Use aiospanner in other async applications](../how-to/async-workloads.md) shows the same pattern without the package. The `fastapi` extra installs FastAPI, which `aiospanner.fastapi` needs.
 
 ## Run it
 
@@ -71,26 +71,31 @@ To serve the app with an ASGI server instead, set `DATABASE_PATH` to the path of
 
 ## Create the engine in the lifespan
 
-```python title="examples/fastapi/app.py" hl_lines="5-12 13-15 18-22"
+```python title="examples/fastapi/app.py" hl_lines="5-7 8-10"
 --8<-- "examples/fastapi/app.py:lifespan"
 ```
 
-The lifespan runs once when the app starts and once when it stops:
+The lifespan runs once when the app starts and once when it stops. The app's own lifespan wraps `spanner_resources`, which:
 
-- It opens one `Database`, the data API, and creates one `AsyncEngine` that uses the backend of that `Database`. An `AsyncExitStack` closes both when the app stops or when startup fails part way. Both share one Spanner client and one gRPC channel; see [Backends](../advanced/backends.md). An engine holds the Spanner client and the connection pool, so creating one per request would open a new client every time.
-- It creates the tables with `create_all`, which skips the ones that exist, unless `APP_CREATE_SCHEMA` is `false`. In production, create the schema before you deploy instead, so that several instances of the app do not race to change it.
-- It keeps two session factories on `app.state`: `sessions` for work that writes, with `expire_on_commit=False` so routes can read the attributes of an object after committing it, and `readers`, bound to a copy of the engine with `read_only=True`, for routes that only read; see [Read-only and stale reads](reads.md). The counter route passes `sessions` to `run_transaction`.
-- It disposes the engine and closes the `Database` when the app stops, which closes the Spanner client.
+- Opens one `Database`, the data API, and creates one `AsyncEngine` that uses the backend of that `Database`. Both share one Spanner client and one gRPC channel; see [Backends](../advanced/backends.md). An engine holds the Spanner client and the connection pool, so creating one per request would open a new client every time. Both close when the app stops, or when startup fails part way.
+- Keeps two session factories: `sessions` for work that writes, with `expire_on_commit=False` so routes can read the attributes of an object after committing it, and `readers`, bound to a copy of the engine with `read_only=True`, for routes that only read; see [Read-only and stale reads](reads.md). The counter route passes `sessions` to `run_transaction`.
+- Disposes the engine and closes the `Database` when the app stops, which closes the Spanner client.
+
+The app's part is what the package leaves out: it reads its settings, and it creates the tables with `create_all`, which skips the ones that exist, unless `APP_CREATE_SCHEMA` is `false`. In production, create the schema before you deploy instead, so that several instances of the app do not race to change it.
 
 Creating the engine in the lifespan keeps its whole life on the server's event loop. aiospanner keeps one Spanner client per event loop, and an asyncio client cannot move between loops.
 
 ## Give each request a session
 
 ```python title="examples/fastapi/app.py"
+--8<-- "examples/fastapi/app.py:imports"
+```
+
+```python title="examples/fastapi/app.py"
 --8<-- "examples/fastapi/app.py:dependencies"
 ```
 
-`get_session` and `get_reader` are dependencies that open a session for the request and close it when the request is done. `Session` and `Reader` are `Annotated` aliases, so a route declares `session: Session` to receive one. Each `Session` opens a read-write transaction, even in the routes that only read, which is why `GET /items` and `GET /search` take a `Reader`.
+`Session`, `Reader`, `Spanner` and `Resources` come from `aiospanner.fastapi`. They are `Annotated` aliases of dependencies, so a route declares `session: Session` to receive a session that the dependency opens for the request and closes when the request is done. `Reader` is a read-only session, `Spanner` the `Database` of the data API and `Resources` everything the lifespan opened. Each `Session` opens a read-write transaction, even in the routes that only read, which is why `GET /items` and `GET /search` take a `Reader`. The app adds only its own dependency, `Config`, for its settings.
 
 ## Write the routes
 
@@ -106,23 +111,24 @@ The routes use the session as in [Insert and query](crud.md): `session.add()` an
 --8<-- "examples/fastapi/app.py:errors"
 ```
 
-Routes do not catch database errors. Exception handlers turn them into responses, so every route answers the same way:
+Routes do not catch database errors. `register_error_handlers(app)` turns them into responses, so every route answers the same way. The app adds a handler of its own for `NotFound`, which `found()` raises for a row that does not exist:
 
 | Error | Status |
 |---|---|
 | `IntegrityError`: a repeated key, a foreign key or a check constraint | 409 |
-| `NotFound`, raised by `found()` when a row does not exist | 404 |
+| `NotFound`, raised by `found()` when a row does not exist (the app's own handler) | 404 |
 | `OperationalError`: Spanner unavailable, or an abort that outlasted `run_transaction` | 503 with `Retry-After` |
 | `sqlalchemy.exc.TimeoutError`: no connection came free in the pool | 503 with `Retry-After` |
 | `DataError`: a value does not fit its column | 422 |
-| `ProgrammingError`: Spanner rejected a value | 400, logged |
-| `ProgrammingError` caused by a missing table or a denied permission, or any other `aiospanner.Error` | 500, logged |
+| `ProgrammingError`: Spanner rejected a value | 400, logged (the app's choice; the default is 500) |
+| A mutation of a row that does not exist | 404 |
+| `ProgrammingError` caused by a missing database or a denied permission, or any other `aiospanner.Error` | 500, logged |
 
-A route that uses a session sees SQLAlchemy's wrapper, `DBAPIError`, with the aiospanner error in `.orig`; a route that uses the data API sees the aiospanner error itself. The handler is registered for both and looks at the cause. See [Errors](../advanced/errors.md) for the classes.
+A route that uses a session sees SQLAlchemy's wrapper, `DBAPIError`, with the aiospanner error in `.orig`; a route that uses the data API sees the aiospanner error itself. The handlers are registered for both and look at the cause. See [Errors](../advanced/errors.md) for the classes.
 
-The response carries a fixed message and never the one from Spanner, which names tables and columns. A `ProgrammingError` is a 400 because most of them come from a value Spanner rejects, such as a float outside the range of a `FLOAT32` vector. When the client exception behind it says that a table or a permission is missing, the fault is the service's, so the answer is a 500. Both are logged with the traceback.
+The response carries a fixed message and never the one from Spanner, which names tables and columns. Spanner reports a mistake in a statement, a missing table or column and a value it rejects, such as a float outside the range of a `FLOAT32` vector, the same way, as a `ProgrammingError`. The package cannot tell them apart, so it answers 500 by default. This app's statements are fixed and only the values come from the client, so it passes `programming_error_status=400` to `register_error_handlers`. When the client exception behind the error says that the database or instance is missing, or that a permission is denied, the fault is the service's and the answer stays 500. Both are logged with the traceback.
 
-The limits of the schema are enforced by the database, so the handler is the one place that reports them. The counter route does not check the length of `name`, to show that: a name longer than its `STRING(64)` column fails in Spanner and answers 422. A real app would validate it as well, for example with `Path(max_length=64)`.
+The limits of the schema are enforced by the database, so the handlers are the one place that reports them. The counter route does not check the length of `name`, to show that: a name longer than its `STRING(64)` column fails in Spanner and answers 422. A real app would validate it as well, for example with `Path(max_length=64)`.
 
 Only the counter route retries aborts, inside `run_transaction`. A route that commits once answers 503 on the first abort, and the client tries again. That is safe here because the routes are built for it: a `POST /items` with a client `id` repeats as a 409 instead of a second row, and the batch route upserts.
 
@@ -170,10 +176,10 @@ The counter reads its value and writes it back. When requests increment the same
 
 ## Recap
 
-- aiospanner has no FastAPI integration; use the lifespan and dependency pattern, which works for any ASGI framework.
-- Create one engine in the lifespan, share its backend with a `Database` for bulk work, and dispose both on shutdown.
-- Give each request its own session through a dependency, and a read-only session to routes that only read.
-- Map `IntegrityError`, `OperationalError`, `DataError` and `ProgrammingError` to status codes in exception handlers, and send a fixed message.
+- `aiospanner.fastapi` opens the engine and a `Database` over one client in the lifespan, and closes both on shutdown.
+- Give each request its own session through `Session`, and a read-only one through `Reader`, to routes that only read.
+- `register_error_handlers(app)` maps `IntegrityError`, `OperationalError`, `DataError` and `ProgrammingError` to status codes and sends a fixed message.
+- The pattern works for any ASGI framework without the package; see the how-to for Starlette and Litestar.
 - Page with a keyset, not `OFFSET`.
 - Wrap read-modify-write work in `run_transaction` with the session factory.
 

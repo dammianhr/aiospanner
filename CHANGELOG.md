@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- `aiospanner.fastapi`, behind the `fastapi` extra: `spanner_lifespan` and `spanner_resources` open a `Database` and an `AsyncEngine` over one Spanner client and close them in order; `Session`, `Reader`, `Spanner` and `Resources` are dependencies for routes; `register_error_handlers` maps `IntegrityError` to 409, `DataError` to 422, `OperationalError` and a pool timeout to 503 with `Retry-After`, a mutation of a missing row to 404 and the other database errors to 500, or 400 for a `ProgrammingError` with `programming_error_status=400`, without Spanner's message. `map_database_error` is the same mapping as a function, and `spanner_dependencies` serves apps with several databases. It works with both backends and both dialects. See the FastAPI integration page of the documentation and ADR-0005. The `fastapi` keyword and the `Framework :: FastAPI` classifier are back.
+
+### Changed
+
+- `examples/fastapi` uses `aiospanner.fastapi` for its lifespan, dependencies and error handlers, and keeps its settings, tables and routes. The logger of the unexpected database errors is `aiospanner.fastapi`.
+
+### Fixed
+
+- Three tests of the FastAPI example that need the emulator are marked `integration`, so `pytest tests/unit tests/docs` passes without it.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added
