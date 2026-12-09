@@ -1,14 +1,15 @@
 name: Docs
 
-# Builds the documentation site on every push to main. Pull requests are
+# Builds the documentation site on every push to develop. Pull requests are
 # checked by the "Docs build" job in ci.yml.
 #
 # Publishing to GitHub Pages runs only where the repository variable
 # PAGES_DEPLOY is "true" (this repository), so a fork with Pages disabled does
-# not fail. The site is built from main, the released state.
+# not fail. Until the first stable release the site follows develop, like the
+# development builds on TestPyPI; after it, switch this to main.
 on:
   push:
-    branches: [main]
+    branches: [develop]
   workflow_dispatch:
 
 permissions:
