@@ -24,7 +24,7 @@ It runs on the official `google-cloud-spanner` client and depends only on that p
 
 ## Status
 
-Experimental. Pre-release builds are published on [TestPyPI](https://test.pypi.org/project/aiospanner/), and the API can change between them.
+Experimental. Releases are published on [PyPI](https://pypi.org/project/aiospanner/). While the version is `0.x`, the API can change between minor releases.
 
 <!-- --8<-- [start:status] -->
 
@@ -45,13 +45,11 @@ Experimental. Pre-release builds are published on [TestPyPI](https://test.pypi.o
 
 ## Install
 
-aiospanner needs Python 3.11 or later. Install the pre-release from TestPyPI:
+aiospanner needs Python 3.11 or later. Install it from PyPI:
 
 ```bash
-pip install --pre --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ aiospanner
+pip install aiospanner
 ```
-
-`--pre` selects the latest pre-release. The extra index is needed because the dependencies, such as `google-cloud-spanner` and `sqlalchemy`, are on PyPI, not TestPyPI.
 
 Extras, installed as `"aiospanner[numpy]"`:
 

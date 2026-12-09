@@ -2,12 +2,12 @@
 
 ## Supported versions
 
-aiospanner is experimental and has no stable release yet. Security fixes go into the next pre-release only; older pre-releases are not patched.
+aiospanner is experimental: its version is `0.x`. Security fixes go into the next release only; older releases are not patched.
 
 | Version | Supported |
 |---|---|
-| Latest pre-release on TestPyPI | Yes |
-| Any earlier pre-release | No |
+| Latest release on PyPI | Yes |
+| Any earlier release | No |
 
 ## Report a vulnerability
 
@@ -90,5 +90,5 @@ The emulator has no authentication and keeps data in memory. `docker/compose.yml
 
 - Packages are published from GitHub Actions with [trusted publishing](https://docs.pypi.org/trusted-publishers/); no API token is stored. Pushes to `develop` go to TestPyPI; a tag on `main` goes to PyPI, after a maintainer approves the `pypi` environment.
 - Workflows pin every action to a commit SHA, run with read-only `contents` permission and do not keep the checkout token.
-- Only three jobs get `id-token: write`: the two publish jobs, for trusted publishing, and the docs Deploy job, which also gets `pages: write` and runs only when the repository variable `PAGES_DEPLOY` is `true`.
+- Only three jobs get `id-token: write`: the two publish jobs, for trusted publishing, and the docs Deploy job, which also gets `pages: write` and runs only on `main`, when the repository variable `PAGES_DEPLOY` is `true`.
 - `uv.lock` pins the development and CI environment.

@@ -13,7 +13,7 @@ aiospanner has no FastAPI integration: no dependencies, no settings classes, no 
 `examples/fastapi/run.py` creates a database on the emulator, calls every route in process with `httpx`, and does it once for each backend. It includes 20 concurrent increments of one counter, which must end at exactly 20. From a checkout, with the emulator running as in [First steps](first-steps.md):
 
 ```bash
-pip install --pre --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ "aiospanner[fastapi]" httpx
+pip install "aiospanner[fastapi]" httpx
 SPANNER_EMULATOR_HOST=localhost:9010 python examples/fastapi/run.py
 ```
 

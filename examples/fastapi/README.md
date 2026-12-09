@@ -15,7 +15,7 @@ A small FastAPI app on the aiospanner SQLAlchemy dialect. aiospanner has no Fast
 `run.py` creates a database on the emulator, calls every route in process with `httpx`, and does it once for each backend (`native` and `threaded`). It includes 20 concurrent increments of one counter, which must end at exactly 20.
 
 ```bash
-pip install --pre --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ "aiospanner[fastapi]" httpx
+pip install "aiospanner[fastapi]" httpx
 docker compose -f docker/compose.yml up -d
 SPANNER_EMULATOR_HOST=localhost:9010 python examples/fastapi/run.py
 ```
