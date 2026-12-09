@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, TypeVar
 
 from sqlalchemy import exc
@@ -11,6 +12,9 @@ from sqlalchemy.sql.expression import FromClause
 __all__ = ["force_index", "statement_hint"]
 
 S = TypeVar("S", bound=Select[Any])
+
+# Spanner names start with a letter and hold letters, digits and underscores.
+_INDEX_NAME = re.compile(r"\A(?:_BASE_TABLE|[A-Za-z][A-Za-z0-9_]{0,127})\Z")
 
 
 def force_index(statement: S, table: FromClause, index: str) -> S:
@@ -33,16 +37,14 @@ def force_index(statement: S, table: FromClause, index: str) -> S:
         in PostgreSQL).
 
     Raises:
-        sqlalchemy.exc.ArgumentError: If ``index`` is empty or has a comma,
-            which no Spanner name has and which would separate hints.
+        sqlalchemy.exc.ArgumentError: If ``index`` is not a Spanner name: a
+            letter followed by up to 127 letters, digits or underscores. Such a
+            name cannot hold a comma, which would separate hints, nor close a
+            PostgreSQL hint comment.
     """
-    if not index:
-        raise exc.ArgumentError("force_index() needs an index name")
-    if "," in index:
-        raise exc.ArgumentError(f"index names cannot contain commas: {index!r}")
-    # SQLAlchemy formats table hints with %, so a literal % is doubled.
-    raw = index.replace("%", "%%")
-    return statement.with_hint(table, f"FORCE_INDEX={raw}", dialect_name="spanner")
+    if not _INDEX_NAME.match(index):
+        raise exc.ArgumentError(f"force_index() needs a Spanner index name, not {index!r}")
+    return statement.with_hint(table, f"FORCE_INDEX={index}", dialect_name="spanner")
 
 
 def statement_hint(statement: S, hint: str) -> S:

@@ -579,9 +579,6 @@ class TestForceIndex:
             ("ix_name", "ix_name"),
             ("_BASE_TABLE", "_BASE_TABLE"),
             ("where", "`where`"),
-            ("ix}; DROP", r"`ix}; DROP`"),
-            ("a`b", r"`a\`b`"),
-            ("100%", "`100%`"),
         ],
     )
     def test_index_names_are_quoted(self, index: str, rendered: str) -> None:
@@ -602,19 +599,37 @@ class TestForceIndex:
             ),
             ("FORCE_INDEX=_BASE_TABLE,X=1", "FORCE_INDEX=_BASE_TABLE,X=1"),
             ("GROUPBY_SCAN_OPTIMIZATION=TRUE", "GROUPBY_SCAN_OPTIMIZATION=TRUE"),
+            ("force_index=where", "FORCE_INDEX=`where`"),
+            ("FORCE_INDEX=`where`", "FORCE_INDEX=`where`"),
         ],
     )
     def test_only_the_index_of_several_hints_is_quoted(self, hint: str, rendered: str) -> None:
         statement = select(parents.c.id).with_hint(parents, hint, "spanner")
         assert sql(statement) == f"SELECT parents.id FROM parents@{{{rendered}}}"
 
-    def test_index_name_with_a_comma_is_rejected(self) -> None:
-        with pytest.raises(exc.ArgumentError, match="commas"):
-            force_index(select(parents.c.id), parents, "ix,USE_ADDITIONAL_PARALLELISM=TRUE")
+    @pytest.mark.parametrize(
+        "index",
+        [
+            "",
+            "ix,USE_ADDITIONAL_PARALLELISM=TRUE",
+            "ix}; DROP",
+            "a`b",
+            "100%",
+            "x*/ WHERE TRUE --",
+            "a/*b",
+            "1ix",
+            "ix name",
+            "a" * 129,
+        ],
+    )
+    def test_only_spanner_names_are_accepted(self, index: str) -> None:
+        with pytest.raises(exc.ArgumentError, match="Spanner index name"):
+            force_index(select(parents.c.id), parents, index)
 
-    def test_empty_index_name_is_rejected(self) -> None:
-        with pytest.raises(exc.ArgumentError, match="index name"):
-            force_index(select(parents.c.id), parents, "")
+    def test_hint_without_an_index_name_is_rejected(self) -> None:
+        statement = select(parents.c.id).with_hint(parents, "FORCE_INDEX= ", "spanner")
+        with pytest.raises(exc.ArgumentError, match="needs an index name"):
+            sql(statement)
 
     def test_hint_on_an_alias_goes_before_as(self) -> None:
         p = parents.alias("p")

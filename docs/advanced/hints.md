@@ -58,8 +58,8 @@ WHERE singers.name >= @name_1
 
 - The index name is quoted like any other identifier, so a reserved word such as `order` becomes `` `order` `` and cannot change the statement.
 - Pass `"_BASE_TABLE"` to make Spanner scan the table instead of an index.
-- An index that does not exist fails when the statement runs, with `sqlalchemy.exc.ProgrammingError` and the message `does not have a secondary index called ...`. An empty name, or one with a comma, raises `sqlalchemy.exc.ArgumentError` when you build the statement.
-- To give a table more hints than the index, write them with SQLAlchemy's `with_hint()`: `select(t).with_hint(t, "FORCE_INDEX=ix,GROUPBY_SCAN_OPTIMIZATION=TRUE", "spanner")`. The index name is quoted as above and the other hints are sent as written.
+- An index that does not exist fails when the statement runs, with `sqlalchemy.exc.ProgrammingError` and the message `does not have a secondary index called ...`. A name that is not a Spanner name (a letter followed by up to 127 letters, digits or underscores) raises `sqlalchemy.exc.ArgumentError` when you build the statement. That rules out the characters that would end a hint, such as a comma, `}` or `*/`.
+- To give a table more hints than the index, write them with SQLAlchemy's `with_hint()`: `select(t).with_hint(t, "FORCE_INDEX=ix,GROUPBY_SCAN_OPTIMIZATION=TRUE", "spanner")`. Write the index name bare: it is quoted as above, a name you already put in quotes is kept, and the other hints are sent as written. Never build this text from untrusted input.
 
 Approximate nearest neighbor searches need `force_index` to name the vector index; see the tutorial's [vector index chapter](../tutorial/vector-indexes.md).
 

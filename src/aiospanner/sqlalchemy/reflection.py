@@ -35,8 +35,8 @@ import copy
 import functools
 import re
 from collections import defaultdict
-from collections.abc import Collection, Iterable
-from typing import Any, TypeVar
+from collections.abc import Callable, Collection, Iterable
+from typing import Any, TypeVar, cast
 
 from sqlalchemy import text, util
 from sqlalchemy import types as sqltypes
@@ -175,10 +175,10 @@ def parse_pg_spanner_type(spanner_type: str) -> sqltypes.TypeEngine[Any]:
     return sqltypes.NullType()
 
 
-_M = TypeVar("_M")
+_F = TypeVar("_F", bound=Callable[..., Any])
 
 
-def _keyed_as_requested(method: _M) -> _M:
+def _keyed_as_requested(method: _F) -> _F:
     """Key the result of a ``get_multi_*`` method by the names SQLAlchemy asked for.
 
     GoogleSQL names are case-insensitive, so ``Table("singers", autoload_with=...)``
@@ -187,7 +187,7 @@ def _keyed_as_requested(method: _M) -> _M:
     inspector looks for it.
     """
 
-    @functools.wraps(method)  # type: ignore[arg-type]
+    @functools.wraps(method)
     def wrapper(
         self: SpannerReflectionMixin,
         connection: Any,
@@ -196,13 +196,20 @@ def _keyed_as_requested(method: _M) -> _M:
         **kw: Any,
     ) -> Any:
         stored = self._stored_names(connection, filter_names, kw.get("info_cache"))
-        result = method(self, connection, filter_names=list(stored.values()) or filter_names, **kw)  # type: ignore[operator]
-        if not stored:
-            return result
-        requested = {actual: name for name, actual in stored.items()}
-        return [((schema, requested.get(name, name)), value) for (schema, name), value in result]
+        if not stored or filter_names is None:
+            return method(self, connection, filter_names=filter_names, **kw)
+        # Query each stored name once, then answer under every spelling asked for.
+        spellings: dict[str, list[str]] = {}
+        for name in filter_names:
+            spellings.setdefault(stored.get(name, name), []).append(name)
+        result = method(self, connection, filter_names=list(spellings), **kw)
+        return [
+            ((schema, spelling), value)
+            for (schema, name), value in result
+            for spelling in spellings.get(name, [name])
+        ]
 
-    return wrapper  # type: ignore[return-value]
+    return cast(_F, wrapper)
 
 
 class SpannerReflectionMixin:
@@ -342,7 +349,8 @@ class SpannerReflectionMixin:
         rows = self._query(
             connection,
             "SELECT 1 FROM INFORMATION_SCHEMA.SEQUENCES "
-            f"WHERE {self._sequence_schema} = {self._schema} AND {self._sequence_name} = :name",
+            f"WHERE {self._sequence_schema} = {self._schema} "
+            f"AND {self._name_is(self._sequence_name)}",
             {"name": sequence_name},
         )
         return bool(rows)
@@ -782,19 +790,23 @@ class SpannerReflectionMixin:
         """Reflect the ``spanner_*`` options of one table."""
         return self._single("table_options", connection, table_name, **kw)  # type: ignore[no-any-return]
 
-    def get_vector_indexes(self, connection: Any, table_name: str) -> list[dict[str, Any]]:
+    def get_vector_indexes(
+        self, connection: Any, table_name: str, **kw: Any
+    ) -> list[dict[str, Any]]:
         """Return the vector indexes of a table.
 
         Args:
             connection: A synchronous SQLAlchemy connection (inside ``run_sync``).
-            table_name: The table.
+            table_name: The table. On GoogleSQL its case does not matter.
+            **kw: Passed by the inspector, such as ``info_cache``.
 
         Returns:
             One dict per index with ``name``, ``column_names`` and ``storing``.
         """
+        stored = self._stored_names(connection, [table_name], kw.get("info_cache"))
         grouped: dict[str, dict[str, Any]] = {}
         for _, index, _, _, _, column, position, _, _ in self._index_rows(
-            connection, [table_name], (self._vector_index_type,)
+            connection, [stored.get(table_name, table_name)], (self._vector_index_type,)
         ):
             entry = grouped.setdefault(index, {"name": index, "column_names": [], "storing": []})
             entry["column_names" if position is not None else "storing"].append(column)
