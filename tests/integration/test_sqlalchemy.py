@@ -31,6 +31,7 @@ from sqlalchemy import (
     func,
     insert,
     inspect,
+    literal,
     select,
     text,
     update,
@@ -678,3 +679,14 @@ async def test_offset_without_limit(engine: AsyncEngine) -> None:
         await conn.execute(insert(User), [{"name": f"o{i}"} for i in range(4)])
         names = await conn.execute(select(User.name).order_by(User.name).offset(3))
         assert names.scalars().all() == ["o3"]
+
+
+@pytest.mark.parametrize(
+    ("left", "right"), [(7, 2), (-7, 2), (7, -2), (-7, -2), (6, 3), (-6, 3), (0, 5)]
+)
+async def test_integer_floor_division_rounds_down_like_python(
+    engine: AsyncEngine, left: int, right: int
+) -> None:
+    async with engine.connect() as conn:
+        value = await conn.scalar(select(literal(left, BigInteger) // literal(right, BigInteger)))
+    assert value == left // right

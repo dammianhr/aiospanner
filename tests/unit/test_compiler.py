@@ -150,6 +150,15 @@ class TestDDL:
 
         assert ddl(DropConstraint(constraint, if_exists=True)) == "DROP INDEX IF EXISTS uq_a"
 
+    def test_unique_index_semantics_for_null_are_explicit(self) -> None:
+        plain = Index("ix_plain", children.c.note, unique=True)
+        filtered = Index("ix_filtered", children.c.note, unique=True, spanner_null_filtered=True)
+        # A plain unique index counts NULL as a value; NULL_FILTERED allows many NULL rows.
+        assert ddl(CreateIndex(plain)) == "CREATE UNIQUE INDEX ix_plain ON children (note)"
+        assert ddl(CreateIndex(filtered)) == (
+            "CREATE UNIQUE NULL_FILTERED INDEX ix_filtered ON children (note)"
+        )
+
     def test_indexes_and_sequences(self) -> None:
         index = Index(
             "ix_children_note",
@@ -201,6 +210,17 @@ class TestSQL:
         )
         assert sql(select(parents.c.id).with_for_update()).endswith("FOR UPDATE")
 
+    @pytest.mark.parametrize(
+        "kwargs", [{"nowait": True}, {"skip_locked": True}, {"read": True}, {"key_share": True}]
+    )
+    def test_for_update_options_spanner_lacks_are_refused(self, kwargs: dict[str, bool]) -> None:
+        with pytest.raises(exc.CompileError, match="plain FOR UPDATE"):
+            sql(select(parents.c.id).with_for_update(**kwargs))
+
+    def test_for_update_of_is_refused(self) -> None:
+        with pytest.raises(exc.CompileError, match="plain FOR UPDATE"):
+            sql(select(parents.c.id).with_for_update(of=parents.c.id))
+
     def test_returning_and_unfiltered_dml(self) -> None:
         assert sql(insert(parents).values(name="x").returning(parents.c.id)) == (
             "INSERT INTO parents (name) VALUES (@name) THEN RETURN parents.id"
@@ -222,7 +242,10 @@ class TestSQL:
         assert (
             sql(select(score % 2)) == "SELECT MOD(parents.score, @score_1) AS anon_1 FROM parents"
         )
-        assert sql(select(literal(7) // literal(2))) == "SELECT DIV(@param_1, @param_2) AS anon_1"
+        assert sql(select(literal(7) // literal(2))) == (
+            "SELECT (DIV(@param_1, @param_2) - IF(MOD(@param_1, @param_2) != 0 "
+            "AND (@param_1 < 0) != (@param_2 < 0), 1, 0)) AS anon_1"
+        )
         assert sql(select(func.now(), func.char_length(name), func.random())) == (
             "SELECT CURRENT_TIMESTAMP() AS now_1, CHAR_LENGTH(parents.name) AS char_length_1, "
             "RAND() AS random_1 FROM parents"
