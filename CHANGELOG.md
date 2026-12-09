@@ -54,6 +54,7 @@ All notable changes to this project are documented in this file. The format foll
 - A Troubleshoot an error page lists the messages you can see, grouped by task, and links each to the page that explains it.
 - The Learn page is now Choose your path: six reading lists by kind of project and a table to choose between the ORM, Core, the data API and the DB-API. The home page puts the install and the first example before the feature list and ends with one card per path, and the README, features page, advanced guide and testing chapter link to the paths.
 - Each advanced guide and how-to recipe ends with a Related section of up to four links: the tutorial chapter, sibling guides and the reference page for its topic.
+- The tests and `docker/compose.yml` use Spanner emulator 1.5.60. On PostgreSQL-dialect databases it accepts `USING scann` vector indexes and the `spanner.approx_*` functions, which 1.5.59 rejected, so the integration tests now create a vector index, reflect it and run approximate searches. The emulator does not enforce the rules of an approximate search on those databases: the PostgreSQL-dialect databases and limitations pages say what it accepts.
 
 ### Removed
 
@@ -95,6 +96,7 @@ All notable changes to this project are documented in this file. The format foll
 - `run_transaction(max_attempts=0)` raises `ValueError` instead of running once.
 - `force_index()` on an alias, such as `aliased(Singer)` or `table.alias("s")`, puts the hint between the table name and the alias: `singers@{FORCE_INDEX=idx} AS s`. Before, it rendered `singers AS s@{FORCE_INDEX=idx}`, which Spanner rejects with a syntax error.
 - The `spanner_database_path` fixture of the pytest plugin drops its database when the test ends. Before, every database waited for the end of the session, so a suite with more than about 100 database tests failed with `429 Too many databases for instance`: the emulator allows 100 databases per instance.
+- The documentation said that the emulator rejects statement hints on PostgreSQL-dialect databases. It implements only some hints, on both dialects: it accepts `USE_ADDITIONAL_PARALLELISM`, `SCAN_METHOD` and `LOCK_SCANNED_RANGES` and fails others, such as `OPTIMIZER_VERSION`, with `Unsupported hint`. The hints, PostgreSQL-dialect databases, limitations and troubleshooting pages now say so.
 
 ## [0.1.0.dev3] - 2026-12-08
 

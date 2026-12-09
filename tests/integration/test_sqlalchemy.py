@@ -342,6 +342,10 @@ async def test_sequences_and_hints(engine: AsyncEngine) -> None:
         hinted = force_index(select(Post.title), Post.__table__, "ix_posts_title")
         hinted = statement_hint(hinted, "USE_ADDITIONAL_PARALLELISM=TRUE")
         assert (await conn.execute(hinted)).all() == []
+    # The emulator implements only some statement hints.
+    async with engine.connect() as conn:
+        with pytest.raises(exc.ProgrammingError, match="Unsupported hint"):
+            await conn.execute(statement_hint(select(Post.title), "OPTIMIZER_VERSION=7"))
 
 
 async def test_force_index_on_aliases(engine: AsyncEngine) -> None:

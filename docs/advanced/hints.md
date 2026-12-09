@@ -83,6 +83,8 @@ FROM singers
 
 The helper sends the hint text as you wrote it: it accepts any hint and checks none, and Spanner rejects an unknown or malformed hint when the statement runs. See [Query syntax: statement hints](https://cloud.google.com/spanner/docs/reference/standard-sql/query-syntax#statement_hints) for the hints Spanner accepts.
 
+The emulator implements only some of them. It accepts `USE_ADDITIONAL_PARALLELISM`, `SCAN_METHOD` and `LOCK_SCANNED_RANGES`, and fails others, such as the `OPTIMIZER_VERSION` of the example above, with `sqlalchemy.exc.ProgrammingError` and the message `Unsupported hint`. It does the same on PostgreSQL-dialect databases.
+
 !!! warning "Never build a hint from untrusted input"
     `statement_hint` inserts the hint into the SQL as written, without quoting or parameters, like SQLAlchemy's `with_statement_hint()`. Use fixed hint strings in your code; never build one from user input. [SECURITY.md](https://github.com/dammianhr/aiospanner/blob/main/SECURITY.md) lists every API that takes SQL as written.
 

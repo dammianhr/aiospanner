@@ -81,7 +81,7 @@ The dialect builds on SQLAlchemy's PostgreSQL compiler, so `RETURNING`, `ILIKE`,
 - `func.random()` raises `CompileError`, and `func.char_length()` renders `length()`.
 - `with_for_update()` renders `FOR UPDATE` and nothing more: Spanner has no `NOWAIT`, `SKIP LOCKED` or `OF`, so asking for one of them raises `CompileError`.
 - `//` between integers renders `/`, which truncates toward zero: `-7 // 2` is `-3`.
-- `force_index(select, table, "name")` renders `FROM t /*@ FORCE_INDEX=name */`, and `statement_hint(select, "HINT=value")` renders `/*@ HINT=value */` before the statement. The Spanner emulator rejects statement hints; the service accepts them.
+- `force_index(select, table, "name")` renders `FROM t /*@ FORCE_INDEX=name */`, and `statement_hint(select, "HINT=value")` renders `/*@ HINT=value */` before the statement. The Spanner emulator implements only some statement hints, as it does on GoogleSQL databases; see [Add a statement hint](hints.md#add-a-statement-hint).
 
 ## Vector search
 
@@ -93,8 +93,8 @@ The dialect builds on SQLAlchemy's PostgreSQL compiler, so `RETURNING`, `ILIKE`,
 | `APPROX_COSINE_DISTANCE(a, b, options => JSON '{...}')` | `spanner.approx_cosine_distance(a, b, options => '{...}'::jsonb)` |
 | `CREATE VECTOR INDEX i ON t (c) STORING (s) OPTIONS (...)` | `CREATE INDEX i ON t USING scann (c) INCLUDE (s) WITH (...)` |
 
-!!! note "Not run against the emulator"
-    Emulator 1.5.59 rejects `USING scann` and the `spanner.approx_*` functions, so the integration tests cover exact search only. The vector index DDL, its reflection and the approximate functions run against an Enterprise edition instance in `tests/cloud/test_cloud_postgresql.py`.
+!!! note "On the emulator"
+    The emulator accepts `USING scann` and the `spanner.approx_*` functions since version 1.5.60, and the integration tests create a vector index, reflect it and run approximate searches. It does not enforce the rules of an approximate search: it answers one with an exact search, even on a table with no vector index, without a `LIMIT` or with a second sort key. Recall and the `IS NOT NULL` filter that a null-filtered index needs are checked against an Enterprise edition instance in `tests/cloud/test_cloud_postgresql.py`. Emulator 1.5.59 and older reject both.
 
 ## Reflection
 
@@ -104,7 +104,7 @@ The dialect builds on SQLAlchemy's PostgreSQL compiler, so `RETURNING`, `ILIKE`,
 - It normalizes a row deletion policy interval, so `30 days` reads back as `4 WEEKS 2 DAYS`. The dialect converts weeks and days to days, and leaves out a policy in other units.
 - The emulator reports a vector column as `ARRAY<FLOAT32>(vector_length=>3)`. The dialect reads that form and `real[] vector length 3`.
 
-`get_vector_indexes()` looks for indexes of type `ScaNN`, the type name Cloud Spanner reports. The emulator cannot create a vector index, so only the cloud tests cover it.
+`get_vector_indexes()` looks for indexes of type `ScaNN`, the type name Cloud Spanner and the emulator report. Emulator 1.5.59 and older cannot create a vector index.
 
 ## Related
 

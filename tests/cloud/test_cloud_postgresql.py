@@ -1,6 +1,7 @@
 """PostgreSQL-dialect databases on real Spanner: what the emulator cannot show.
 
-The emulator rejects ``USING scann`` indexes and ``spanner.approx_*`` and was used
+The emulator does not enforce the rules of an approximate search on ``USING scann``
+indexes (before 1.5.60 it rejected them and ``spanner.approx_*``) and was used
 to decide several dialect rules (``random()``, ``char_length()``, ``LIMIT ALL``);
 the order of ``RETURNING`` rows and the reflected type names were never observed.
 These tests check each of them on a real Enterprise instance. The emulator

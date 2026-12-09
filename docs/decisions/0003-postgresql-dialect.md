@@ -58,7 +58,7 @@ Checked against emulator 1.5.59. Each is covered by a test, unless it says other
 - `ttl` is a keyword and cannot name a table unquoted.
 - The default schema is `public`. A vector column reports `ARRAY<FLOAT32>(vector_length=>3)`.
 - Every index reports `is_null_filtered = 'NO'`, and a row deletion policy reads back normalized (`30 days` is `4 WEEKS 2 DAYS`).
-- Not covered by a running test: `USING scann` and `WITH (...)` indexes and the `spanner.approx_*` functions are rejected, so they are checked by compile tests only. The statement hint `OPTIMIZER_VERSION` is also rejected.
+- Not covered by a running test: `USING scann` and `WITH (...)` indexes and the `spanner.approx_*` functions are rejected, so they are checked by compile tests only. The statement hint `OPTIMIZER_VERSION` is also rejected. *Update, 2026-12-09: emulator 1.5.60 accepts the indexes and the functions, without enforcing the rules of an approximate search, and `tests/integration/test_pg_sqlalchemy.py` runs them.*
 
 ## Consequences
 
