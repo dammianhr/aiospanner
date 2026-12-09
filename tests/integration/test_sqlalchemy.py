@@ -652,3 +652,29 @@ async def test_inspector_existence_checks_and_view_definition(engine: AsyncEngin
 
     assert (found["index"], found["no index"], found["sequence"]) == (True, False, False)
     assert "posts.id" in found["view"]
+
+
+async def test_drop_all_drops_tables_that_have_indexes(engine: AsyncEngine) -> None:
+    # Spanner refuses DROP TABLE while indexes exist: the dialect drops them first.
+    scratch = MetaData()
+    Table(
+        "scratch_indexed",
+        scratch,
+        Column("id", BigInteger, primary_key=True, autoincrement=False),
+        Column("code", String(10), unique=True),
+        Column("label", String(10)),
+        Index("scratch_indexed_by_label", "label"),
+    )
+    async with engine.begin() as conn:
+        await conn.run_sync(scratch.create_all)
+    async with engine.begin() as conn:
+        await conn.run_sync(scratch.drop_all)
+    async with engine.connect() as conn:
+        assert not await conn.run_sync(lambda sync: inspect(sync).has_table("scratch_indexed"))
+
+
+async def test_offset_without_limit(engine: AsyncEngine) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(insert(User), [{"name": f"o{i}"} for i in range(4)])
+        names = await conn.execute(select(User.name).order_by(User.name).offset(3))
+        assert names.scalars().all() == ["o3"]

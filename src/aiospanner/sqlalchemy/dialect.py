@@ -37,7 +37,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import exc, pool, util
+from sqlalchemy import event, exc, pool, util
 from sqlalchemy.connectors.asyncio import (
     AsyncAdapt_dbapi_connection,
     AsyncAdapt_dbapi_cursor,
@@ -46,7 +46,14 @@ from sqlalchemy.connectors.asyncio import (
 )
 from sqlalchemy.engine import characteristics, default, interfaces
 from sqlalchemy.engine.url import URL
-from sqlalchemy.schema import ForeignKeyConstraint, Index, Table
+from sqlalchemy.schema import (
+    DropConstraint,
+    DropIndex,
+    ForeignKeyConstraint,
+    Index,
+    Table,
+    UniqueConstraint,
+)
 from sqlalchemy.sql import schema
 from sqlalchemy.util.concurrency import await_
 
@@ -658,3 +665,26 @@ class SpannerDialect(SpannerReflectionMixin, default.DefaultDialect):
     def is_disconnect(self, e: Exception, connection: Any, cursor: Any) -> bool:
         """Spanner calls are stateless gRPC requests; errors never invalidate a connection."""
         return False
+
+
+@event.listens_for(Table, "before_drop")
+def _drop_indexes_before_the_table(table: Table, connection: Any, **kw: Any) -> None:
+    """Drop the secondary indexes of a table before its ``DROP TABLE``.
+
+    Spanner refuses to drop a table that still has indexes, and SQLAlchemy only
+    emits ``DROP TABLE``. Unique constraints are indexes in Spanner, so they go
+    too. ``IF EXISTS`` keeps this safe for an index that was never created. The
+    statements run in the same schema batch as the ``DROP TABLE``, in order.
+
+    Args:
+        table: The table about to be dropped.
+        connection: The connection that runs the drop.
+        **kw: Other event arguments, unused.
+    """
+    if not isinstance(getattr(connection, "dialect", None), SpannerDialect):
+        return
+    for index in sorted(table.indexes, key=lambda i: str(i.name or "")):
+        connection.execute(DropIndex(index, if_exists=True))
+    uniques = [c for c in table.constraints if isinstance(c, UniqueConstraint)]
+    for constraint in sorted(uniques, key=lambda c: str(c.name or "")):
+        connection.execute(DropConstraint(constraint, if_exists=True))
