@@ -49,4 +49,6 @@ def test_ci_runs_the_emulator_image_of_docker_compose() -> None:
     workflow = image.search(ci.read_text())
     assert compose is not None
     assert workflow is not None
-    assert workflow.group(0) == compose.group(0)
+    assert workflow.group(0) == compose.group(0), (
+        "ci.yml and docker/compose.yml run different emulators"
+    )
