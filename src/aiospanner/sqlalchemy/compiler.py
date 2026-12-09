@@ -40,7 +40,7 @@ __all__ = [
 ]
 
 _BIND_TEMPLATE = "@%(name)s"
-_FORCE_INDEX = re.compile(r"\AFORCE_INDEX=(.*)\Z", re.DOTALL)
+_FORCE_INDEX = re.compile(r"\A\s*FORCE_INDEX\s*=\s*(.*?)\s*\Z", re.DOTALL | re.IGNORECASE)
 _INT64_MAX = 9_223_372_036_854_775_807
 """Largest ``INT64`` value."""
 # GoogleSQL needs a LIMIT before OFFSET. Spanner adds the two values, so the
@@ -175,15 +175,40 @@ def quote_force_index(preparer: compiler.IdentifierPreparer, text: str | None) -
         text: The hint text.
 
     Returns:
-        The text with the index quoted when it needs quotes; ``_BASE_TABLE``
-        and hints that are not ``FORCE_INDEX`` come back unchanged.
+        The text with the index quoted when it needs quotes. The text may hold
+        several comma-separated hints, such as
+        ``FORCE_INDEX=ix,GROUPBY_SCAN_OPTIMIZATION=TRUE``: only the value of
+        ``FORCE_INDEX`` is quoted. ``_BASE_TABLE``, a name already in quotes
+        and the other hints come back unchanged.
+        :func:`~aiospanner.sqlalchemy.force_index` accepts only Spanner names,
+        so nothing it adds can hold a comma.
+
+    Raises:
+        sqlalchemy.exc.ArgumentError: If a ``FORCE_INDEX`` item has no name.
     """
     if text is None:
         return None
-    match = _FORCE_INDEX.match(text)
-    if match is None or match.group(1) == "_BASE_TABLE":
+    items = text.split(",")
+    matches = [_FORCE_INDEX.match(item) for item in items]
+    if not any(matches):
         return text
-    return "FORCE_INDEX=" + preparer.quote(match.group(1))
+    for match in matches:
+        if match is not None and not match.group(1):
+            raise exc.ArgumentError(f"FORCE_INDEX needs an index name: {text!r}")
+    return ",".join(
+        item
+        if match is None or match.group(1) == "_BASE_TABLE" or _is_quoted(preparer, match.group(1))
+        else "FORCE_INDEX=" + preparer.quote(match.group(1))
+        for item, match in zip(items, matches, strict=True)
+    )
+
+
+def _is_quoted(preparer: compiler.IdentifierPreparer, name: str) -> bool:
+    return (
+        len(name) > 1
+        and name.startswith(preparer.initial_quote)
+        and name.endswith(preparer.final_quote)
+    )
 
 
 def quote_string(value: str) -> str:
