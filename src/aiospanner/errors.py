@@ -9,6 +9,7 @@ keeping the original exception as ``__cause__``.
 from __future__ import annotations
 
 import random
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from google.api_core import exceptions as gexc
@@ -148,6 +149,54 @@ _DATA_HINTS = ("exceeds the maximum size",)
 # "Duplicate name in schema: t" answers a CREATE of an existing object: a DDL mistake, not data.
 _SCHEMA_NAME_CLASH = "in schema"
 _UNREACHABLE_AUTH_HINT = "could not reach the credentials endpoint"
+
+
+@dataclass(frozen=True)
+class _Rule:
+    """Maps client exceptions of ``kinds`` to ``error``.
+
+    With ``phrases``, the rule applies only when the lower-cased message holds
+    one of them. Rules are tried in order and the first match wins, so a
+    phrase rule comes before the catch-all rule of the same kind.
+    """
+
+    kinds: tuple[type[BaseException], ...]
+    error: type[Error]
+    phrases: tuple[str, ...] = ()
+
+    def matches(self, exc: BaseException, lowered: str) -> bool:
+        if not isinstance(exc, self.kinds):
+            return False
+        return not self.phrases or any(phrase in lowered for phrase in self.phrases)
+
+
+# The one table of how Spanner's status codes, and the messages that refine
+# them, map to PEP 249 errors; the emulator and the service share it.
+_RULES: tuple[_Rule, ...] = (
+    _Rule((gexc.AlreadyExists,), IntegrityError),
+    _Rule((gexc.FailedPrecondition,), ProgrammingError, (_SCHEMA_NAME_CLASH,)),
+    _Rule((gexc.FailedPrecondition,), IntegrityError, _INTEGRITY_HINTS),
+    _Rule((gexc.FailedPrecondition,), DataError, _DATA_HINTS),
+    _Rule((gexc.FailedPrecondition,), ProgrammingError),
+    _Rule((gexc.OutOfRange,), IntegrityError, ("check constraint",)),
+    _Rule((gexc.OutOfRange,), DataError),
+    _Rule((gexc.InvalidArgument, gexc.NotFound, gexc.PermissionDenied), ProgrammingError),
+    _Rule((gexc.MethodNotImplemented,), NotSupportedError),
+    _Rule((gexc.InternalServerError,), InternalError),
+    _Rule(
+        (
+            gexc.ServiceUnavailable,
+            gexc.DeadlineExceeded,
+            gexc.ResourceExhausted,
+            gexc.Cancelled,
+            gexc.Unauthenticated,
+            TimeoutError,
+            # The client gave up retrying a transient failure; its message names the cause.
+            gexc.RetryError,
+        ),
+        OperationalError,
+    ),
+)
 # The first class that matches gives the hint; the groups do not overlap in google-auth.
 _AUTH_HINTS: tuple[tuple[type[Exception], str], ...] = (
     (
@@ -192,40 +241,10 @@ def translate_error(exc: BaseException) -> Error:
         return OperationalError(f"{message} ({hint})" if hint else message)
     if isinstance(exc, gexc.Aborted):
         return TransactionAbortedError(message, retry_delay=retry_delay_for(exc))
-    if isinstance(exc, gexc.AlreadyExists):
-        return IntegrityError(message)
-    if isinstance(exc, gexc.FailedPrecondition):
-        lowered = message.lower()
-        if _SCHEMA_NAME_CLASH in lowered:
-            return ProgrammingError(message)
-        if any(hint in lowered for hint in _INTEGRITY_HINTS):
-            return IntegrityError(message)
-        if any(hint in lowered for hint in _DATA_HINTS):
-            return DataError(message)
-        return ProgrammingError(message)
-    if isinstance(exc, gexc.OutOfRange):
-        if "check constraint" in message.lower():
-            return IntegrityError(message)
-        return DataError(message)
-    if isinstance(exc, gexc.InvalidArgument | gexc.NotFound | gexc.PermissionDenied):
-        return ProgrammingError(message)
-    if isinstance(exc, gexc.MethodNotImplemented):
-        return NotSupportedError(message)
-    if isinstance(exc, gexc.InternalServerError):
-        return InternalError(message)
-    if isinstance(
-        exc,
-        gexc.ServiceUnavailable
-        | gexc.DeadlineExceeded
-        | gexc.ResourceExhausted
-        | gexc.Cancelled
-        | gexc.Unauthenticated
-        | TimeoutError,
-    ):
-        return OperationalError(message)
-    if isinstance(exc, gexc.RetryError):
-        # The client gave up retrying a transient failure; its message names the cause.
-        return OperationalError(message)
+    lowered = message.lower()
+    rule = next((rule for rule in _RULES if rule.matches(exc, lowered)), None)
+    if rule is not None:
+        return rule.error(message)
     if isinstance(exc, gexc.GoogleAPICallError):
         mapped = _from_operation_status(exc)
         if mapped is not None:
