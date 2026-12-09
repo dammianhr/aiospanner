@@ -225,31 +225,37 @@ async def test_unretried_abort_surfaces(db: Database) -> None:
     await db.insert("counters", ["name", "value"], [("x", 0)])
     first = await db.backend.begin()
     second = await db.backend.begin()
-    aborted = 0
+    aborted: set[str] = set()
 
-    async def increment(txn: ReadWriteTransaction) -> None:
-        nonlocal aborted
+    async def increment(name: str, txn: ReadWriteTransaction) -> bool:
         try:
             await txn.execute_update("UPDATE counters SET value = value + 1 WHERE name = 'x'")
             await txn.commit()
         except TransactionAbortedError:
-            aborted += 1
+            aborted.add(name)
+            return False
+        return True
 
     try:
         # Both read the row before either writes it: their writes conflict, and
         # Spanner (and the emulator) aborts at least one of them. Two blind
         # writes would not conflict on Cloud Spanner, which serializes them.
-        for txn in (first, second):
+        readers = {}
+        for name, txn in (("first", first), ("second", second)):
             try:
                 await txn.execute_sql("SELECT value FROM counters WHERE name = 'x'")
+                readers[name] = txn
             except TransactionAbortedError:
-                aborted += 1
-        await asyncio.gather(increment(first), increment(second))
+                aborted.add(name)
+        committed = sum(
+            await asyncio.gather(*(increment(name, txn) for name, txn in readers.items()))
+        )
     finally:
         await second.rollback()
         await first.rollback()
-    assert aborted >= 1
-    assert (await db.execute("SELECT value FROM counters WHERE name = 'x'")).scalar() in (0, 1)
+    assert aborted
+    assert committed <= 1
+    assert (await db.execute("SELECT value FROM counters WHERE name = 'x'")).scalar() == committed
 
 
 async def test_errors_are_translated(db: Database) -> None:

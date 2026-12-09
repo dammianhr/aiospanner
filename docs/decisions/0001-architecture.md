@@ -32,7 +32,7 @@ aiospanner aims to be a complete, extensible async toolkit: a SQLAlchemy 2.1 asy
 5. **DDL is buffered by the DB-API and applied with one `update_ddl` call.**
    - Before applying DDL, a read-write transaction that only read is rolled back.
    - DDL in a transaction that already wrote raises `ProgrammingError`, because Spanner cannot apply both atomically.
-6. **Aborted transactions surface as `TransactionAbortedError`** (a DB-API `OperationalError`). `run_transaction()` retries the whole unit of work. Statement replay with checksums is not implemented.
+6. **Aborted transactions surface as `TransactionAbortedError`** (a DB-API `OperationalError`). `run_transaction()` retries the whole unit of work. Statement replay with checksums is not implemented. *Update, 2026-12-09: the DB-API retries once the first read-write statement after DDL when that statement opened its transaction. Cloud Spanner can abort the first transaction after a schema change, and with nothing read in it yet there is nothing to compare, so the retry needs no checksum.*
 
 ## Spike findings
 

@@ -59,7 +59,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
-- The first statement after DDL on a DB-API or SQLAlchemy connection is retried once when Cloud Spanner aborts its transaction, which it can do right after a schema change (`Database schema probably changed during transaction, retry may succeed`). Only a statement that opened its transaction is retried, so nothing read or written is lost; any other abort still reaches the caller.
+- The first read-write statement after a DB-API or SQLAlchemy connection applied DDL is retried once when Cloud Spanner aborts its transaction, which it can do right after a schema change (`Database schema probably changed during transaction, retry may succeed`). Only a statement that opened its transaction is retried, so nothing read or written is lost. Other connections, and an abort at commit, still need `run_transaction`.
 - Integer `//` rounds down as in Python: `-7 // 2` is `-4`. `DIV` truncates toward zero, so the dialect renders `DIV(a, b)` minus one when the division is inexact and the operands have different signs.
 - A `Decimal` that `NUMERIC` cannot hold (more than 9 significant decimals, `NaN` or infinite) raises `DataError`. It reached the caller as a bare `ValueError` or `TypeError` from the client.
 - `with_for_update(nowait=..., skip_locked=..., of=..., read=..., key_share=...)` raises `CompileError`. The options were dropped and a plain `FOR UPDATE` sent, so a query that meant to skip locked rows waited for them.
