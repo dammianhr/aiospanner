@@ -1004,7 +1004,10 @@ class SpannerDDLCompiler(compiler.DDLCompiler):
         if not expressions or not all(isinstance(e, schema.Column) for e in expressions):
             raise invalid("a vector index takes plain columns, without ordering or expressions")
         column, *key_columns = expressions
-        if not isinstance(column.type._unwrapped_dialect_impl(self.dialect), Vector):
+        # An Alembic migration names the columns without their types (NullType): Spanner
+        # validates those; a column whose type is known has to be a Vector.
+        embedding = column.type._unwrapped_dialect_impl(self.dialect)
+        if not isinstance(embedding, Vector | sqltypes.NullType):
             raise invalid(
                 f"its first column {column.name!r} must be a Vector: Spanner indexes only "
                 "ARRAY<FLOAT32|FLOAT64>(vector_length=>N) columns"

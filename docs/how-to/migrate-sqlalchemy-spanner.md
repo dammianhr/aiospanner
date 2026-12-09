@@ -24,7 +24,7 @@ The sqlalchemy-spanner column follows its [README](https://github.com/googleapis
 | Custom client | `connect_args={"client": client}` | No client object: `connect_args` with `credentials` and `client_options` |
 | DDL in a transaction | Runs outside the transaction and is not rolled back | Collected and applied in one schema change at commit; a rollback discards DDL not yet applied; DDL after DML raises `ProgrammingError` |
 | Vector search | No vector column type (1.20.1) | `Vector`, distance functions and vector index DDL |
-| Alembic | Required at install time (1.20.1) | Not required; aiospanner has no Alembic integration |
+| Alembic | Required at install time (1.20.1) | Optional: `pip install "aiospanner[alembic]"`; see [Migrations with Alembic](../advanced/alembic.md), which also says what to do with an `alembic_version` table that already exists |
 
 ## Change the URL and the engine
 

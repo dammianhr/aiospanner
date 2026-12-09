@@ -698,3 +698,13 @@ class TestVectorIndexDDL:
 @pytest.mark.parametrize(("postgresql", "expected"), [(False, "FLOAT64"), (True, "FLOAT32")])
 def test_real_binds_as_its_column_type(postgresql: bool, expected: str) -> None:
     assert spanner_param_type(REAL(), postgresql).code.name == expected
+
+
+def test_an_untyped_first_column_is_left_for_spanner_to_check() -> None:
+    """``op.create_index`` of a migration names its columns without types."""
+    from sqlalchemy import Column, Index, MetaData, Table
+    from sqlalchemy.types import NullType
+
+    table = Table("docs", MetaData(), Column("embedding", NullType()))
+    index = Index("docs_ix", table.c.embedding, spanner_vector=True, spanner_distance_type="COSINE")
+    assert ddl(CreateIndex(index)).startswith("CREATE VECTOR INDEX docs_ix ON docs (embedding)")

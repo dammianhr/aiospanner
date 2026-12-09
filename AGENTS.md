@@ -1,6 +1,6 @@
 # AGENTS.md
 
-aiospanner is an async toolkit for Cloud Spanner: a SQLAlchemy 2.1 asyncio dialect (`spanner+aiospanner`) for GoogleSQL and PostgreSQL-dialect databases, an async DB-API, a data API for mutations and partitioned DML, vector search (a `Vector` column type, distance functions and vector index DDL) and pytest helpers for the emulator. It depends only on `google-cloud-spanner` and `sqlalchemy[asyncio]`; everything else is an optional extra. The `fastapi` extra only installs FastAPI so that `examples/fastapi` runs; there is no FastAPI or Alembic integration.
+aiospanner is an async toolkit for Cloud Spanner: a SQLAlchemy 2.1 asyncio dialect (`spanner+aiospanner`) for GoogleSQL and PostgreSQL-dialect databases, an async DB-API, a data API for mutations and partitioned DML, vector search (a `Vector` column type, distance functions and vector index DDL) and pytest helpers for the emulator. It depends only on `google-cloud-spanner` and `sqlalchemy[asyncio]`; everything else is an optional extra. Alembic migrations (`aiospanner.alembic`) come with the `alembic` extra. The `fastapi` extra only installs FastAPI so that `examples/fastapi` runs; there is no FastAPI integration.
 
 ## Reading order
 
@@ -29,7 +29,7 @@ Integration tests (`tests/integration`, and the runs in `tests/docs`) are skippe
 
 - Only `src/aiospanner/backends/native.py` may import `google.cloud.spanner_v1.AsyncClient` or anything under `google.cloud.spanner_v1._async`. The async API is experimental upstream; keeping it in one module is what lets `ThreadedBackend` replace it.
 - Do not import `google.cloud.spanner_dbapi` or `sqlalchemy-spanner` (`google.cloud.sqlalchemy_spanner`). The dialect and the DB-API are our own; `sqlalchemy-spanner` may be read as a reference; code copied from it needs its Apache-2.0 notice in a `NOTICE` file (none exists today because nothing was copied).
-- Core modules must import without optional extras. numpy support imports numpy lazily, and the test plugin is the only module that imports pytest.
+- Core modules must import without optional extras. numpy support imports numpy lazily, the test plugin is the only module that imports pytest, and `aiospanner.alembic` is the only package that imports Alembic: `SpannerDialect.get_dialect_cls` imports it only when `find_spec("alembic")` finds Alembic.
 - Bind every value as a query parameter. Identifiers cannot be bound: quote them with the dialect's identifier preparer.
 - Public functions and classes have Google-style docstrings (`Args:`, `Returns:`, `Raises:`) and full type hints. `mypy --strict` must pass.
 - A behavior change ships with tests and a `CHANGELOG.md` entry under `Unreleased`. A user-visible change updates the matching page in `docs/`.

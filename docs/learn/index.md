@@ -32,7 +32,7 @@ You have an application on `sqlalchemy-spanner` or on the synchronous `google-cl
 2. The recipe for your library: [Migrate from sqlalchemy-spanner](../how-to/migrate-sqlalchemy-spanner.md) or [Migrate from the google-cloud-spanner client](../how-to/migrate-google-cloud-spanner.md).
 3. [Async and Spanner](async.md): the rules the event loop adds.
 4. [Transactions and retries](../tutorial/transactions.md): how an aborted transaction is retried.
-5. [Apply schema changes](../how-to/schema-changes.md): there is no Alembic integration.
+5. [Apply schema changes](../how-to/schema-changes.md) and [Migrations with Alembic](../advanced/alembic.md).
 6. [Backends](../advanced/backends.md): the asyncio client and its threaded fallback.
 
 ## Use the data API or the DB-API without the ORM

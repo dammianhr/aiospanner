@@ -68,7 +68,7 @@ Add `spanner_vector=True` to an `Index` whose first column is a `Vector`, and th
 
 A vector index follows these rules, and the dialect raises `CompileError` when one fails:
 
-- The first column is a `Vector` with a length. Any other key column is a plain column: not an array, a vector or `JSON`.
+- The first column is a `Vector` with a length. A migration names its columns without types, so `op.create_index` passes an untyped first column and Spanner checks it. Any other key column is a plain column: not an array, a vector or `JSON`.
 - The index is not `UNIQUE`, not `spanner_null_filtered` and not interleaved.
 - An index without `spanner_vector=True` that sets one of the options above, other than `spanner_storing`, raises `CompileError`.
 - A nullable embedding gets `WHERE embedding IS NOT NULL`, which Spanner requires.

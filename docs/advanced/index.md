@@ -9,6 +9,7 @@ These pages assume you finished the [tutorial](../tutorial/index.md): you can cr
 - [Data API in depth](data-api.md): results, streams, snapshots, interactive transactions, mutations, `BatchWrite`, partitioned DML and schema changes.
 - [Async DB-API](dbapi.md): the PEP 249 driver under the dialect, for code that wants a DB-API connection.
 - [Query hints](hints.md): force an index or add a statement hint.
+- [Migrations with Alembic](alembic.md): run Alembic on both dialects and both backends, alter columns in Spanner's syntax, mix DDL and DML, and autogenerate.
 - [Errors](errors.md): what each error means and what to do about it.
 - [SQLModel](sqlmodel.md): use SQLModel models, sessions and `run_transaction`.
 - [Limits and unsupported features](limitations.md): what the dialect does not do, Spanner behaviors that surprise, and how the emulator differs from Cloud Spanner.

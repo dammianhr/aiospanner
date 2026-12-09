@@ -50,7 +50,7 @@ The official SQLAlchemy dialect from Google, built on the synchronous DB-API `go
 - **Reflection.** aiospanner's reflected primary keys carry their name (`PK_<table>`). `sqlalchemy-spanner` 1.20.1 returns them without one, which breaks `alembic revision --autogenerate` from Alembic 1.18 on.
 - **Schema changes.** aiospanner collects the DDL of a transaction and applies it as one schema change, and refuses DDL after DML in the same transaction instead of letting the commit fail.
 
-**Pick it instead** for synchronous SQLAlchemy apps, when you need Alembic migrations (aiospanner has no Alembic integration), or when you rely on the compliance-suite coverage. [Migrate from sqlalchemy-spanner](../how-to/migrate-sqlalchemy-spanner.md) shows the changes when you move.
+**Pick it instead** for synchronous SQLAlchemy apps, or when you rely on the compliance-suite coverage. Alembic works with both libraries: aiospanner runs it through Alembic's async `env.py` ([Migrations with Alembic](../advanced/alembic.md)). [Migrate from sqlalchemy-spanner](../how-to/migrate-sqlalchemy-spanner.md) shows the changes when you move.
 
 ## `google.cloud.spanner_dbapi`
 
@@ -89,7 +89,8 @@ A Spanner database can use the PostgreSQL dialect instead of GoogleSQL. PostgreS
 | SQLAlchemy with asyncio on a GoogleSQL database | aiospanner |
 | Vector search from SQLAlchemy | aiospanner |
 | Bulk loads that respect the commit limits, from async code | aiospanner's data API |
-| Synchronous SQLAlchemy, or Alembic migrations | `sqlalchemy-spanner` |
+| Synchronous SQLAlchemy | `sqlalchemy-spanner` |
+| Alembic migrations on an asyncio engine | aiospanner with `aiospanner[alembic]` |
 | Synchronous code, admin APIs or change streams | `google-cloud-spanner` |
 | A PostgreSQL-dialect database from Python | aiospanner with `?dialect=postgresql` |
 | A PostgreSQL-dialect database from another language or tool | PGAdapter with a PostgreSQL driver |
