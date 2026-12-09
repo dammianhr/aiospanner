@@ -12,7 +12,7 @@ This page lists what the dialect does not support, the Spanner behaviors that di
 | Comments on tables and columns | `create_all` leaves out `comment=`; an explicit `SetTableComment` or `SetColumnComment` raises `CompileError` | Keep descriptions in your models or docs |
 | `ON UPDATE` on foreign keys | `CompileError`; `ON DELETE CASCADE` and `NO ACTION` work | Update child rows yourself |
 | Deferrable constraints | `CompileError` | None |
-| `NOWAIT`, `SKIP LOCKED` and `OF` on `SELECT ... FOR UPDATE` | Ignored: a plain `FOR UPDATE` is sent | None |
+| `NOWAIT`, `SKIP LOCKED`, `OF`, `read` and `key_share` on `with_for_update()` | `CompileError`: only a plain `FOR UPDATE` is sent | Use `with_for_update()` with no options |
 | Server-side cursors: `AsyncConnection.stream()`, `AsyncSession.stream()` | `InvalidRequestError`; every result is fetched at once | `Database.stream` from the [data API](data-api.md#stream-a-large-result), or `LIMIT` with keyset pagination |
 | Change stream queries | `NotSupportedError` | None |
 
@@ -30,6 +30,9 @@ aiospanner has no FastAPI dependencies and no Alembic migration environment; the
 - **`UPDATE` and `DELETE` need a `WHERE`.** The dialect adds `WHERE TRUE` to statements without one. In text SQL, write it yourself.
 - **Untyped float arrays are `FLOAT64`.** A list of Python floats in `text()` SQL or a data API call is sent as `ARRAY<FLOAT64>`, which Spanner rejects for a `FLOAT32` vector column. Declare the type: a `bindparam` with `type_=Vector(n)`, or `param_types.Array(param_types.FLOAT32)` in the data API. Statements built from a `Vector` column carry the type already.
 - **Spanner has no unique constraints.** A `UniqueConstraint` becomes a `UNIQUE NULL_FILTERED` index which, like a SQL unique constraint, allows several rows with `NULL`.
+- **`NULL` and unique indexes.** A `UniqueConstraint` or `Column(unique=True)` allows several rows with `NULL`, because it is a `UNIQUE NULL_FILTERED` index. `Index(..., unique=True)`, and so `Column(unique=True, index=True)`, which SQLAlchemy turns into an `Index`, is a plain `UNIQUE` index where `NULL` counts as a value: a second row with `NULL` is rejected. Add `spanner_null_filtered=True` to the `Index` to allow several `NULL` rows.
+- **`//` rounds down, as in Python.** Spanner's `DIV` truncates toward zero, so the dialect renders integer `//` as `DIV` minus one when the division is inexact and the signs differ: `-7 // 2` is `-4`. Raw `DIV(...)` in `text()` SQL still truncates. On PostgreSQL-dialect databases `//` between integers still truncates toward zero. Each operand appears three times in the SQL, so a volatile one, such as a sequence value, is evaluated each time.
+- **`NUMERIC` takes 9 decimals.** Binding a `Decimal` with more significant decimals, or a `NaN` or infinite one, raises `DataError` before the statement is sent. This includes data API writes to a PostgreSQL-dialect database, where the `Decimal` is not typed `PG_NUMERIC`: pass it as `str` there. Round it first; trailing zeros are dropped for you.
 - **Sequential keys concentrate writes.** Spanner divides tables by key range, so an increasing key sends every insert to the same key range. Use UUIDs or a bit-reversed sequence; see [Schema design best practices](https://cloud.google.com/spanner/docs/schema-design).
 
 ## APIs that take SQL as written

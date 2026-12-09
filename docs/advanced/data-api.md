@@ -209,6 +209,8 @@ If the calling task is cancelled during a split write, the commits in flight are
 
 `batch_write` returns a list of `BatchWriteResult`, one per response from Spanner. Each covers the groups at the positions in `indexes`, with `ok`, an error `message` and a `commit_timestamp`. By default the call raises `DatabaseError` naming the failed groups; pass `raise_on_error=False` to inspect every result yourself.
 
+If the stream of responses breaks halfway, the raised error carries `partial_batch_results`: the `BatchWriteResult` of every response received before the failure. Groups they list as `ok` were committed; a group in none of them has an unknown outcome. It is `None` when no response had arrived.
+
 ## Update or delete a whole table
 
 Partitioned DML runs an `UPDATE` or `DELETE` over a table of any size without hitting the mutation limit, as the script does:

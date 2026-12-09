@@ -81,6 +81,8 @@ A Spanner table needs a primary key. A table without one fails with `CompileErro
 
 Spanner has no unique constraints. The dialect turns a `UniqueConstraint` into a unique index, `CREATE UNIQUE NULL_FILTERED INDEX`. `NULL_FILTERED` keeps the behavior of a SQL unique constraint, which allows several rows with `NULL` in the constrained columns. Inserting a second album with the same singer and title raises `sqlalchemy.exc.IntegrityError`.
 
+An `Index(..., unique=True)` is different: it is a plain `UNIQUE` index, where `NULL` counts as a value and a second row with `NULL` is rejected. Add `spanner_null_filtered=True` to get the behavior of a unique constraint.
+
 ## Create the tables
 
 ```python title="docs_src/tutorial/models.py"
