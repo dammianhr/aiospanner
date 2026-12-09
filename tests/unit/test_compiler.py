@@ -354,6 +354,12 @@ class TestStatements:
             "CREATE TABLE a (x STRING(MAX) DEFAULT ('a;b')) PRIMARY KEY (x)",
             "-- ;\nCREATE INDEX `i;` ON a (x)",
         ]
+        # A backtick in a quoted name is escaped with a backslash, as the
+        # identifier preparer writes it.
+        assert split_statements("CREATE INDEX `a\\`;b` ON t (x); DROP INDEX i") == [
+            "CREATE INDEX `a\\`;b` ON t (x)",
+            "DROP INDEX i",
+        ]
         assert split_statements("SELECT '''a;b''', \"c;\\\"d\"") == [
             "SELECT '''a;b''', \"c;\\\"d\""
         ]
@@ -582,6 +588,29 @@ class TestForceIndex:
         assert sql(force_index(select(parents.c.id), parents, index)) == (
             f"SELECT parents.id FROM parents@{{FORCE_INDEX={rendered}}}"
         )
+
+    @pytest.mark.parametrize(
+        ("hint", "rendered"),
+        [
+            (
+                "FORCE_INDEX=where,GROUPBY_SCAN_OPTIMIZATION=TRUE",
+                "FORCE_INDEX=`where`,GROUPBY_SCAN_OPTIMIZATION=TRUE",
+            ),
+            (
+                "GROUPBY_SCAN_OPTIMIZATION=TRUE, FORCE_INDEX = ix",
+                "GROUPBY_SCAN_OPTIMIZATION=TRUE,FORCE_INDEX=ix",
+            ),
+            ("FORCE_INDEX=_BASE_TABLE,X=1", "FORCE_INDEX=_BASE_TABLE,X=1"),
+            ("GROUPBY_SCAN_OPTIMIZATION=TRUE", "GROUPBY_SCAN_OPTIMIZATION=TRUE"),
+        ],
+    )
+    def test_only_the_index_of_several_hints_is_quoted(self, hint: str, rendered: str) -> None:
+        statement = select(parents.c.id).with_hint(parents, hint, "spanner")
+        assert sql(statement) == f"SELECT parents.id FROM parents@{{{rendered}}}"
+
+    def test_index_name_with_a_comma_is_rejected(self) -> None:
+        with pytest.raises(exc.ArgumentError, match="commas"):
+            force_index(select(parents.c.id), parents, "ix,USE_ADDITIONAL_PARALLELISM=TRUE")
 
     def test_empty_index_name_is_rejected(self) -> None:
         with pytest.raises(exc.ArgumentError, match="index name"):

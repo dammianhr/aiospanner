@@ -58,7 +58,8 @@ WHERE singers.name >= @name_1
 
 - The index name is quoted like any other identifier, so a reserved word such as `order` becomes `` `order` `` and cannot change the statement.
 - Pass `"_BASE_TABLE"` to make Spanner scan the table instead of an index.
-- An index that does not exist fails when the statement runs, with `sqlalchemy.exc.ProgrammingError` and the message `does not have a secondary index called ...`. An empty name raises `sqlalchemy.exc.ArgumentError` when you build the statement.
+- An index that does not exist fails when the statement runs, with `sqlalchemy.exc.ProgrammingError` and the message `does not have a secondary index called ...`. An empty name, or one with a comma, raises `sqlalchemy.exc.ArgumentError` when you build the statement.
+- To give a table more hints than the index, write them with SQLAlchemy's `with_hint()`: `select(t).with_hint(t, "FORCE_INDEX=ix,GROUPBY_SCAN_OPTIMIZATION=TRUE", "spanner")`. The index name is quoted as above and the other hints are sent as written.
 
 Approximate nearest neighbor searches need `force_index` to name the vector index; see the tutorial's [vector index chapter](../tutorial/vector-indexes.md).
 

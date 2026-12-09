@@ -60,6 +60,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- A table hint written with `with_hint()` that holds several hints, such as `FORCE_INDEX=ix,GROUPBY_SCAN_OPTIMIZATION=TRUE`, quotes only the index name; the whole text after `FORCE_INDEX=` was quoted as one name. `force_index()` rejects an index name with a comma.
+- Splitting a DDL script on semicolons reads a backslash-escaped backtick inside a quoted name (`` `a\`;b` ``) as part of the name, as GoogleSQL does, instead of ending the name there.
 - A `JsonObject` that holds an array, written as a mutation value or a parameter without a declared type, is sent as that array. It was copied into a dict first, so `JsonObject([1, 2])` was stored as `{"0": 1, "1": 2}`.
 - A commit with insert mutations begins its transaction before committing, so a commit the client resends after a lost answer is not applied twice and does not fail with `IntegrityError` after storing its rows. Other mutations still commit as blind writes; the data API page lists what a replay of those can do. The threaded backend encodes the mutations in its thread pool.
 - A mutation row that does not have one value per column raises `ValueError` when the `Mutation` is built.

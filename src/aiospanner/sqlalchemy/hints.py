@@ -33,10 +33,13 @@ def force_index(statement: S, table: FromClause, index: str) -> S:
         in PostgreSQL).
 
     Raises:
-        sqlalchemy.exc.ArgumentError: If ``index`` is empty.
+        sqlalchemy.exc.ArgumentError: If ``index`` is empty or has a comma,
+            which no Spanner name has and which would separate hints.
     """
     if not index:
         raise exc.ArgumentError("force_index() needs an index name")
+    if "," in index:
+        raise exc.ArgumentError(f"index names cannot contain commas: {index!r}")
     # SQLAlchemy formats table hints with %, so a literal % is doubled.
     raw = index.replace("%", "%%")
     return statement.with_hint(table, f"FORCE_INDEX={raw}", dialect_name="spanner")
