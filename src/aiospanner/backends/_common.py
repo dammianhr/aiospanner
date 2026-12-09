@@ -38,6 +38,7 @@ from aiospanner.errors import (
     Error,
     InterfaceError,
     NotSupportedError,
+    OperationalError,
     ProgrammingError,
     TransactionAbortedError,
     _backoff_delay,
@@ -208,6 +209,21 @@ def read_request_options(options: ReadOptions | None, request_tag: str | None = 
         return request_options(request_tag=request_tag)
     return request_options(
         request_tag=request_tag or options.request_tag, priority=options.priority
+    )
+
+
+def ddl_timed_out(timeout: float | None) -> OperationalError:
+    """Return the error for a schema change that outlasted ``timeout``.
+
+    Args:
+        timeout: The seconds the caller waited.
+
+    Returns:
+        An :class:`OperationalError` that says the change keeps running. The
+        caller raises it ``from`` the client's ``TimeoutError``.
+    """
+    return OperationalError(
+        f"the schema change did not finish within {timeout} s; it keeps running on Spanner"
     )
 
 

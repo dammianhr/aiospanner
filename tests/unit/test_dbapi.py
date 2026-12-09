@@ -609,6 +609,13 @@ class TestConnectionSettings:
         conn.staleness = None
         assert conn.staleness is None
 
+    async def test_staleness_keeps_its_timeout(self, routing) -> None:
+        _, conn = routing
+        conn.staleness = {"exact_staleness": 5, "timeout": 3}
+        read = conn._read_options(request_tag="t")
+        assert read is not None
+        assert (read.exact_staleness, read.timeout, read.request_tag) == (5, 3, "t")
+
     async def test_closed_connection_gives_no_cursor(self, routing) -> None:
         _, conn = routing
         async with conn:

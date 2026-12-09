@@ -98,7 +98,7 @@ await db.run_in_transaction(rename, options=TransactionOptions(transaction_tag="
 
 ## Limit how long a data API call takes
 
-`ReadOptions(timeout=...)` and `TransactionOptions(timeout=...)` set, in seconds, how long each call to Spanner may take before it fails with `OperationalError`. Without them the client's defaults apply: an hour for a streamed query and 30 seconds for a DML statement.
+`ReadOptions(timeout=...)` and `TransactionOptions(timeout=...)` set, in seconds, the deadline of each request a query or statement sends to Spanner. A request that misses it fails with `OperationalError`. Without them the client's defaults apply: an hour for a streamed query and 30 seconds for a DML statement.
 
 ```python
 from aiospanner import ReadOptions, TransactionOptions
@@ -108,12 +108,15 @@ await db.run_in_transaction(book, options=TransactionOptions(timeout=10))
 await db.update_ddl(["CREATE INDEX bookings_by_holder ON bookings (holder)"], timeout=600)
 ```
 
-- A read timeout covers each query or read, including a whole streamed query.
-- A transaction timeout covers each statement of the transaction. Commits and rollbacks keep the client's own deadlines, and `run_in_transaction(timeout=...)` still bounds the retries of the whole unit.
-- `update_ddl(timeout=...)` bounds the wait for the schema change. When it expires the change keeps running on Spanner and may still finish.
-- On the threaded backend a timeout also frees the worker thread, which a cancelled task does not.
+- The timeout bounds one attempt, not the whole call. The client retries transient errors such as `UNAVAILABLE` with a fresh deadline, so a call can take longer than its timeout when Spanner is unavailable.
+- A streamed query's deadline also runs while your code processes rows, so a slow consumer can fail after some rows arrived.
+- A transaction timeout covers each statement of the transaction. Commits and rollbacks keep the client's own deadlines, and `run_in_transaction(timeout=...)`, a different setting, bounds the retries of the whole unit.
+- A DML statement that timed out may still have run on Spanner: roll the transaction back rather than commit it.
+- Mutation writes (`insert`, `update`, `write`, `delete_all` and the like) and `batch_write` do not use the timeout.
+- `update_ddl(timeout=...)` bounds the wait for the schema change and raises `OperationalError` when it expires. The change keeps running on Spanner and may still finish.
+- On the threaded backend a timeout also frees the worker thread after one attempt, which a cancelled task does not.
 
-The DB-API and the SQLAlchemy dialect do not set these timeouts yet.
+The DB-API passes on the timeout of the `ReadOptions` given as its `staleness`, so it applies to read-only queries. It sets no timeout on read-write statements, and neither does the SQLAlchemy dialect.
 
 ## Find tags in Spanner statistics
 

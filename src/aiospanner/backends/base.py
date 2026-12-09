@@ -10,6 +10,7 @@ touching them. Two implementations ship with aiospanner:
 from __future__ import annotations
 
 import datetime as dt
+import math
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
@@ -129,13 +130,15 @@ class ReadOptions:
         min_read_timestamp: Read at a timestamp no older than this; single-use reads only.
         request_tag: Tag attached to the request for query statistics.
         priority: Request priority.
-        timeout: Seconds each call to Spanner may take, including a whole
-            streamed query, before it fails with ``OperationalError``. ``None``
-            keeps the client's defaults (one hour for a streamed query).
+        timeout: Deadline, in seconds, of each request a query sends; a
+            missed one fails with ``OperationalError``. A streamed query's
+            deadline also runs while rows are processed, and client retries of
+            transient errors get a fresh deadline. ``None`` keeps the client's
+            defaults (one hour for a streamed query).
 
     Raises:
         ValueError: If more than one staleness option is set, or ``timeout`` is
-            not positive.
+            not positive and finite.
     """
 
     exact_staleness: dt.timedelta | None = None
@@ -182,13 +185,17 @@ class TransactionOptions:
         exclude_txn_from_change_streams: Exclude the writes from change streams
             that allow it.
         isolation_level: ``"serializable"`` (Spanner's default) or ``"repeatable_read"``.
-        timeout: Seconds each statement of a read-write transaction may take
-            before it fails with ``OperationalError``. Commits and rollbacks
-            keep the client's own deadlines. ``None`` keeps the client's
-            defaults (30 seconds for DML, one hour for a streamed query).
+        timeout: Deadline, in seconds, of each request a statement of a
+            read-write transaction sends; a missed one fails with
+            ``OperationalError``. Client retries of transient errors get a
+            fresh deadline. Commits, rollbacks and mutation writes keep the
+            client's own deadlines. ``None`` keeps the client's defaults (30
+            seconds for DML, one hour for a streamed query). Not to be
+            confused with ``run_in_transaction(timeout=...)``, which bounds
+            the retries of the whole unit.
 
     Raises:
-        ValueError: If ``timeout`` is not positive.
+        ValueError: If ``timeout`` is not positive and finite.
     """
 
     transaction_tag: str | None = None
@@ -203,8 +210,10 @@ class TransactionOptions:
 
 
 def _check_timeout(timeout: float | None) -> None:
-    if timeout is not None and not timeout > 0:
-        raise ValueError(f"timeout must be positive, got {timeout!r}")
+    if timeout is None:
+        return
+    if isinstance(timeout, bool) or not 0 < timeout < math.inf:
+        raise ValueError(f"timeout must be positive and finite, got {timeout!r}")
 
 
 @dataclass(frozen=True, slots=True)

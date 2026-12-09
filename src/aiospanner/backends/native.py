@@ -314,7 +314,10 @@ class NativeBackend(Backend):
             return
         with translating():
             operation = await self.database.update_ddl(list(statements))
-            await operation.result(timeout=timeout)
+            try:
+                await operation.result(timeout=timeout)
+            except TimeoutError as exc:
+                raise _common.ddl_timed_out(timeout) from exc
 
 
 class _NativeReadOnly(ReadOnlyTransaction):

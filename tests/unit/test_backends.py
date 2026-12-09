@@ -1,9 +1,11 @@
 import asyncio
 import base64
 import datetime as dt
+import math
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from google.api_core import exceptions as gexc
@@ -23,8 +25,8 @@ from aiospanner import (
     TransactionOptions,
 )
 from aiospanner.backends import _common, threaded
-from aiospanner.backends.native import NativeBackend, _NativeReadWrite
-from aiospanner.backends.threaded import ThreadedBackend, _ThreadedReadWrite
+from aiospanner.backends.native import NativeBackend, _NativeReadOnly, _NativeReadWrite
+from aiospanner.backends.threaded import ThreadedBackend, _ThreadedReadOnly, _ThreadedReadWrite
 
 OPTIONS = TransactionOptions(priority="high")
 HIGH = RequestOptions.Priority.PRIORITY_HIGH
@@ -55,6 +57,29 @@ class AsyncTxn:
         self.timeouts.append(timeout)
         return SimpleNamespace(code=0), [1] * len(statements)
 
+    async def execute_sql(
+        self, sql, params=None, param_types=None, request_options=None, timeout=None
+    ):
+        self.sent.append(request_options)
+        self.timeouts.append(timeout)
+        return NoRows()
+
+
+class NoRows:
+    """An empty streamed result, iterable both ways."""
+
+    fields: tuple[Any, ...] = ()
+    stats = None
+
+    def __iter__(self):
+        return iter(())
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        raise StopAsyncIteration
+
 
 class SyncTxn:
     """Records the request options the threaded transaction wrapper sends."""
@@ -74,6 +99,11 @@ class SyncTxn:
         self.sent.append(request_options)
         self.timeouts.append(timeout)
         return SimpleNamespace(code=0), [1] * len(statements)
+
+    def execute_sql(self, sql, params=None, param_types=None, request_options=None, timeout=None):
+        self.sent.append(request_options)
+        self.timeouts.append(timeout)
+        return NoRows()
 
 
 class InlineRunner:
@@ -119,7 +149,20 @@ class TestCallTimeouts:
             wrapper = _ThreadedReadWrite(InlineRunner(), txn, options, release=lambda: None)
         await wrapper.execute_update("UPDATE t SET a = 1 WHERE TRUE")
         await wrapper.batch_update([Statement("UPDATE t SET a = 1 WHERE TRUE")])
-        assert txn.timeouts == [2.5, 2.5]
+        await wrapper.execute_sql("SELECT 1")
+        assert txn.timeouts == [2.5, 2.5, 2.5]
+
+    @pytest.mark.parametrize("kind", ["native", "threaded"])
+    async def test_snapshot_queries_send_the_read_timeout(self, kind: str) -> None:
+        options = ReadOptions(timeout=4.0)
+        if kind == "native":
+            snapshot = AsyncTxn()
+            wrapper = _NativeReadOnly(snapshot, options)
+        else:
+            snapshot = SyncTxn()
+            wrapper = _ThreadedReadOnly(InlineRunner(), snapshot, options)
+        await wrapper.execute_sql("SELECT 1")
+        assert snapshot.timeouts == [4.0]
 
     async def test_without_a_timeout_the_client_default_applies(self, transaction) -> None:
         txn, wrapper = transaction
@@ -127,13 +170,35 @@ class TestCallTimeouts:
         assert txn.timeouts == [None]  # the keyword is not sent at all
 
     @pytest.mark.parametrize("options_class", [ReadOptions, TransactionOptions])
-    @pytest.mark.parametrize("timeout", [0, -1.0])
-    def test_timeout_must_be_positive(self, options_class, timeout: float) -> None:
+    @pytest.mark.parametrize("timeout", [0, -1.0, math.inf, math.nan, True])
+    def test_timeout_must_be_positive_and_finite(self, options_class, timeout: float) -> None:
         with pytest.raises(ValueError, match="timeout must be positive"):
             options_class(timeout=timeout)
 
     @pytest.mark.parametrize("backend_class", [NativeBackend, ThreadedBackend])
-    async def test_update_ddl_waits_at_most_the_timeout(self, backend_class) -> None:
+    async def test_update_ddl_timeout_is_an_operational_error(self, backend_class) -> None:
+        class Operation:
+            def result(self, timeout=None):
+                raise TimeoutError("Operation did not complete within the designated timeout.")
+
+        async def native_update_ddl(statements):
+            return Operation()
+
+        backend = backend_class(config())
+        backend._executor = ThreadPoolExecutor(max_workers=1)
+        update_ddl = (
+            native_update_ddl if backend_class is NativeBackend else (lambda s: Operation())
+        )
+        backend._database = SimpleNamespace(update_ddl=update_ddl)
+        try:
+            with pytest.raises(OperationalError, match="keeps running") as caught:
+                await backend.update_ddl(["CREATE TABLE t (a INT64) PRIMARY KEY (a)"], timeout=1)
+        finally:
+            backend._executor.shutdown()
+        assert isinstance(caught.value.__cause__, TimeoutError)
+
+    @pytest.mark.parametrize("backend_class", [NativeBackend, ThreadedBackend])
+    async def test_update_ddl_passes_its_timeout(self, backend_class) -> None:
         waits: list[float | None] = []
 
         class Operation:

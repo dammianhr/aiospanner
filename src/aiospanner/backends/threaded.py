@@ -354,7 +354,12 @@ class ThreadedBackend(Backend):
         database = self.database
 
         def _ddl() -> None:
-            database.update_ddl(list(statements)).result(timeout=timeout)
+            operation = database.update_ddl(list(statements))
+            try:
+                # Without a timeout, keep the client's own polling limit.
+                operation.result() if timeout is None else operation.result(timeout=timeout)
+            except TimeoutError as exc:
+                raise _common.ddl_timed_out(timeout) from exc
 
         await self._run(_ddl)
 
