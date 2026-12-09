@@ -190,8 +190,12 @@ class FakeTransaction:
         self.abort_on = abort_on
         self.has_writes = False
 
+        self.statements = 0
+        self.rolled_back = False
+
     async def execute_update(self, sql, params=None, param_types=None, *, request_tag=None) -> int:
-        if self.abort_on == "statement":
+        self.statements += 1
+        if self.abort_on == "statement" or (self.abort_on == "later" and self.statements > 1):
             raise TransactionAbortedError("conflict")
         return 1
 
@@ -200,7 +204,7 @@ class FakeTransaction:
             raise TransactionAbortedError("conflict")
 
     async def rollback(self) -> None:
-        pass
+        self.rolled_back = True
 
 
 class TransactionalBackend:
@@ -216,6 +220,86 @@ class TransactionalBackend:
 
 
 UPDATE = "UPDATE t SET a = 1 WHERE TRUE"
+CREATE = "CREATE TABLE t (a INT64) PRIMARY KEY (a)"
+
+
+class DdlBackend(TransactionalBackend):
+    """A TransactionalBackend that also records schema changes."""
+
+    def __init__(self, *transactions: FakeTransaction) -> None:
+        super().__init__(*transactions)
+        self.ddl: list[list[str]] = []
+
+    async def update_ddl(self, statements: list[str]) -> None:
+        self.ddl.append(list(statements))
+
+
+class TestRetryAfterDdl:
+    """Cloud Spanner can abort the first transaction after a schema change."""
+
+    async def test_first_statement_after_ddl_is_retried_once(self) -> None:
+        first = FakeTransaction(b"first", abort_on="statement")
+        backend = DdlBackend(first, FakeTransaction(b"second"))
+        conn = AsyncConnection(backend)
+        cursor = conn.cursor()
+        await cursor.execute(CREATE)
+        await cursor.execute(UPDATE)
+        assert backend.ddl == [[CREATE]]
+        assert backend.retry_of == [None, b"first"]
+        assert first.rolled_back
+        assert cursor.rowcount == 1
+        await conn.commit()
+
+    async def test_ddl_committed_in_an_earlier_unit_of_work_counts(self) -> None:
+        backend = DdlBackend(
+            FakeTransaction(b"first", abort_on="statement"), FakeTransaction(b"second")
+        )
+        conn = AsyncConnection(backend)
+        await conn.cursor().execute(CREATE)
+        await conn.commit()
+        await conn.cursor().execute(UPDATE)
+        assert backend.retry_of == [None, b"first"]
+
+    async def test_autocommit_ddl_counts(self) -> None:
+        backend = DdlBackend(
+            FakeTransaction(b"first", abort_on="statement"), FakeTransaction(b"second")
+        )
+        conn = AsyncConnection(backend)
+        conn.autocommit = True
+        await conn.cursor().execute(CREATE)
+        conn.autocommit = False
+        await conn.cursor().execute(UPDATE)
+        assert backend.retry_of == [None, b"first"]
+
+    async def test_abort_without_ddl_is_not_retried(self) -> None:
+        backend = DdlBackend(FakeTransaction(b"first", abort_on="statement"))
+        conn = AsyncConnection(backend)
+        with pytest.raises(TransactionAbortedError):
+            await conn.cursor().execute(UPDATE)
+        assert backend.retry_of == [None]
+
+    async def test_only_the_first_statement_after_ddl_is_retried(self) -> None:
+        backend = DdlBackend(FakeTransaction(b"first", abort_on="later"))
+        conn = AsyncConnection(backend)
+        cursor = conn.cursor()
+        await cursor.execute(CREATE)
+        await cursor.execute(UPDATE)
+        with pytest.raises(TransactionAbortedError):
+            await cursor.execute(UPDATE)
+        assert backend.retry_of == [None]
+
+    async def test_a_second_abort_reaches_the_caller(self) -> None:
+        backend = DdlBackend(
+            FakeTransaction(b"first", abort_on="statement"),
+            FakeTransaction(b"second", abort_on="statement"),
+        )
+        conn = AsyncConnection(backend)
+        cursor = conn.cursor()
+        await cursor.execute(CREATE)
+        with pytest.raises(TransactionAbortedError) as raised:
+            await cursor.execute(UPDATE)
+        assert raised.value.transaction_id == b"second"
+        assert backend.retry_of == [None, b"first"]
 
 
 class TestRetryOf:
