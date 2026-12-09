@@ -401,7 +401,11 @@ class TestLimits:
             decimal.Decimal("-123.456789"),
             uuid.UUID(int=7),
             {"a": [1, 2, "ñ"]},
+            float("inf"),
+            float("-inf"),
+            float("nan"),
             [1.0] * 768,
+            [1.0, float("-inf"), float("nan")],
             [1, 2, 3],
             ["a", None, "bc"],
             [],
@@ -411,6 +415,19 @@ class TestLimits:
     def test_estimate_size_covers_the_encoded_value(self, value: Any) -> None:
         encoded = ListValue(values=[_make_value_pb(to_spanner_value(value))]).ByteSize()
         assert encoded <= estimate_size(value) <= encoded + 4
+
+    @pytest.mark.parametrize(
+        "value", [JsonObject([1, 2, "x" * 100]), JsonObject({"k": "v"}), JsonObject(None)], ids=repr
+    )
+    def test_estimate_size_of_a_json_object(self, value: JsonObject) -> None:
+        encoded = ListValue(values=[_make_value_pb(value)]).ByteSize()
+        assert encoded <= estimate_size(value) <= encoded + 4
+
+    def test_estimate_size_of_a_numpy_embedding(self) -> None:
+        np = pytest.importorskip("numpy")
+        for array in (np.ones(768, dtype=np.float32), np.array([1.0, np.inf])):
+            encoded = ListValue(values=[_make_value_pb(to_spanner_value(array))]).ByteSize()
+            assert encoded <= estimate_size(array) <= encoded + 4
 
 
 class TestErrors:

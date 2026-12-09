@@ -13,10 +13,13 @@ from __future__ import annotations
 import datetime as dt
 import decimal
 import json
+import math
 import uuid
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+
+from google.cloud.spanner_v1.data_types import JsonObject
 
 __all__ = [
     "MAX_COMMIT_BYTES",
@@ -78,11 +81,23 @@ def _string_value(length: int) -> int:
     return _framed(length)  # Value.string_value
 
 
+_FLOAT_ONLY = frozenset({float})
+
+
+def _all_finite_floats(values: Sequence[Any]) -> bool:
+    # Exact types and one sum: about 3x faster than isinstance() per element on
+    # a 768-float embedding, which matters because plan_batches runs on the
+    # event loop. A sum that overflows only sends the list to the slow path.
+    return _FLOAT_ONLY.issuperset(map(type, values)) and math.isfinite(sum(values))
+
+
 def _value_size(value: Any) -> int:
     """Size of the protobuf ``Value`` that carries ``value`` in a mutation."""
     if value is None or isinstance(value, bool):
         return 2  # null_value or bool_value: tag and a one-byte varint
     if isinstance(value, float):
+        if not math.isfinite(value):  # sent as text: NaN, Infinity or -Infinity
+            return _string_value(3 if math.isnan(value) else 8 + (value < 0))
         return 9  # number_value: tag and a 64-bit double
     if isinstance(value, int):
         return _string_value(len(str(value)))  # INT64 travels as decimal text
@@ -96,16 +111,25 @@ def _value_size(value: Any) -> int:
         return _string_value(_DATE_LENGTH)
     if isinstance(value, decimal.Decimal | uuid.UUID):
         return _string_value(len(str(value)))
+    if isinstance(value, JsonObject):  # may hold an array or a scalar
+        return _string_value(len((value.serialize() or "null").encode("utf-8")))
     if isinstance(value, Mapping):
         return _string_value(len(json.dumps(value, default=str).encode("utf-8")))
     if isinstance(value, list | tuple):
-        if all(isinstance(item, float) for item in value):
+        if _all_finite_floats(value):
             elements = 11 * len(value)  # an embedding: each element is a framed double
         else:
             elements = sum(_framed(_value_size(item)) for item in value)
         return _framed(elements)  # list_value
     tolist = getattr(value, "tolist", None)
     if callable(tolist):  # a numpy array is sent as a list
+        dtype = getattr(value, "dtype", None)
+        if (
+            getattr(value, "ndim", None) == 1
+            and getattr(dtype, "kind", None) == "f"
+            and math.isfinite(float(value.sum()))
+        ):
+            return _framed(11 * int(value.size))
         return _value_size(tolist())
     return _string_value(len(str(value).encode("utf-8")))
 
