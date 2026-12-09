@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
 ### Added
 
 - Alembic migrations on GoogleSQL and PostgreSQL-dialect databases, with the native and the threaded backend: `pip install "aiospanner[alembic]"`, Alembic's async `env.py` template and `alembic upgrade`, `downgrade`, `revision --autogenerate` and `--sql`. The dialect registers `aiospanner.alembic.SpannerImpl` when Alembic is installed. The implementation keeps the version in a table with a generated key, because Spanner cannot update a primary key column, renders `alter_column` in Spanner's syntax, raises `CommandError` before sending DDL for what Spanner cannot do (renaming a column, changing a primary key, comments) and drops a table's indexes before the table. Autogenerate reports no false differences on either dialect and compares the options that change an index, and proposes missing vector indexes. See the Migrations with Alembic page and ADR-0004.
@@ -186,7 +188,8 @@ All notable changes to this project are documented in this file. The format foll
 - Opening a database now raises `ConfigurationError` when `SPANNER_EMULATOR_HOST` would override the configuration: when the variable is set, even to an empty value, and the configuration has no emulator host, or when it is non-empty and differs from the configured `emulator_host`. google-cloud-spanner reads the variable itself and ignores any other host, so `emulator_host=None` still reached the emulator, a different `emulator_host` was silently ignored, and an empty value failed with "Failed to create channel to ''". `DatabaseConfig` treats an empty variable as unset.
 - Change stream queries raise `NotSupportedError`, with the original `OverflowError` as `__cause__`, instead of an `OverflowError` outside the PEP 249 hierarchy: google-cloud-spanner cannot decode their result metadata ([googleapis/google-cloud-python#19127](https://github.com/googleapis/google-cloud-python/issues/19127)).
 
-[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/dammianhr/aiospanner/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/dammianhr/aiospanner/compare/v0.1.0.dev3...v0.1.0
 [0.1.0.dev3]: https://github.com/dammianhr/aiospanner/compare/v0.1.0.dev2...v0.1.0.dev3
 [0.1.0.dev2]: https://github.com/dammianhr/aiospanner/compare/v0.1.0.dev1...v0.1.0.dev2
