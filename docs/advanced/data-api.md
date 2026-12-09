@@ -155,7 +155,14 @@ await db.apply(
 
 `apply` does not split: the mutations must fit in one commit.
 
-A commit that inserts rows begins its transaction first, at the cost of one more call. A blind-write commit, which every other kind of mutation uses, carries a transaction Spanner does not protect from replays: when the client resends one whose answer was lost, its rows are written again. Updates and upserts write the same values, but an insert would then fail with `IntegrityError` although its rows were stored.
+A commit that inserts rows begins its transaction first, at the cost of one more call, and is retried when Spanner aborts it for up to 120 seconds. A blind-write commit, which every other kind of mutation uses, carries a transaction Spanner does not protect from replays: when the client resends one whose answer was lost, its rows are written again, after anything that committed in between. An insert would then fail with `IntegrityError` although its rows were stored, which is why inserts avoid it. For the other kinds a replay is rare but not always harmless:
+
+- An `update`, `insert_or_update` or `replace` can overwrite a change another transaction committed in between.
+- An `update` replayed after a concurrent delete fails with `NOT_FOUND` although it applied.
+- A `replace` deletes and inserts its rows again, and with `ON DELETE CASCADE` the child rows written in between go too.
+- A commit timestamp column gets the timestamp of the replay.
+
+When that matters, buffer the mutations in `run_in_transaction`, whose commit Spanner applies once.
 
 ### Declare column types
 
@@ -172,7 +179,7 @@ await db.insert(
 )
 ```
 
-The `Mutation` class methods take the same keyword.
+The `Mutation` class methods take the same keyword. Its keys must be spelled as in `columns`; a key that is not there raises `ValueError`, and so does a row that does not have one value per column.
 
 ### Large writes are split into several commits
 

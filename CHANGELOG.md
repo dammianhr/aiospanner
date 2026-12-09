@@ -61,7 +61,8 @@ All notable changes to this project are documented in this file. The format foll
 ### Fixed
 
 - A `JsonObject` that holds an array, written as a mutation value or a parameter without a declared type, is sent as that array. It was copied into a dict first, so `JsonObject([1, 2])` was stored as `{"0": 1, "1": 2}`.
-- A commit with insert mutations begins its transaction before committing, so a commit the client resends after a lost answer is not applied twice and does not fail with `IntegrityError` after storing its rows. Other mutations still commit as blind writes.
+- A commit with insert mutations begins its transaction before committing, so a commit the client resends after a lost answer is not applied twice and does not fail with `IntegrityError` after storing its rows. Other mutations still commit as blind writes; the data API page lists what a replay of those can do. The threaded backend encodes the mutations in its thread pool.
+- A mutation row that does not have one value per column raises `ValueError` when the `Mutation` is built.
 - `BYTES` and `JSON` fields of a `STRUCT` in query results, such as `ARRAY(SELECT AS STRUCT ...)`, are converted like top-level columns: `bytes` instead of base64 text, and plain Python objects for JSON.
 - A `REAL` column on a PostgreSQL-dialect database binds its parameters as `FLOAT32`. They were `FLOAT64`, so `r = 0.1` widened the column and matched no row.
 - A rollback on the threaded backend runs after a statement of the same transaction that is still running in a worker thread, for example after its task was cancelled or timed out. It could run first, find no transaction yet, and leave the one the statement then began holding its locks until Spanner expired it. The rollback runs in the thread pool without making the caller wait, so a timeout still returns on time; a commit waits for the statement.

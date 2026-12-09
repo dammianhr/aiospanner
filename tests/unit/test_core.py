@@ -254,6 +254,25 @@ class TestParams:
         array_of_floats = value_normalizer(param_types.Array(param_types.FLOAT32))
         assert array_of_floats((1.0, 2.0)) == [1.0, 2.0]
 
+    def test_normalize_struct_fields(self) -> None:
+        field = param_types.StructField
+        inner = param_types.Struct([field("j", param_types.JSON)])
+        struct = param_types.Struct(
+            [
+                field("b", param_types.BYTES),
+                field("n", param_types.INT64),
+                field("inner", inner),
+                field("list", param_types.Array(param_types.BYTES)),
+            ]
+        )
+        normalize = value_normalizer(struct)
+        row = [base64.b64encode(b"x"), 1, [JsonObject({"k": 1})], [base64.b64encode(b"y")]]
+        assert normalize(row) == [b"x", 1, [{"k": 1}], [b"y"]]
+        assert normalize([None, None, None, None]) == [None, None, None, None]
+        assert normalize(None) is None
+        plain = param_types.Struct([field("n", param_types.INT64), field("s", param_types.STRING)])
+        assert value_normalizer(plain) is None
+
     @pytest.mark.parametrize(
         "spanner_type",
         [param_types.BYTES, param_types.JSON, param_types.Array(param_types.JSON)],

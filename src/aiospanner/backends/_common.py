@@ -363,12 +363,15 @@ def apply_mutations(target: Any, mutations: Sequence[Mutation]) -> None:
             )
             target.delete(mutation.table, keyset)
             continue
-        declared = mutation.column_types or {}
-        types = [declared.get(column) for column in mutation.columns]
-        rows = [
-            [to_spanner_value(value, type_) for value, type_ in zip(row, types, strict=False)]
-            for row in mutation.values
-        ]
+        declared = mutation.column_types
+        if declared:
+            types = [declared.get(column) for column in mutation.columns]
+            rows = [
+                [to_spanner_value(value, type_) for value, type_ in zip(row, types, strict=True)]
+                for row in mutation.values
+            ]
+        else:
+            rows = [[to_spanner_value(value) for value in row] for row in mutation.values]
         getattr(target, mutation.kind)(mutation.table, mutation.columns, rows)
 
 
@@ -453,7 +456,10 @@ async def retry_transaction(
 
 
 async def commit_in_transaction(
-    backend: Backend, mutations: Sequence[Mutation], options: TransactionOptions | None
+    backend: Backend,
+    mutations: Sequence[Mutation],
+    options: TransactionOptions | None,
+    buffer: Callable[[ReadWriteTransaction, Sequence[Mutation]], Awaitable[None]] | None = None,
 ) -> CommitResult:
     """Commit mutations in a transaction that begins before its commit.
 
@@ -467,15 +473,20 @@ async def commit_in_transaction(
         backend: The backend that opens the transaction.
         mutations: The mutations to commit.
         options: Transaction options of the commit.
+        buffer: Adds the mutations to a transaction; defaults to its
+            ``buffer()``. The threaded backend encodes them in its thread pool.
 
     Returns:
         The commit timestamp.
     """
 
-    async def buffer(txn: ReadWriteTransaction) -> None:
-        txn.buffer(mutations)
+    async def unit(txn: ReadWriteTransaction) -> None:
+        if buffer is None:
+            txn.buffer(mutations)
+        else:
+            await buffer(txn, mutations)
 
-    _result, commit = await _retry_unit(backend, buffer, options, None)
+    _result, commit = await _retry_unit(backend, unit, options, None)
     return commit
 
 

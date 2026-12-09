@@ -143,7 +143,7 @@ async def test_column_types_convert_mutation_values(db: Database) -> None:
         Mutation.insert("things", ["id"], [(2,)], column_types={"score": param_types.FLOAT64})
 
 
-async def test_insert_mutations_commit_once(db: Database) -> None:
+async def test_mixed_insert_commit_applies_and_rejects_duplicates(db: Database) -> None:
     result = await db.apply(
         [Mutation.insert("things", ["id", "name"], [(1, "a")]), Mutation.delete("owners", [(9,)])]
     )
