@@ -47,6 +47,7 @@ Find the error you see, then follow the link to the page that explains the cause
 | What you see | Where it is explained |
 |---|---|
 | Tests skipped with `SPANNER_EMULATOR_HOST is not set` | [Test with the emulator: mark emulator tests](../tutorial/testing.md#mark-emulator-tests) |
+| `ProgrammingError` ... `Unsupported hint` on the emulator | [Hints: add a statement hint](../advanced/hints.md#add-a-statement-hint) |
 | A test passes on the emulator and fails on Cloud Spanner, or the other way around | [Where the emulator differs from Cloud Spanner](../advanced/limitations.md#where-the-emulator-differs-from-cloud-spanner) |
 
 When the error is not here, the [error table](../advanced/errors.md#what-each-error-means-and-what-to-do) lists every exception class aiospanner raises, and [Limits and unsupported features](../advanced/limitations.md) lists what Spanner or aiospanner does not support.

@@ -10,10 +10,12 @@ touching them. Two implementations ship with aiospanner:
 from __future__ import annotations
 
 import datetime as dt
+import math
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any, Literal, TypeVar
 
 from google.cloud.spanner_v1.types import Type
@@ -128,9 +130,15 @@ class ReadOptions:
         min_read_timestamp: Read at a timestamp no older than this; single-use reads only.
         request_tag: Tag attached to the request for query statistics.
         priority: Request priority.
+        timeout: Deadline, in seconds, of each request a query sends; a
+            missed one fails with ``OperationalError``. A streamed query's
+            deadline also runs while rows are processed, and client retries of
+            transient errors get a fresh deadline. ``None`` keeps the client's
+            defaults (one hour for a streamed query).
 
     Raises:
-        ValueError: If more than one staleness option is set.
+        ValueError: If more than one staleness option is set, or ``timeout`` is
+            not positive and finite.
     """
 
     exact_staleness: dt.timedelta | None = None
@@ -139,8 +147,10 @@ class ReadOptions:
     min_read_timestamp: dt.datetime | None = None
     request_tag: str | None = None
     priority: Priority | None = None
+    timeout: float | None = None
 
     def __post_init__(self) -> None:
+        _check_timeout(self.timeout)
         set_options = [
             name
             for name in ("exact_staleness", "max_staleness", "read_timestamp", "min_read_timestamp")
@@ -175,6 +185,17 @@ class TransactionOptions:
         exclude_txn_from_change_streams: Exclude the writes from change streams
             that allow it.
         isolation_level: ``"serializable"`` (Spanner's default) or ``"repeatable_read"``.
+        timeout: Deadline, in seconds, of each request a statement of a
+            read-write transaction sends; a missed one fails with
+            ``OperationalError``. Client retries of transient errors get a
+            fresh deadline. Commits, rollbacks and mutation writes keep the
+            client's own deadlines. ``None`` keeps the client's defaults (30
+            seconds for DML, one hour for a streamed query). Not to be
+            confused with ``run_in_transaction(timeout=...)``, which bounds
+            the retries of the whole unit.
+
+    Raises:
+        ValueError: If ``timeout`` is not positive and finite.
     """
 
     transaction_tag: str | None = None
@@ -182,6 +203,17 @@ class TransactionOptions:
     max_commit_delay: dt.timedelta | None = None
     exclude_txn_from_change_streams: bool = False
     isolation_level: Literal["serializable", "repeatable_read"] | None = None
+    timeout: float | None = None
+
+    def __post_init__(self) -> None:
+        _check_timeout(self.timeout)
+
+
+def _check_timeout(timeout: float | None) -> None:
+    if timeout is None:
+        return
+    if isinstance(timeout, bool) or not 0 < timeout < math.inf:
+        raise ValueError(f"timeout must be positive and finite, got {timeout!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,6 +229,12 @@ class Mutation:
         values: Rows of column values, for every kind except ``delete``.
         keys: Primary keys to delete, each a sequence of key column values.
         all_keys: For ``delete``, delete every row of the table.
+        column_types: Spanner types of some or all columns, by name as written
+            in ``columns`` (the match is exact). A value is
+            converted to the form its type expects, as for query parameters: an
+            ``int`` for a ``FLOAT64`` column is sent as a float, and a ``float``
+            for a ``NUMERIC`` column as a ``Decimal``. Spanner rejects both
+            without a declared type.
     """
 
     kind: MutationKind
@@ -205,10 +243,28 @@ class Mutation:
     values: Sequence[Sequence[Any]] = ()
     keys: Sequence[Sequence[Any]] = ()
     all_keys: bool = False
+    column_types: Mapping[str, Type] | None = field(default=None, hash=False)
+
+    def __post_init__(self) -> None:
+        width = len(self.columns)
+        for index, row in enumerate(self.values):
+            if len(row) != width:
+                raise ValueError(f"row {index} has {len(row)} values for {width} columns")
+        if self.column_types is not None:
+            unknown = set(self.column_types) - set(self.columns)
+            if unknown:
+                raise ValueError(f"column_types names columns not written: {sorted(unknown)}")
+            # A read-only copy: the caller's dict cannot change after validation.
+            object.__setattr__(self, "column_types", MappingProxyType(dict(self.column_types)))
 
     @classmethod
     def insert(
-        cls, table: str, columns: Sequence[str], values: Sequence[Sequence[Any]]
+        cls,
+        table: str,
+        columns: Sequence[str],
+        values: Sequence[Sequence[Any]],
+        *,
+        column_types: Mapping[str, Type] | None = None,
     ) -> Mutation:
         """Insert rows; fails if a row already exists.
 
@@ -216,15 +272,25 @@ class Mutation:
             table: Table name.
             columns: Column names, in the order of each row's values.
             values: One sequence of values per row.
+            column_types: Spanner types of some or all columns, by name.
 
         Returns:
             The mutation.
+
+        Raises:
+            ValueError: If a row does not have one value per column, or
+                ``column_types`` names a column not in ``columns``.
         """
-        return cls("insert", table, tuple(columns), values)
+        return cls("insert", table, tuple(columns), values, column_types=column_types)
 
     @classmethod
     def update(
-        cls, table: str, columns: Sequence[str], values: Sequence[Sequence[Any]]
+        cls,
+        table: str,
+        columns: Sequence[str],
+        values: Sequence[Sequence[Any]],
+        *,
+        column_types: Mapping[str, Type] | None = None,
     ) -> Mutation:
         """Update existing rows; fails if a row does not exist.
 
@@ -232,15 +298,25 @@ class Mutation:
             table: Table name.
             columns: Column names, in the order of each row's values.
             values: One sequence of values per row.
+            column_types: Spanner types of some or all columns, by name.
 
         Returns:
             The mutation.
+
+        Raises:
+            ValueError: If a row does not have one value per column, or
+                ``column_types`` names a column not in ``columns``.
         """
-        return cls("update", table, tuple(columns), values)
+        return cls("update", table, tuple(columns), values, column_types=column_types)
 
     @classmethod
     def insert_or_update(
-        cls, table: str, columns: Sequence[str], values: Sequence[Sequence[Any]]
+        cls,
+        table: str,
+        columns: Sequence[str],
+        values: Sequence[Sequence[Any]],
+        *,
+        column_types: Mapping[str, Type] | None = None,
     ) -> Mutation:
         """Insert rows or update the given columns of existing ones.
 
@@ -248,15 +324,25 @@ class Mutation:
             table: Table name.
             columns: Column names, in the order of each row's values.
             values: One sequence of values per row.
+            column_types: Spanner types of some or all columns, by name.
 
         Returns:
             The mutation.
+
+        Raises:
+            ValueError: If a row does not have one value per column, or
+                ``column_types`` names a column not in ``columns``.
         """
-        return cls("insert_or_update", table, tuple(columns), values)
+        return cls("insert_or_update", table, tuple(columns), values, column_types=column_types)
 
     @classmethod
     def replace(
-        cls, table: str, columns: Sequence[str], values: Sequence[Sequence[Any]]
+        cls,
+        table: str,
+        columns: Sequence[str],
+        values: Sequence[Sequence[Any]],
+        *,
+        column_types: Mapping[str, Type] | None = None,
     ) -> Mutation:
         """Insert rows, or delete and re-insert existing ones (unset columns become NULL).
 
@@ -264,11 +350,16 @@ class Mutation:
             table: Table name.
             columns: Column names, in the order of each row's values.
             values: One sequence of values per row.
+            column_types: Spanner types of some or all columns, by name.
 
         Returns:
             The mutation.
+
+        Raises:
+            ValueError: If a row does not have one value per column, or
+                ``column_types`` names a column not in ``columns``.
         """
-        return cls("replace", table, tuple(columns), values)
+        return cls("replace", table, tuple(columns), values, column_types=column_types)
 
     @classmethod
     def delete(
@@ -501,5 +592,11 @@ class Backend(ABC):
         """Run partitioned DML and return the lower bound of affected rows."""
 
     @abstractmethod
-    async def update_ddl(self, statements: Sequence[str]) -> None:
-        """Apply schema statements and wait for the long-running operation."""
+    async def update_ddl(self, statements: Sequence[str], *, timeout: float | None = None) -> None:
+        """Apply schema statements and wait for the long-running operation.
+
+        Args:
+            statements: DDL statements.
+            timeout: Seconds to wait for the operation; ``None`` waits until it
+                ends. When the wait times out the operation keeps running.
+        """

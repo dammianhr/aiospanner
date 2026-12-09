@@ -11,7 +11,7 @@ This page sets up pytest so that every test gets a fresh, empty database on the 
 The fixtures come from a pytest plugin in `aiospanner.testing`. Install the `testing` extra, which adds `pytest` and `pytest-asyncio`:
 
 ```bash
-pip install --pre --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ "aiospanner[testing]"
+pip install "aiospanner[testing]"
 ```
 
 The plugin has no entry point, so installing it does not activate it. Enable it in the `conftest.py` at the root of your tests:

@@ -3,7 +3,7 @@ site_description: Unofficial async Cloud Spanner for Python, with a SQLAlchemy 2
 site_url: https://dammianhr.github.io/aiospanner/
 repo_url: https://github.com/dammianhr/aiospanner
 repo_name: dammianhr/aiospanner
-edit_uri: edit/main/docs/
+edit_uri: edit/develop/docs/
 strict: true
 
 hooks:

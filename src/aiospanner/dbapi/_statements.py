@@ -194,13 +194,15 @@ def _googlesql_segments(sql: str) -> Iterator[tuple[str, bool]]:
 
 
 def _end_of_googlesql_quoted(sql: str, start: int, quote: str) -> int:
-    """Return the index after the quoted text that begins at ``start``.
+    r"""Return the index after the quoted text that begins at ``start``.
 
-    Backslash escapes the next character, except in a backtick identifier.
+    Backslash escapes the next character, in quoted identifiers too: GoogleSQL
+    gives them the escape sequences of string literals, and the identifier
+    preparer writes a backtick in a name as ``\```.
     """
     i = start + len(quote)
     while i < len(sql):
-        if sql[i] == "\\" and quote != "`":
+        if sql[i] == "\\":
             i += 2
         elif sql.startswith(quote, i):
             return i + len(quote)

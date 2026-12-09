@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import os
 from abc import abstractmethod
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
@@ -34,8 +35,10 @@ from aiospanner.backends.base import (
 from aiospanner.config import EMULATOR_HOST_ENV, DatabaseConfig
 from aiospanner.errors import (
     ConfigurationError,
+    Error,
     InterfaceError,
     NotSupportedError,
+    OperationalError,
     ProgrammingError,
     TransactionAbortedError,
     _backoff_delay,
@@ -44,6 +47,8 @@ from aiospanner.errors import (
 from aiospanner.params import prepare_params, row_normalizer, to_spanner_value
 
 T = TypeVar("T")
+
+_logger = logging.getLogger("aiospanner")
 
 _PRIORITIES: Mapping[Priority, Any] = {
     "low": RequestOptions.Priority.PRIORITY_LOW,
@@ -163,6 +168,25 @@ def close_transport(database: Any) -> Any:
     return closing() if callable(closing) else None
 
 
+def close_admin_transport(database: Any) -> Any:
+    """Close the gRPC transport of the admin client a ``Database`` used for DDL.
+
+    The client creates a separate database admin client, with its own channel,
+    the first time it applies a schema change, and never closes it.
+
+    Args:
+        database: A client ``Database`` object, synchronous or asynchronous.
+
+    Returns:
+        What the transport's ``close()`` returned (an awaitable for the asyncio
+        transport), or ``None`` when no admin client was created.
+    """
+    client = getattr(getattr(database, "_instance", None), "_client", None)
+    api = getattr(client, "_database_admin_api", None)
+    closing = getattr(getattr(api, "transport", None), "close", None)
+    return closing() if callable(closing) else None
+
+
 def request_options(
     *,
     request_tag: str | None = None,
@@ -186,6 +210,28 @@ def read_request_options(options: ReadOptions | None, request_tag: str | None = 
     return request_options(
         request_tag=request_tag or options.request_tag, priority=options.priority
     )
+
+
+def ddl_timed_out(timeout: float | None) -> OperationalError:
+    """Return the error for a schema change that outlasted ``timeout``.
+
+    Args:
+        timeout: The seconds the caller waited.
+
+    Returns:
+        An :class:`OperationalError` that says the change keeps running. The
+        caller raises it ``from`` the client's ``TimeoutError``.
+    """
+    return OperationalError(
+        f"the schema change did not finish within {timeout} s; it keeps running on Spanner"
+    )
+
+
+def call_kwargs(options: ReadOptions | TransactionOptions | None) -> dict[str, Any]:
+    """The ``timeout`` keyword of a client call, when the options set one."""
+    if options is None or options.timeout is None:
+        return {}
+    return {"timeout": options.timeout}
 
 
 def commit_request_options(options: TransactionOptions | None) -> RequestOptions | None:
@@ -340,7 +386,15 @@ def apply_mutations(target: Any, mutations: Sequence[Mutation]) -> None:
             )
             target.delete(mutation.table, keyset)
             continue
-        rows = [[to_spanner_value(value) for value in row] for row in mutation.values]
+        declared = mutation.column_types
+        if declared:
+            types = [declared.get(column) for column in mutation.columns]
+            rows = [
+                [to_spanner_value(value, type_) for value, type_ in zip(row, types, strict=True)]
+                for row in mutation.values
+            ]
+        else:
+            rows = [[to_spanner_value(value) for value in row] for row in mutation.values]
         getattr(target, mutation.kind)(mutation.table, mutation.columns, rows)
 
 
@@ -420,6 +474,51 @@ async def retry_transaction(
     Raises:
         TransactionAbortedError: When retries run past ``timeout``.
     """
+    result, _commit = await _retry_unit(backend, fn, options, timeout)
+    return result
+
+
+async def commit_in_transaction(
+    backend: Backend,
+    mutations: Sequence[Mutation],
+    options: TransactionOptions | None,
+    buffer: Callable[[ReadWriteTransaction, Sequence[Mutation]], Awaitable[None]] | None = None,
+) -> CommitResult:
+    """Commit mutations in a transaction that begins before its commit.
+
+    A blind-write commit carries its own single-use transaction, which Spanner
+    does not protect from replays: when the client resends a commit whose
+    response was lost, the mutations apply twice, and an insert then fails with
+    ``ALREADY_EXISTS`` although its rows were written. The commit of a begun
+    transaction applies once, at the cost of a ``BeginTransaction`` call.
+
+    Args:
+        backend: The backend that opens the transaction.
+        mutations: The mutations to commit.
+        options: Transaction options of the commit.
+        buffer: Adds the mutations to a transaction; defaults to its
+            ``buffer()``. The threaded backend encodes them in its thread pool.
+
+    Returns:
+        The commit timestamp.
+    """
+
+    async def unit(txn: ReadWriteTransaction) -> None:
+        if buffer is None:
+            txn.buffer(mutations)
+        else:
+            await buffer(txn, mutations)
+
+    _result, commit = await _retry_unit(backend, unit, options, None)
+    return commit
+
+
+async def _retry_unit(
+    backend: Backend,
+    fn: TransactionFn[T],
+    options: TransactionOptions | None,
+    timeout: float | None,
+) -> tuple[T, CommitResult]:
     loop = asyncio.get_running_loop()
     deadline = loop.time() + (timeout if timeout is not None else DEFAULT_TRANSACTION_TIMEOUT)
     attempt = 0
@@ -428,8 +527,8 @@ async def retry_transaction(
         txn = await backend.begin(options, retry_of=retry_of)
         try:
             result = await fn(txn)
-            await txn.commit()
-            return result
+            commit = await txn.commit()
+            return result, commit
         except TransactionAbortedError as exc:
             retry_of = txn.transaction_id  # the next attempt inherits its lock priority
             await txn.rollback()
@@ -441,6 +540,20 @@ async def retry_transaction(
         except BaseException:
             await txn.rollback()
             raise
+
+
+async def release_session(release: Callable[[], Awaitable[Any]]) -> None:
+    """Give a transaction's session back to its pool, logging instead of raising.
+
+    The commit or rollback already decided the outcome: a session that cannot
+    go back to its pool, such as after ``close()``, must not replace it.
+    """
+    try:
+        await release()
+    except Error as exc:
+        _logger.warning("could not release the session of a transaction: %s", exc)
+    except Exception:
+        _logger.error("could not release the session of a transaction", exc_info=True)
 
 
 def batch_write_result(response: Any) -> BatchWriteResult:
@@ -504,6 +617,9 @@ class BaseReadWrite(ReadWriteTransaction):
     def _statement_options(self, request_tag: str | None = None) -> RequestOptions | None:
         return statement_request_options(self._options, request_tag)
 
+    def _call_kwargs(self) -> dict[str, Any]:
+        return call_kwargs(self._options)
+
     def _record_result(self, result: ResultSet, stats: Any) -> ResultSet:
         """Set the row count of a DML statement run through ``execute_sql``."""
         if stats is not None and "row_count_exact" in stats:
@@ -566,4 +682,4 @@ class BaseReadWrite(ReadWriteTransaction):
         self._done = True
         if self._release is not None:
             release, self._release = self._release, None
-            await release()
+            await release_session(release)

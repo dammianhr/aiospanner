@@ -150,6 +150,15 @@ class TestDDL:
 
         assert ddl(DropConstraint(constraint, if_exists=True)) == "DROP INDEX IF EXISTS uq_a"
 
+    def test_unique_index_semantics_for_null_are_explicit(self) -> None:
+        plain = Index("ix_plain", children.c.note, unique=True)
+        filtered = Index("ix_filtered", children.c.note, unique=True, spanner_null_filtered=True)
+        # A plain unique index counts NULL as a value; NULL_FILTERED allows many NULL rows.
+        assert ddl(CreateIndex(plain)) == "CREATE UNIQUE INDEX ix_plain ON children (note)"
+        assert ddl(CreateIndex(filtered)) == (
+            "CREATE UNIQUE NULL_FILTERED INDEX ix_filtered ON children (note)"
+        )
+
     def test_indexes_and_sequences(self) -> None:
         index = Index(
             "ix_children_note",
@@ -197,9 +206,20 @@ class TestSQL:
             "LIMIT @param_1 OFFSET @param_2"
         )
         assert sql(select(parents.c.id).offset(3)).endswith(
-            "LIMIT 9223372036854775807 OFFSET @param_1"
+            "LIMIT 4611686018427387904 OFFSET @param_1"
         )
         assert sql(select(parents.c.id).with_for_update()).endswith("FOR UPDATE")
+
+    @pytest.mark.parametrize(
+        "kwargs", [{"nowait": True}, {"skip_locked": True}, {"read": True}, {"key_share": True}]
+    )
+    def test_for_update_options_spanner_lacks_are_refused(self, kwargs: dict[str, bool]) -> None:
+        with pytest.raises(exc.CompileError, match="plain FOR UPDATE"):
+            sql(select(parents.c.id).with_for_update(**kwargs))
+
+    def test_for_update_of_is_refused(self) -> None:
+        with pytest.raises(exc.CompileError, match="plain FOR UPDATE"):
+            sql(select(parents.c.id).with_for_update(of=parents.c.id))
 
     def test_returning_and_unfiltered_dml(self) -> None:
         assert sql(insert(parents).values(name="x").returning(parents.c.id)) == (
@@ -222,7 +242,10 @@ class TestSQL:
         assert (
             sql(select(score % 2)) == "SELECT MOD(parents.score, @score_1) AS anon_1 FROM parents"
         )
-        assert sql(select(literal(7) // literal(2))) == "SELECT DIV(@param_1, @param_2) AS anon_1"
+        assert sql(select(literal(7) // literal(2))) == (
+            "SELECT (DIV(@param_1, @param_2) - IF(MOD(@param_1, @param_2) != 0 "
+            "AND (@param_1 < 0) != (@param_2 < 0), 1, 0)) AS anon_1"
+        )
         assert sql(select(func.now(), func.char_length(name), func.random())) == (
             "SELECT CURRENT_TIMESTAMP() AS now_1, CHAR_LENGTH(parents.name) AS char_length_1, "
             "RAND() AS random_1 FROM parents"
@@ -330,6 +353,12 @@ class TestStatements:
         assert split_statements(script) == [
             "CREATE TABLE a (x STRING(MAX) DEFAULT ('a;b')) PRIMARY KEY (x)",
             "-- ;\nCREATE INDEX `i;` ON a (x)",
+        ]
+        # A backtick in a quoted name is escaped with a backslash, as the
+        # identifier preparer writes it.
+        assert split_statements("CREATE INDEX `a\\`;b` ON t (x); DROP INDEX i") == [
+            "CREATE INDEX `a\\`;b` ON t (x)",
+            "DROP INDEX i",
         ]
         assert split_statements("SELECT '''a;b''', \"c;\\\"d\"") == [
             "SELECT '''a;b''', \"c;\\\"d\""
@@ -550,9 +579,6 @@ class TestForceIndex:
             ("ix_name", "ix_name"),
             ("_BASE_TABLE", "_BASE_TABLE"),
             ("where", "`where`"),
-            ("ix}; DROP", r"`ix}; DROP`"),
-            ("a`b", r"`a\`b`"),
-            ("100%", "`100%`"),
         ],
     )
     def test_index_names_are_quoted(self, index: str, rendered: str) -> None:
@@ -560,9 +586,50 @@ class TestForceIndex:
             f"SELECT parents.id FROM parents@{{FORCE_INDEX={rendered}}}"
         )
 
-    def test_empty_index_name_is_rejected(self) -> None:
-        with pytest.raises(exc.ArgumentError, match="index name"):
-            force_index(select(parents.c.id), parents, "")
+    @pytest.mark.parametrize(
+        ("hint", "rendered"),
+        [
+            (
+                "FORCE_INDEX=where,GROUPBY_SCAN_OPTIMIZATION=TRUE",
+                "FORCE_INDEX=`where`,GROUPBY_SCAN_OPTIMIZATION=TRUE",
+            ),
+            (
+                "GROUPBY_SCAN_OPTIMIZATION=TRUE, FORCE_INDEX = ix",
+                "GROUPBY_SCAN_OPTIMIZATION=TRUE,FORCE_INDEX=ix",
+            ),
+            ("FORCE_INDEX=_BASE_TABLE,X=1", "FORCE_INDEX=_BASE_TABLE,X=1"),
+            ("GROUPBY_SCAN_OPTIMIZATION=TRUE", "GROUPBY_SCAN_OPTIMIZATION=TRUE"),
+            ("force_index=where", "FORCE_INDEX=`where`"),
+            ("FORCE_INDEX=`where`", "FORCE_INDEX=`where`"),
+        ],
+    )
+    def test_only_the_index_of_several_hints_is_quoted(self, hint: str, rendered: str) -> None:
+        statement = select(parents.c.id).with_hint(parents, hint, "spanner")
+        assert sql(statement) == f"SELECT parents.id FROM parents@{{{rendered}}}"
+
+    @pytest.mark.parametrize(
+        "index",
+        [
+            "",
+            "ix,USE_ADDITIONAL_PARALLELISM=TRUE",
+            "ix}; DROP",
+            "a`b",
+            "100%",
+            "x*/ WHERE TRUE --",
+            "a/*b",
+            "1ix",
+            "ix name",
+            "a" * 129,
+        ],
+    )
+    def test_only_spanner_names_are_accepted(self, index: str) -> None:
+        with pytest.raises(exc.ArgumentError, match="Spanner index name"):
+            force_index(select(parents.c.id), parents, index)
+
+    def test_hint_without_an_index_name_is_rejected(self) -> None:
+        statement = select(parents.c.id).with_hint(parents, "FORCE_INDEX= ", "spanner")
+        with pytest.raises(exc.ArgumentError, match="needs an index name"):
+            sql(statement)
 
     def test_hint_on_an_alias_goes_before_as(self) -> None:
         p = parents.alias("p")

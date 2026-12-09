@@ -4,8 +4,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-09
+
 ### Added
 
+- `ReadOptions(timeout=...)` and `TransactionOptions(timeout=...)` set, in seconds, the deadline of each request a query or statement sends, and `Database.update_ddl(timeout=...)` how long to wait for a schema change before raising `OperationalError`. The DB-API passes on the timeout of its `staleness` options. On the threaded backend a timeout also frees the worker thread.
+- `column_types` on `Database.insert`, `update`, `insert_or_update`, `replace`, `write` and the `Mutation` class methods converts mutation values to their column type, as declared query parameters are: an `int` for a `FLOAT64` column is sent as a float and a `float` for a `NUMERIC` column as a `Decimal`. Spanner rejects both without it.
 - Support for Cloud Spanner databases created with the PostgreSQL interface, in the SQLAlchemy dialect, the DB-API and the data API. `DatabaseConfig(dialect="postgresql")`, `Database.from_path(..., dialect="postgresql")`, `dbapi.connect(..., dialect="postgresql")` and the URL option `?dialect=postgresql` select it; `googlesql` stays the default. See the PostgreSQL-dialect databases page of the advanced guide and ADR-0003.
 - `SpannerPGDialect`, served for `?dialect=postgresql` URLs under the same `spanner+aiospanner` name. It compiles `$n` parameters, double-quoted identifiers, `RETURNING`, PostgreSQL types, `INTERLEAVE IN PARENT`, `TTL`, `INCLUDE`, `ON CONFLICT` upserts, table and statement hints, the `spanner.*` vector distance functions and `USING scann` vector indexes, and reflects the schema from `information_schema`.
 - The DB-API and the data API take `$1`, `$2` parameters on PostgreSQL databases: a cursor accepts a sequence or a mapping keyed `p1`, `p2`, and `Decimal` and mapping values are sent as `PG_NUMERIC` and `PG_JSONB`. `classify()` and `split_statements()` take a `dialect` and read PostgreSQL strings, `$$` quoting and nested comments.
@@ -13,33 +17,21 @@ All notable changes to this project are documented in this file. The format foll
 - `aiospanner.testing.create_database(..., dialect="postgresql")`, a `dialect` argument for the `spanner_database_factory` fixture and a `spanner_pg_database_path` fixture, which drops its database when the test ends.
 - `quote_force_index` and `postgresql_param_type` in the public API of `aiospanner.sqlalchemy.compiler` and `aiospanner.params`.
 - `spanner_database_factory` yields a `DatabaseFactory`. It is still called as `await factory(ddl)`, and `await factory.drop(path)` drops a database at once, for fixtures that create a database for every test. Databases not dropped that way are still dropped at the end of the session.
+- `SECURITY.md`: supported versions, how to report a vulnerability privately, the scope of reports and how to use aiospanner safely (raw SQL APIs, access control, credentials, the emulator).
 
 ### Changed
 
-- Development builds are published to TestPyPI on every merge into the `develop` branch, as `X.Y.Z.dev<timestamp>`. Releases are tags on `main` and go to PyPI.
+- Development builds are published to TestPyPI on every push to the `develop` branch, as `X.Y.Z.dev<timestamp>`. Releases are tags on `main` and go to PyPI.
+- The `Publish` workflow runs the jobs of `ci.yml` first and publishes to TestPyPI or PyPI only when they pass. CI fails when `uv.lock` does not match `pyproject.toml`, runs on Ubuntu 24.04 and the emulator image pinned by digest, and the sdist includes the files its tests read.
+- The documentation site is published from `main` only, so it documents the latest release and a push to `develop` does not change it. Its edit links open the files on `develop`, where pull requests go. `version` in `pyproject.toml` holds the next release, `0.1.0`.
 - The package description and keywords mention PostgreSQL-dialect databases, vector search and SQLAlchemy 2.1, and the `Framework :: Pytest` classifier is set.
 - `force_index()` stores the index name unquoted and each dialect quotes it when it compiles the statement. The SQL it produces for GoogleSQL does not change.
 - The first connection of an engine runs one extra `SELECT` on `information_schema.database_options`.
 - `backoff_delay` of `aiospanner.errors`, and `INT64_MAX`, `VECTOR_INDEX_OPTIONS` and `json_path` of `aiospanner.sqlalchemy.compiler`, are now private (`_backoff_delay`...): they were never documented. `TransactionFn` is in `aiospanner.backends.base.__all__`.
-
-### Removed
-
-- The `alembic` extra, which installed Alembic but no code used it, and `pydantic-settings` from the `fastapi` extra. The `fastapi` extra installs FastAPI only, to run `examples/fastapi`. They come back with the integrations that need them.
-
-### Fixed
-
-- `DropConstraint` of a `UniqueConstraint` drops the index that its `CREATE` made: an unnamed constraint is `uq_<table>_<columns>` in both, where the `DROP` used to fail with a bare `AssertionError`. `DropConstraint(..., if_exists=True)` renders `DROP INDEX IF EXISTS`.
-- `THEN RETURN` (and `RETURNING` on PostgreSQL) inside a string literal, a quoted identifier or a comment no longer makes the DB-API classify a text `INSERT`, `UPDATE` or `DELETE` as returning rows. Before, such a statement skipped partitioned DML in `partitioned_non_atomic` autocommit mode.
-- `bytearray` and `memoryview` parameters are sent typed as `BYTES`. Untyped, they reached Spanner as base64 text.
-- `BatchLimits(max_bytes=...)` raises `ValueError` above the 100 MiB limit of a commit, as `max_mutations` already did.
-- A `CREATE` of an object whose name is taken (`Duplicate name in schema`) raises `ProgrammingError`, not `IntegrityError`.
-- Rolling back a native-backend transaction swallows a `RetryError` or a `google-auth` error, as the threaded backend already did.
-- `run_transaction(max_attempts=0)` raises `ValueError` instead of running once.
-- `force_index()` on an alias, such as `aliased(Singer)` or `table.alias("s")`, puts the hint between the table name and the alias: `singers@{FORCE_INDEX=idx} AS s`. Before, it rendered `singers AS s@{FORCE_INDEX=idx}`, which Spanner rejects with a syntax error.
-- The `spanner_database_path` fixture of the pytest plugin drops its database when the test ends. Before, every database waited for the end of the session, so a suite with more than about 100 database tests failed with `429 Too many databases for instance`: the emulator allows 100 databases per instance.
-
-### Documentation
-
+- DDL on a read-only DB-API or SQLAlchemy connection (`read_only=True`) raises `ProgrammingError`, as DML already did. Before, the DDL ran, in autocommit mode at once and otherwise at commit.
+- `repr()` of a `DatabaseConfig` leaves out `credentials` and `client_options`, so a logged configuration or a traceback does not show credentials or an API key.
+- `docker/compose.yml` publishes the emulator ports on `127.0.0.1` only. The emulator has no authentication, and before it listened on every network interface of the host.
+- The `/search` endpoint of `examples/fastapi` accepts `k` from 1 to 100.
 - The README, the home page and the package description say that aiospanner is an unofficial project, not affiliated with Google.
 - The guide to migrate from `sqlalchemy-spanner` explains how both packages coexist in one environment: their URL schemes, the shared check of `spanner_*` arguments and why the bare `spanner://` URL selects aiospanner.
 - The documentation site is reorganized: a home page with a feature overview and a comparison with other Spanner libraries, a features page, an async concepts page, a ten-chapter tutorial, an advanced user guide, how-to recipes (other async frameworks and workers, vector recall, migrating from `sqlalchemy-spanner`), a reference page per module (now including the async DB-API, the backends, the Spanner types and the pytest plugin) and an alternatives page.
@@ -64,20 +56,56 @@ All notable changes to this project are documented in this file. The format foll
 - A Troubleshoot an error page lists the messages you can see, grouped by task, and links each to the page that explains it.
 - The Learn page is now Choose your path: six reading lists by kind of project and a table to choose between the ORM, Core, the data API and the DB-API. The home page puts the install and the first example before the feature list and ends with one card per path, and the README, features page, advanced guide and testing chapter link to the paths.
 - Each advanced guide and how-to recipe ends with a Related section of up to four links: the tutorial chapter, sibling guides and the reference page for its topic.
+- The tests and `docker/compose.yml` use Spanner emulator 1.5.60. On PostgreSQL-dialect databases it accepts `USING scann` vector indexes and the `spanner.approx_*` functions, which 1.5.59 rejected, so the integration tests now create a vector index, reflect it and run approximate searches. The emulator does not enforce the rules of an approximate search on those databases: the PostgreSQL-dialect databases and limitations pages say what it accepts.
+- aiospanner is published on PyPI. The README, the documentation and the FastAPI example install it with `pip install aiospanner` instead of a pre-release build from TestPyPI, and `SECURITY.md` supports the latest release. Development builds of `develop` still go to TestPyPI.
+
+### Removed
+
+- The `alembic` extra, which installed Alembic but no code used it, and `pydantic-settings` from the `fastapi` extra. The `fastapi` extra installs FastAPI only, to run `examples/fastapi`. They come back with the integrations that need them.
+
+### Fixed
+
+- Reflection on GoogleSQL databases ignores the case of the names you ask for, as GoogleSQL does: `Table("singers", autoload_with=...)` reflects a table created as `Singers` instead of raising `NoSuchTableError`, and `has_table()`, `has_index()`, `has_sequence()`, `get_view_definition()` and `get_vector_indexes()` agree. A request that spells one name several ways gets an answer under each spelling.
+- A reflected `NOT ENFORCED` foreign key keeps `spanner_not_enforced=True` on the `ForeignKeyConstraint`. The flag was returned where SQLAlchemy does not read it, so `create_all()` on reflected metadata made the key enforced.
+- A table hint written with `with_hint()` that holds several hints, such as `FORCE_INDEX=ix,GROUPBY_SCAN_OPTIMIZATION=TRUE`, quotes only the index name; the whole text after `FORCE_INDEX=` was quoted as one name. The `FORCE_INDEX` key matches in any case, a name already in quotes is kept, and an empty name raises `ArgumentError`.
+- `force_index()` accepts only Spanner names: a letter followed by up to 127 letters, digits or underscores, or `_BASE_TABLE`. On PostgreSQL databases a quoted name inside the `/*@ ... */` hint comment could otherwise end the comment early.
+- Splitting a DDL script on semicolons reads a backslash-escaped backtick inside a quoted name (`` `a\`;b` ``) as part of the name, as GoogleSQL does, instead of ending the name there.
+- A `JsonObject` that holds an array, written as a mutation value or a parameter without a declared type, is sent as that array. It was copied into a dict first, so `JsonObject([1, 2])` was stored as `{"0": 1, "1": 2}`.
+- A commit with insert mutations begins its transaction before committing, so a commit the client resends after a lost answer is not applied twice and does not fail with `IntegrityError` after storing its rows. Other mutations still commit as blind writes; the data API page lists what a replay of those can do. The threaded backend encodes the mutations in its thread pool.
+- A mutation row that does not have one value per column raises `ValueError` when the `Mutation` is built.
+- `BYTES` and `JSON` fields of a `STRUCT` in query results, such as `ARRAY(SELECT AS STRUCT ...)`, are converted like top-level columns: `bytes` instead of base64 text, and plain Python objects for JSON.
+- A `REAL` column on a PostgreSQL-dialect database binds its parameters as `FLOAT32`. They were `FLOAT64`, so `r = 0.1` widened the column and matched no row.
+- A rollback on the threaded backend runs after a statement of the same transaction that is still running in a worker thread, for example after its task was cancelled or timed out. It could run first, find no transaction yet, and leave the one the statement then began holding its locks until Spanner expired it. The rollback runs in the thread pool without making the caller wait, so a timeout still returns on time; a commit waits for the statement.
+- Closing the threaded backend fails the calls still waiting for a worker, and those whose channel it closes, with `InterfaceError`. They raised `CancelledError` in tasks that were never cancelled, or a bare `ValueError`.
+- A session that cannot go back to its pool after a commit or rollback is logged on the `aiospanner` logger instead of replacing the outcome: a successful commit no longer raises because the backend closed meanwhile. An `aiospanner` error is a warning; anything else is an error with its traceback.
+- Closing a backend also closes the channel of the database admin client that schema changes open.
+- `BatchLimits(max_bytes=...)` counts the bytes the data API really sends. A value was sized by its Python type, so a 768-dimension `FLOAT64` embedding counted 6,146 bytes and takes 8,454, and an integer counted 8 bytes while it travels as decimal text. Large writes split into a few more commits, so the row data of a commit no longer goes over the 100 MiB limit because it was underestimated. Sizing an embedding is about as fast as before.
+- The first read-write statement after a DB-API or SQLAlchemy connection applied DDL is retried once when Cloud Spanner aborts its transaction, which it can do right after a schema change (`Database schema probably changed during transaction, retry may succeed`). Only a statement that opened its transaction is retried, so nothing read or written is lost. Other connections, and an abort at commit, still need `run_transaction`.
+- Integer `//` rounds down as in Python: `-7 // 2` is `-4`. `DIV` truncates toward zero, so the dialect renders `DIV(a, b)` minus one when the division is inexact and the operands have different signs.
+- A `Decimal` that `NUMERIC` cannot hold (more than 9 significant decimals, `NaN` or infinite) raises `DataError`. It reached the caller as a bare `ValueError` or `TypeError` from the client.
+- `with_for_update(nowait=..., skip_locked=..., of=..., read=..., key_share=...)` raises `CompileError`. The options were dropped and a plain `FOR UPDATE` sent, so a query that meant to skip locked rows waited for them.
+- The error of a `BatchWrite` stream that breaks halfway carries `partial_batch_results`, the responses received before the failure. They were lost, so the caller could not tell which groups were committed.
+- `Index(..., unique=True)` and `Column(unique=True, index=True)` are documented as plain `UNIQUE` indexes, where `NULL` counts as a value, against `UniqueConstraint`, which allows several `NULL` rows. `spanner_null_filtered=True` on the `Index` gives the second behavior.
+- `metadata.drop_all()` and `Table.drop()` drop the secondary indexes and unique constraints of a table before its `DROP TABLE`, which Spanner rejects while the table has indexes. The statements run in the same schema batch, with `IF EXISTS`.
+- A schema update that fails on Cloud Spanner is translated by its status code, as it already was on the emulator: a `Duplicate name in schema` error is a `ProgrammingError`, an `ALREADY_EXISTS` one an `IntegrityError`. The operation reports its status without a code of its own, so these errors were a plain `DatabaseError`.
+- A `NOT NULL` violation that Cloud Spanner reports as `... must not be NULL in table ...` raises `IntegrityError`.
+- `select().offset(n)` without a `limit()` renders `LIMIT 4611686018427387904 OFFSET n`: Cloud Spanner adds the two values, so the previous maximum `INT64` limit overflowed.
+- `DropConstraint` of a `UniqueConstraint` drops the index that its `CREATE` made: an unnamed constraint is `uq_<table>_<columns>` in both, where the `DROP` used to fail with a bare `AssertionError`. `DropConstraint(..., if_exists=True)` renders `DROP INDEX IF EXISTS`.
+- `THEN RETURN` (and `RETURNING` on PostgreSQL) inside a string literal, a quoted identifier or a comment no longer makes the DB-API classify a text `INSERT`, `UPDATE` or `DELETE` as returning rows. Before, such a statement skipped partitioned DML in `partitioned_non_atomic` autocommit mode.
+- `bytearray` and `memoryview` parameters are sent typed as `BYTES`. Untyped, they reached Spanner as base64 text.
+- `BatchLimits(max_bytes=...)` raises `ValueError` above the 100 MiB limit of a commit, as `max_mutations` already did.
+- A `CREATE` of an object whose name is taken (`Duplicate name in schema`) raises `ProgrammingError`, not `IntegrityError`.
+- Rolling back a native-backend transaction swallows a `RetryError` or a `google-auth` error, as the threaded backend already did.
+- `run_transaction(max_attempts=0)` raises `ValueError` instead of running once.
+- `force_index()` on an alias, such as `aliased(Singer)` or `table.alias("s")`, puts the hint between the table name and the alias: `singers@{FORCE_INDEX=idx} AS s`. Before, it rendered `singers AS s@{FORCE_INDEX=idx}`, which Spanner rejects with a syntax error.
+- The `spanner_database_path` fixture of the pytest plugin drops its database when the test ends. Before, every database waited for the end of the session, so a suite with more than about 100 database tests failed with `429 Too many databases for instance`: the emulator allows 100 databases per instance.
+- The documentation said that the emulator rejects statement hints on PostgreSQL-dialect databases. It implements only some hints, on both dialects: it accepts `USE_ADDITIONAL_PARALLELISM`, `SCAN_METHOD` and `LOCK_SCANNED_RANGES` and fails others, such as `OPTIMIZER_VERSION`, with `Unsupported hint`. The hints, PostgreSQL-dialect databases, limitations and troubleshooting pages now say so.
 
 ## [0.1.0.dev3] - 2026-12-08
 
 ### Added
 
 - `examples/fastapi`: a FastAPI app on the SQLAlchemy dialect with a script that runs it against the Spanner emulator on both backends.
-- `SECURITY.md`: supported versions, how to report a vulnerability privately, the scope of reports and how to use aiospanner safely (raw SQL APIs, access control, credentials, the emulator).
-
-### Changed
-
-- DDL on a read-only DB-API or SQLAlchemy connection (`read_only=True`) raises `ProgrammingError`, as DML already did. Before, the DDL ran, in autocommit mode at once and otherwise at commit.
-- `repr()` of a `DatabaseConfig` leaves out `credentials` and `client_options`, so a logged configuration or a traceback does not show credentials or an API key.
-- `docker/compose.yml` publishes the emulator ports on `127.0.0.1` only. The emulator has no authentication, and before it listened on every network interface of the host.
-- The `/search` endpoint of `examples/fastapi` accepts `k` from 1 to 100.
 
 ## [0.1.0.dev2] - 2026-12-08
 
@@ -151,7 +179,8 @@ All notable changes to this project are documented in this file. The format foll
 - Opening a database now raises `ConfigurationError` when `SPANNER_EMULATOR_HOST` would override the configuration: when the variable is set, even to an empty value, and the configuration has no emulator host, or when it is non-empty and differs from the configured `emulator_host`. google-cloud-spanner reads the variable itself and ignores any other host, so `emulator_host=None` still reached the emulator, a different `emulator_host` was silently ignored, and an empty value failed with "Failed to create channel to ''". `DatabaseConfig` treats an empty variable as unset.
 - Change stream queries raise `NotSupportedError`, with the original `OverflowError` as `__cause__`, instead of an `OverflowError` outside the PEP 249 hierarchy: google-cloud-spanner cannot decode their result metadata ([googleapis/google-cloud-python#19127](https://github.com/googleapis/google-cloud-python/issues/19127)).
 
-[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.1.0.dev3...HEAD
+[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/dammianhr/aiospanner/compare/v0.1.0.dev3...v0.1.0
 [0.1.0.dev3]: https://github.com/dammianhr/aiospanner/compare/v0.1.0.dev2...v0.1.0.dev3
 [0.1.0.dev2]: https://github.com/dammianhr/aiospanner/compare/v0.1.0.dev1...v0.1.0.dev2
 [0.1.0.dev1]: https://github.com/dammianhr/aiospanner/releases/tag/v0.1.0.dev1

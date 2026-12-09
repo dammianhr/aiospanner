@@ -12,7 +12,7 @@ This page lists what the dialect does not support, the Spanner behaviors that di
 | Comments on tables and columns | `create_all` leaves out `comment=`; an explicit `SetTableComment` or `SetColumnComment` raises `CompileError` | Keep descriptions in your models or docs |
 | `ON UPDATE` on foreign keys | `CompileError`; `ON DELETE CASCADE` and `NO ACTION` work | Update child rows yourself |
 | Deferrable constraints | `CompileError` | None |
-| `NOWAIT`, `SKIP LOCKED` and `OF` on `SELECT ... FOR UPDATE` | Ignored: a plain `FOR UPDATE` is sent | None |
+| `NOWAIT`, `SKIP LOCKED`, `OF`, `read` and `key_share` on `with_for_update()` | `CompileError`: only a plain `FOR UPDATE` is sent | Use `with_for_update()` with no options |
 | Server-side cursors: `AsyncConnection.stream()`, `AsyncSession.stream()` | `InvalidRequestError`; every result is fetched at once | `Database.stream` from the [data API](data-api.md#stream-a-large-result), or `LIMIT` with keyset pagination |
 | Change stream queries | `NotSupportedError` | None |
 
@@ -26,10 +26,14 @@ aiospanner has no FastAPI dependencies and no Alembic migration environment; the
 - **Spanner aborts transactions to resolve conflicts** and expects you to run them again. Use `run_transaction`; see [Errors](errors.md#operationalerror-wrapping-transactionabortederror).
 - **DDL and DML cannot share a transaction.** DDL in a transaction is collected and applied in one schema change; DDL after DML raises `ProgrammingError`. A rollback does not undo DDL that was already applied.
 - **A commit holds at most 80,000 mutations.** Each column value written counts as one, and so does each index entry. Large loads go through the data API, which splits them; table-wide changes go through [partitioned DML](isolation.md#update-or-delete-a-whole-table).
-- **`OFFSET` needs a `LIMIT`.** The dialect adds `LIMIT 9223372036854775807` when a statement has only an offset. In text SQL and the data API, write a `LIMIT` yourself.
+- **A request is capped at 10 MiB.** A multi-row `INSERT` sends at most 950 parameters per statement, so rows of large vectors can still exceed the cap: 475 rows of a 3,072-dimension `FLOAT64` embedding take about 16 MB. Lower `insertmanyvalues_page_size` on the engine for such tables, or load them through the data API.
+- **`OFFSET` needs a `LIMIT`.** The dialect adds `LIMIT 4611686018427387904` (2^62) when a statement has only an offset: Cloud Spanner adds the limit and the offset, so the largest `INT64` would overflow. On PostgreSQL-dialect databases the dialect renders the offset as a literal instead; see [PostgreSQL-dialect databases](postgresql.md). In text SQL and the data API, write a `LIMIT` yourself.
 - **`UPDATE` and `DELETE` need a `WHERE`.** The dialect adds `WHERE TRUE` to statements without one. In text SQL, write it yourself.
 - **Untyped float arrays are `FLOAT64`.** A list of Python floats in `text()` SQL or a data API call is sent as `ARRAY<FLOAT64>`, which Spanner rejects for a `FLOAT32` vector column. Declare the type: a `bindparam` with `type_=Vector(n)`, or `param_types.Array(param_types.FLOAT32)` in the data API. Statements built from a `Vector` column carry the type already.
 - **Spanner has no unique constraints.** A `UniqueConstraint` becomes a `UNIQUE NULL_FILTERED` index which, like a SQL unique constraint, allows several rows with `NULL`.
+- **`NULL` and unique indexes.** A `UniqueConstraint` or `Column(unique=True)` allows several rows with `NULL`, because it is a `UNIQUE NULL_FILTERED` index. `Index(..., unique=True)`, and so `Column(unique=True, index=True)`, which SQLAlchemy turns into an `Index`, is a plain `UNIQUE` index where `NULL` counts as a value: a second row with `NULL` is rejected. Add `spanner_null_filtered=True` to the `Index` to allow several `NULL` rows.
+- **`//` rounds down, as in Python.** Spanner's `DIV` truncates toward zero, so the dialect renders integer `//` as `DIV` minus one when the division is inexact and the signs differ: `-7 // 2` is `-4`. Raw `DIV(...)` in `text()` SQL still truncates. On PostgreSQL-dialect databases `//` between integers still truncates toward zero. Each operand appears three times in the SQL, so a volatile one, such as a sequence value, is evaluated each time.
+- **`NUMERIC` takes 9 decimals.** Binding a `Decimal` with more significant decimals, or a `NaN` or infinite one, raises `DataError` before the statement is sent. This includes data API writes to a PostgreSQL-dialect database, where the `Decimal` is not typed `PG_NUMERIC`: pass it as `str` there. Round it first; trailing zeros are dropped for you.
 - **Sequential keys concentrate writes.** Spanner divides tables by key range, so an increasing key sends every insert to the same key range. Use UUIDs or a bit-reversed sequence; see [Schema design best practices](https://cloud.google.com/spanner/docs/schema-design).
 
 ## APIs that take SQL as written
@@ -43,6 +47,8 @@ Test against the emulator, but know what it cannot tell you:
 | Behavior | Emulator | Cloud Spanner |
 |---|---|---|
 | Conflicting read-write transactions | Aborts one of them at random: sometimes the one holding the lock, sometimes the one asking for it | Aborts by lock priority; a retry that names the aborted transaction gets a higher priority |
+| Two transactions that write the same row without reading it | Aborts one of them | Commits both, one after the other: blind writes do not conflict |
+| First read-write transaction after a schema change | Runs | Can abort with `Database schema probably changed during transaction`. The connection that applied the DDL retries its first read-write statement once, in a new transaction; other connections need `run_transaction` |
 | Aborted batch DML statement | Reported as an RPC error | Reported in the response body |
 | Vector indexes and approximate searches | Accepted, and the query shape rules are enforced, but results say nothing about recall | Needs an Enterprise or Enterprise Plus edition instance |
 | `pct_leaves_to_search` | Rejected | Accepted by vector indexes that support it |
@@ -50,8 +56,8 @@ Test against the emulator, but know what it cannot tell you:
 | Data | Kept in memory: restarting the emulator deletes every database | Persistent |
 | Databases per instance | At most 100; a suite that creates one per test must drop them | Limited by Spanner's quotas |
 | Bounded staleness (`max_staleness`, `min_read_timestamp`) | Returns the latest data | May return data up to the bound old |
-| Statement hints on PostgreSQL-dialect databases | Rejected | Accepted |
-| `USING scann` indexes and `spanner.approx_*` functions on PostgreSQL-dialect databases | Rejected by emulator 1.5.59 | Accepted on Enterprise and Enterprise Plus editions |
+| Statement hints | Implements only some, on GoogleSQL and PostgreSQL-dialect databases alike: it accepts `USE_ADDITIONAL_PARALLELISM`, `SCAN_METHOD` and `LOCK_SCANNED_RANGES`, and fails others, such as `OPTIMIZER_VERSION` and `OPTIMIZER_STATISTICS_PACKAGE`, with `Unsupported hint` | Accepts the hints its documentation lists |
+| `USING scann` indexes and `spanner.approx_*` functions on PostgreSQL-dialect databases | Accepted since emulator 1.5.60; older versions reject them. The query shape rules are not enforced: an approximate search is answered with an exact one, even on a table with no vector index | Needs an Enterprise or Enterprise Plus edition instance, and the query shape rules are enforced |
 | Authentication | None: aiospanner connects with anonymous credentials, so never load real data into it | Application Default Credentials or explicit credentials, plus IAM permissions |
 
 Measure vector recall on Cloud Spanner with your own data; [Measure vector recall](../how-to/vector-recall.md) shows how. [Connect to Cloud Spanner](cloud.md) covers the move from the emulator.

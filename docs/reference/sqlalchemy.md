@@ -38,6 +38,8 @@ from aiospanner.sqlalchemy import run_transaction, is_aborted, force_index, stat
 
 ## Reflection
 
+On GoogleSQL databases, reflection finds tables, views and indexes whatever the case of the name you ask for, as GoogleSQL does: `Table("singers", metadata, autoload_with=conn)` reflects a table created as `Singers`, and `has_table()` and `has_index()` agree. Reflected foreign keys keep `NOT ENFORCED` as `spanner_not_enforced=True`, so `create_all()` on reflected metadata recreates them as informational keys. PostgreSQL-dialect databases compare names exactly.
+
 ::: aiospanner.sqlalchemy.reflection.SpannerReflectionMixin.get_vector_indexes
 
 ## Types

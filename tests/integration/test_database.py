@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 import pytest_asyncio
-from google.cloud.spanner_v1 import param_types
+from google.cloud.spanner_v1 import JsonObject, param_types
 
 from aiospanner import (
     BatchLimits,
@@ -119,6 +119,65 @@ async def test_query_parameters_are_typed(db: Database) -> None:
     assert nearest.scalar() == 4
 
 
+async def test_column_types_convert_mutation_values(db: Database) -> None:
+    # Spanner rejects an int for FLOAT64 and a float for NUMERIC in a mutation.
+    with pytest.raises(ProgrammingError):
+        await db.insert("things", ["id", "score"], [(1, 2)])
+    await db.insert(
+        "things",
+        ["id", "score", "price"],
+        [(1, 2, 1.25)],
+        column_types={"score": param_types.FLOAT64, "price": param_types.NUMERIC},
+    )
+    row = (await db.execute("SELECT score, price FROM things WHERE id = 1")).rows[0]
+    assert row == (2.0, decimal.Decimal("1.25"))
+    await db.apply(
+        [
+            Mutation.update(
+                "things", ["id", "score"], [(1, 3)], column_types={"score": param_types.FLOAT64}
+            )
+        ]
+    )
+    assert (await db.execute("SELECT score FROM things WHERE id = 1")).scalar() == 3.0
+    with pytest.raises(ValueError, match="column_types"):
+        Mutation.insert("things", ["id"], [(2,)], column_types={"score": param_types.FLOAT64})
+
+
+async def test_mixed_insert_commit_applies_and_rejects_duplicates(db: Database) -> None:
+    result = await db.apply(
+        [Mutation.insert("things", ["id", "name"], [(1, "a")]), Mutation.delete("owners", [(9,)])]
+    )
+    assert result.commit_timestamp is not None
+    with pytest.raises(IntegrityError):
+        await db.insert("things", ["id", "name"], [(1, "again")])
+    assert (await db.execute("SELECT name FROM things WHERE id = 1")).scalar() == "a"
+
+
+async def test_json_object_array_is_written_as_an_array(db: Database) -> None:
+    await db.insert("things", ["id", "meta"], [(1, JsonObject([1, 2, "x"]))])
+    assert (await db.execute("SELECT meta FROM things WHERE id = 1")).scalar() == [1, 2, "x"]
+
+
+async def test_struct_fields_are_normalized(db: Database) -> None:
+    result = await db.execute(
+        """SELECT ARRAY(SELECT AS STRUCT b'x' AS b, JSON '{"k": 1}' AS j, 1 AS n)"""
+    )
+    assert result.scalar() == [[b"x", {"k": 1}, 1]]
+
+
+async def test_call_timeouts_pass_through(db: Database) -> None:
+    # The emulator answers within the millisecond that gRPC deadlines resolve
+    # to, so a deadline that expires cannot be forced here: the unit tests
+    # check that the timeout reaches every client call.
+    assert (await db.execute("SELECT 1", options=ReadOptions(timeout=30))).scalar() == 1
+
+    async def update(txn: ReadWriteTransaction) -> int:
+        return await txn.execute_update("UPDATE counters SET value = 1 WHERE TRUE")
+
+    assert await db.run_in_transaction(update, options=TransactionOptions(timeout=30)) == 0
+    await db.update_ddl(["CREATE INDEX ix_counters_value ON counters (value)"], timeout=120)
+
+
 async def test_batched_writes_split_commits(db: Database) -> None:
     rows = [(i, f"n{i}") for i in range(25)]
     result = await db.insert_or_update(
@@ -225,25 +284,37 @@ async def test_unretried_abort_surfaces(db: Database) -> None:
     await db.insert("counters", ["name", "value"], [("x", 0)])
     first = await db.backend.begin()
     second = await db.backend.begin()
-    aborted = 0
+    aborted: set[str] = set()
+
+    async def increment(name: str, txn: ReadWriteTransaction) -> bool:
+        try:
+            await txn.execute_update("UPDATE counters SET value = value + 1 WHERE name = 'x'")
+            await txn.commit()
+        except TransactionAbortedError:
+            aborted.add(name)
+            return False
+        return True
+
     try:
-        await first.execute_update("UPDATE counters SET value = 1 WHERE name = 'x'")
-        # The emulator aborts one of two conflicting transactions, and picks at
-        # random between the one holding the lock and the one asking for it.
-        try:
-            await second.execute_update("UPDATE counters SET value = 2 WHERE name = 'x'")
-            await second.commit()
-        except TransactionAbortedError:
-            aborted += 1
-        try:
-            await first.commit()
-        except TransactionAbortedError:
-            aborted += 1
+        # Both read the row before either writes it: their writes conflict, and
+        # Spanner (and the emulator) aborts at least one of them. Two blind
+        # writes would not conflict on Cloud Spanner, which serializes them.
+        readers = {}
+        for name, txn in (("first", first), ("second", second)):
+            try:
+                await txn.execute_sql("SELECT value FROM counters WHERE name = 'x'")
+                readers[name] = txn
+            except TransactionAbortedError:
+                aborted.add(name)
+        committed = sum(
+            await asyncio.gather(*(increment(name, txn) for name, txn in readers.items()))
+        )
     finally:
         await second.rollback()
         await first.rollback()
-    assert aborted == 1
-    assert (await db.execute("SELECT value FROM counters WHERE name = 'x'")).scalar() in (1, 2)
+    assert aborted
+    assert committed <= 1
+    assert (await db.execute("SELECT value FROM counters WHERE name = 'x'")).scalar() == committed
 
 
 async def test_errors_are_translated(db: Database) -> None:

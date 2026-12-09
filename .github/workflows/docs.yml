@@ -1,11 +1,13 @@
 name: Docs
 
-# Builds the documentation site on every push to main. Pull requests are
-# checked by the "Docs build" job in ci.yml.
+# Builds the documentation site and publishes it to GitHub Pages on every push
+# to main. Only releases reach main, so the public site documents the latest
+# release and a push to develop does not change it. Pull requests are checked
+# by the "Docs build" job in ci.yml.
 #
-# Publishing to GitHub Pages runs only where the repository variable
-# PAGES_DEPLOY is "true" (this repository), so a fork with Pages disabled does
-# not fail. The site is built from main, the released state.
+# A manual run from another branch builds the site and publishes nothing.
+# Publishing also needs the repository variable PAGES_DEPLOY to be "true"
+# (this repository), so a fork with Pages disabled does not fail.
 on:
   push:
     branches: [main]
@@ -19,12 +21,12 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  UV_FROZEN: "1"
+  UV_LOCKED: "1" # fail when uv.lock does not match pyproject.toml
 
 jobs:
   build:
     name: Build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,9 +35,9 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --all-extras
       - run: uv run mkdocs build --strict
-      - if: vars.PAGES_DEPLOY == 'true'
+      - if: vars.PAGES_DEPLOY == 'true' && github.ref == 'refs/heads/main'
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - if: vars.PAGES_DEPLOY == 'true'
+      - if: vars.PAGES_DEPLOY == 'true' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site/
@@ -44,8 +46,8 @@ jobs:
     name: Deploy
     needs: build
     timeout-minutes: 15
-    if: vars.PAGES_DEPLOY == 'true'
-    runs-on: ubuntu-latest
+    if: vars.PAGES_DEPLOY == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
     permissions:
       pages: write
       id-token: write

@@ -3,11 +3,15 @@ import datetime as dt
 import decimal
 import uuid
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from google.api_core import exceptions as gexc
 from google.auth import exceptions as auth_exc
 from google.cloud.spanner_v1 import JsonObject, RequestOptions, TypeCode, param_types
+from google.cloud.spanner_v1._helpers import _make_value_pb
+from google.protobuf.struct_pb2 import ListValue
+from google.rpc.status_pb2 import Status
 
 from aiospanner import (
     ConfigurationError,
@@ -148,6 +152,11 @@ class TestParams:
         assert to_spanner_value([1, 2], param_types.JSON).serialize() == "[1,2]"
         assert to_spanner_value('{"a": 1}', param_types.JSON) == '{"a": 1}'
 
+    def test_json_object_holding_an_array_is_kept(self) -> None:
+        value = JsonObject([1, 2, "x"])
+        assert to_spanner_value(value).serialize() == '[1,2,"x"]'
+        assert to_spanner_value(value, param_types.JSON).serialize() == '[1,2,"x"]'
+
     def test_naive_datetimes_become_utc(self) -> None:
         converted = to_spanner_value(dt.datetime(2026, 1, 1, 12))
         assert converted.tzinfo is dt.UTC
@@ -244,6 +253,25 @@ class TestParams:
         assert array_of_bytes([base64.b64encode(b"a"), None]) == [b"a", None]
         array_of_floats = value_normalizer(param_types.Array(param_types.FLOAT32))
         assert array_of_floats((1.0, 2.0)) == [1.0, 2.0]
+
+    def test_normalize_struct_fields(self) -> None:
+        field = param_types.StructField
+        inner = param_types.Struct([field("j", param_types.JSON)])
+        struct = param_types.Struct(
+            [
+                field("b", param_types.BYTES),
+                field("n", param_types.INT64),
+                field("inner", inner),
+                field("list", param_types.Array(param_types.BYTES)),
+            ]
+        )
+        normalize = value_normalizer(struct)
+        row = [base64.b64encode(b"x"), 1, [JsonObject({"k": 1})], [base64.b64encode(b"y")]]
+        assert normalize(row) == [b"x", 1, [{"k": 1}], [b"y"]]
+        assert normalize([None, None, None, None]) == [None, None, None, None]
+        assert normalize(None) is None
+        plain = param_types.Struct([field("n", param_types.INT64), field("s", param_types.STRING)])
+        assert value_normalizer(plain) is None
 
     @pytest.mark.parametrize(
         "spanner_type",
@@ -373,13 +401,57 @@ class TestLimits:
             BatchLimits(index_mutations_per_row=-1)
 
     def test_estimate_size(self) -> None:
-        assert estimate_size(None) == 1
-        assert estimate_size("ñ") == 2
-        assert estimate_size(b"abc") == 8
-        assert estimate_size([1.0, 2.0]) == 18
-        assert estimate_size([1.0] * 768) == 8 * 768 + 2
-        assert estimate_size([1, "ab", None]) == 8 + 2 + 1 + 2
-        assert estimate_size({"a": 1}) == len('{"a": 1}')
+        assert estimate_size(None) == 4
+        assert estimate_size(1.0) == 11
+        assert estimate_size("ñ") == 6
+        assert estimate_size(12345) == 9  # INT64 travels as text
+        assert estimate_size([1.0] * 768) == 11 * 768 + 6
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            None,
+            True,
+            1.5,
+            0,
+            -(2**63),
+            "ñandú",
+            "x" * 300,
+            b"abc",
+            b"x" * 1000,
+            dt.date(2026, 1, 2),
+            dt.datetime(2026, 1, 2, 3, 4, 5, 123456, tzinfo=dt.UTC),
+            dt.datetime(2026, 1, 2),
+            decimal.Decimal("-123.456789"),
+            uuid.UUID(int=7),
+            {"a": [1, 2, "ñ"]},
+            float("inf"),
+            float("-inf"),
+            float("nan"),
+            [1.0] * 768,
+            [1.0, float("-inf"), float("nan")],
+            [1, 2, 3],
+            ["a", None, "bc"],
+            [],
+        ],
+        ids=repr,
+    )
+    def test_estimate_size_covers_the_encoded_value(self, value: Any) -> None:
+        encoded = ListValue(values=[_make_value_pb(to_spanner_value(value))]).ByteSize()
+        assert encoded <= estimate_size(value) <= encoded + 4
+
+    @pytest.mark.parametrize(
+        "value", [JsonObject([1, 2, "x" * 100]), JsonObject({"k": "v"}), JsonObject(None)], ids=repr
+    )
+    def test_estimate_size_of_a_json_object(self, value: JsonObject) -> None:
+        encoded = ListValue(values=[_make_value_pb(value)]).ByteSize()
+        assert encoded <= estimate_size(value) <= encoded + 4
+
+    def test_estimate_size_of_a_numpy_embedding(self) -> None:
+        np = pytest.importorskip("numpy")
+        for array in (np.ones(768, dtype=np.float32), np.array([1.0, np.inf])):
+            encoded = ListValue(values=[_make_value_pb(to_spanner_value(array))]).ByteSize()
+            assert encoded <= estimate_size(array) <= encoded + 4
 
 
 class TestErrors:
@@ -409,6 +481,7 @@ class TestErrors:
                 gexc.FailedPrecondition("does not specify a non-null value for NOT NULL column"),
                 IntegrityError,
             ),
+            (gexc.FailedPrecondition("name must not be NULL in table pets."), IntegrityError),
             (gexc.FailedPrecondition("New value exceeds the maximum size limit"), DataError),
             (gexc.MethodNotImplemented("x"), NotSupportedError),
             (gexc.ServiceUnavailable("x"), OperationalError),
@@ -506,6 +579,64 @@ class TestErrors:
     )
     def test_translate_fallbacks(self, exc: Exception, expected: str) -> None:
         assert type(translate_error(exc)).__name__ == expected
+
+    @pytest.mark.parametrize(
+        ("code", "message", "expected"),
+        [
+            (9, "Duplicate name in schema: ix.", "ProgrammingError"),  # FAILED_PRECONDITION
+            (9, "Unique index violation on index ix", "IntegrityError"),
+            (6, "Index ix already exists", "IntegrityError"),  # ALREADY_EXISTS
+            (5, "Table t not found", "ProgrammingError"),  # NOT_FOUND
+            (3, "Syntax error", "ProgrammingError"),  # INVALID_ARGUMENT
+            (2, "unknown", "DatabaseError"),  # UNKNOWN has no closer class
+            (99, "not a gRPC code", "DatabaseError"),
+        ],
+    )
+    def test_failed_schema_update_is_translated_by_its_status_code(
+        self, code: int, message: str, expected: str
+    ) -> None:
+        # The failed operation of a schema update has no code of its own: the
+        # google.rpc.Status in ``errors`` is the only place that says what failed.
+        status = Status(code=code, message=message)
+        error = gexc.GoogleAPICallError(message, errors=(status,))
+        assert error.code is None
+        assert type(translate_error(error)).__name__ == expected
+
+    @pytest.mark.parametrize("value", ["1.0000000001", "NaN", "Infinity", "-Infinity"])
+    def test_a_decimal_that_numeric_cannot_hold_is_a_data_error(self, value: str) -> None:
+        with pytest.raises(DataError):
+            to_spanner_value(decimal.Decimal(value), param_types.NUMERIC)
+        with pytest.raises(DataError):
+            to_spanner_value([decimal.Decimal(value)], param_types.Array(param_types.NUMERIC))
+        with pytest.raises(DataError):  # an inferred type reaches the same check
+            to_spanner_value(decimal.Decimal(value))
+
+    def test_trailing_zeros_past_the_numeric_scale_are_dropped(self) -> None:
+        assert to_spanner_value(decimal.Decimal("1.5000000000"), param_types.NUMERIC) == (
+            decimal.Decimal("1.5")
+        )
+        assert to_spanner_value(decimal.Decimal("1.123456789"), param_types.NUMERIC) == (
+            decimal.Decimal("1.123456789")
+        )
+
+    @pytest.mark.parametrize(
+        ("value", "text"),
+        [
+            ("100.0000000000", "100.000000000"),
+            ("12345678901234567890123456789.1234567890", "12345678901234567890123456789.123456789"),
+            ("0E-12", "0E-9"),
+        ],
+    )
+    def test_dropping_trailing_zeros_keeps_every_digit_and_positional_notation(
+        self, value: str, text: str
+    ) -> None:
+        result = to_spanner_value(decimal.Decimal(value), param_types.NUMERIC)
+        assert result == decimal.Decimal(value)
+        assert result.as_tuple().exponent == -9
+        assert "E+" not in str(result)
+
+    def test_failed_schema_update_without_a_status_stays_a_database_error(self) -> None:
+        assert type(translate_error(gexc.GoogleAPICallError("boom"))).__name__ == "DatabaseError"
 
     def test_retry_delay_ignores_malformed_metadata(self) -> None:
         def broken() -> list:

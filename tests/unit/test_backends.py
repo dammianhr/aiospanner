@@ -1,15 +1,19 @@
 import asyncio
+import base64
 import datetime as dt
+import math
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from google.api_core import exceptions as gexc
 from google.auth import exceptions as auth_exc
-from google.cloud.spanner_v1 import RequestOptions
+from google.cloud.spanner_v1 import RequestOptions, param_types
 
 from aiospanner import (
+    CommitResult,
     DatabaseConfig,
     InterfaceError,
     Mutation,
@@ -21,8 +25,8 @@ from aiospanner import (
     TransactionOptions,
 )
 from aiospanner.backends import _common, threaded
-from aiospanner.backends.native import NativeBackend, _NativeReadWrite
-from aiospanner.backends.threaded import ThreadedBackend, _ThreadedReadWrite
+from aiospanner.backends.native import NativeBackend, _NativeReadOnly, _NativeReadWrite
+from aiospanner.backends.threaded import ThreadedBackend, _ThreadedReadOnly, _ThreadedReadWrite
 
 OPTIONS = TransactionOptions(priority="high")
 HIGH = RequestOptions.Priority.PRIORITY_HIGH
@@ -39,14 +43,42 @@ class AsyncTxn:
 
     def __init__(self) -> None:
         self.sent: list[RequestOptions | None] = []
+        self.timeouts: list[float | None] = []
 
-    async def execute_update(self, sql, params=None, param_types=None, request_options=None):
+    async def execute_update(
+        self, sql, params=None, param_types=None, request_options=None, timeout=None
+    ):
         self.sent.append(request_options)
+        self.timeouts.append(timeout)
         return 1
 
-    async def batch_update(self, statements, request_options=None):
+    async def batch_update(self, statements, request_options=None, timeout=None):
         self.sent.append(request_options)
+        self.timeouts.append(timeout)
         return SimpleNamespace(code=0), [1] * len(statements)
+
+    async def execute_sql(
+        self, sql, params=None, param_types=None, request_options=None, timeout=None
+    ):
+        self.sent.append(request_options)
+        self.timeouts.append(timeout)
+        return NoRows()
+
+
+class NoRows:
+    """An empty streamed result, iterable both ways."""
+
+    fields: tuple[Any, ...] = ()
+    stats = None
+
+    def __iter__(self):
+        return iter(())
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        raise StopAsyncIteration
 
 
 class SyncTxn:
@@ -54,14 +86,24 @@ class SyncTxn:
 
     def __init__(self) -> None:
         self.sent: list[RequestOptions | None] = []
+        self.timeouts: list[float | None] = []
 
-    def execute_update(self, sql, params=None, param_types=None, request_options=None):
+    def execute_update(
+        self, sql, params=None, param_types=None, request_options=None, timeout=None
+    ):
         self.sent.append(request_options)
+        self.timeouts.append(timeout)
         return 1
 
-    def batch_update(self, statements, request_options=None):
+    def batch_update(self, statements, request_options=None, timeout=None):
         self.sent.append(request_options)
+        self.timeouts.append(timeout)
         return SimpleNamespace(code=0), [1] * len(statements)
+
+    def execute_sql(self, sql, params=None, param_types=None, request_options=None, timeout=None):
+        self.sent.append(request_options)
+        self.timeouts.append(timeout)
+        return NoRows()
 
 
 class InlineRunner:
@@ -93,6 +135,95 @@ class TestStatementPriority:
         assert await wrapper.batch_update([Statement("UPDATE t SET a = 1 WHERE TRUE")]) == [1]
         assert txn.sent[0].priority == HIGH
         assert wrapper.has_writes
+
+
+class TestCallTimeouts:
+    @pytest.mark.parametrize("kind", ["native", "threaded"])
+    async def test_statements_send_the_transaction_timeout(self, kind: str) -> None:
+        options = TransactionOptions(timeout=2.5)
+        if kind == "native":
+            txn = AsyncTxn()
+            wrapper = _NativeReadWrite(txn, options, release=None)
+        else:
+            txn = SyncTxn()
+            wrapper = _ThreadedReadWrite(InlineRunner(), txn, options, release=lambda: None)
+        await wrapper.execute_update("UPDATE t SET a = 1 WHERE TRUE")
+        await wrapper.batch_update([Statement("UPDATE t SET a = 1 WHERE TRUE")])
+        await wrapper.execute_sql("SELECT 1")
+        assert txn.timeouts == [2.5, 2.5, 2.5]
+
+    @pytest.mark.parametrize("kind", ["native", "threaded"])
+    async def test_snapshot_queries_send_the_read_timeout(self, kind: str) -> None:
+        options = ReadOptions(timeout=4.0)
+        if kind == "native":
+            snapshot = AsyncTxn()
+            wrapper = _NativeReadOnly(snapshot, options)
+        else:
+            snapshot = SyncTxn()
+            wrapper = _ThreadedReadOnly(InlineRunner(), snapshot, options)
+        await wrapper.execute_sql("SELECT 1")
+        assert snapshot.timeouts == [4.0]
+
+    async def test_without_a_timeout_the_client_default_applies(self, transaction) -> None:
+        txn, wrapper = transaction
+        await wrapper.execute_update("UPDATE t SET a = 1 WHERE TRUE")
+        assert txn.timeouts == [None]  # the keyword is not sent at all
+
+    @pytest.mark.parametrize("options_class", [ReadOptions, TransactionOptions])
+    @pytest.mark.parametrize("timeout", [0, -1.0, math.inf, math.nan, True])
+    def test_timeout_must_be_positive_and_finite(self, options_class, timeout: float) -> None:
+        with pytest.raises(ValueError, match="timeout must be positive"):
+            options_class(timeout=timeout)
+
+    @pytest.mark.parametrize("backend_class", [NativeBackend, ThreadedBackend])
+    async def test_update_ddl_timeout_is_an_operational_error(self, backend_class) -> None:
+        class Operation:
+            def result(self, timeout=None):
+                raise TimeoutError("Operation did not complete within the designated timeout.")
+
+        async def native_update_ddl(statements):
+            return Operation()
+
+        backend = backend_class(config())
+        backend._executor = ThreadPoolExecutor(max_workers=1)
+        update_ddl = (
+            native_update_ddl if backend_class is NativeBackend else (lambda s: Operation())
+        )
+        backend._database = SimpleNamespace(update_ddl=update_ddl)
+        try:
+            with pytest.raises(OperationalError, match="keeps running") as caught:
+                await backend.update_ddl(["CREATE TABLE t (a INT64) PRIMARY KEY (a)"], timeout=1)
+        finally:
+            backend._executor.shutdown()
+        assert isinstance(caught.value.__cause__, TimeoutError)
+
+    @pytest.mark.parametrize("backend_class", [NativeBackend, ThreadedBackend])
+    async def test_update_ddl_passes_its_timeout(self, backend_class) -> None:
+        waits: list[float | None] = []
+
+        class Operation:
+            def result(self, timeout=None):
+                waits.append(timeout)
+                return self._done() if backend_class is NativeBackend else None
+
+            async def _done(self) -> None:
+                return None
+
+        async def native_update_ddl(statements):
+            return Operation()
+
+        backend = backend_class(config())
+        backend._executor = ThreadPoolExecutor(max_workers=1)
+        update_ddl = (
+            native_update_ddl if backend_class is NativeBackend else (lambda s: Operation())
+        )
+        backend._database = SimpleNamespace(update_ddl=update_ddl)
+        try:
+            await backend.update_ddl(["CREATE TABLE t (a INT64) PRIMARY KEY (a)"], timeout=60)
+            await backend.update_ddl(["CREATE TABLE u (a INT64) PRIMARY KEY (a)"])
+        finally:
+            backend._executor.shutdown()
+        assert waits == [60, None]
 
 
 class TestNativeManagedCommit:
@@ -733,3 +864,413 @@ class TestRetryPriority:
         assert await _common.retry_transaction(backend, work, None, 5.0) == "done"
         assert backend.retry_of == [None, b"first", b"second"]
         assert [attempt.rolled_back for attempt in backend.attempts] == [True, True, False]
+
+
+def _answer(index: int) -> SimpleNamespace:
+    return SimpleNamespace(
+        status=SimpleNamespace(code=0, message=""), indexes=[index], commit_timestamp=None
+    )
+
+
+class TestBatchWriteStreamFailure:
+    """Groups answered before the stream breaks were committed: the error says which."""
+
+    async def test_native_error_carries_the_answers_received(self) -> None:
+        class Groups:
+            def group(self) -> SimpleNamespace:
+                return SimpleNamespace()
+
+            async def batch_write(self, **kwargs):
+                async def stream():
+                    yield _answer(0)
+                    yield _answer(1)
+                    raise gexc.ServiceUnavailable("stream broke")
+
+                return stream()
+
+        class Context:
+            async def __aenter__(self) -> Groups:
+                return Groups()
+
+            async def __aexit__(self, *exc_info) -> None:
+                return None
+
+        backend = NativeBackend(config())
+        backend._database = SimpleNamespace(mutation_groups=Context)
+
+        with pytest.raises(OperationalError) as raised:
+            await backend.batch_write([[], [], []])
+
+        partial = raised.value.partial_batch_results
+        assert partial is not None
+        assert [r.indexes for r in partial] == [(0,), (1,)]
+        assert all(r.ok for r in partial)
+
+    async def test_threaded_error_carries_the_answers_received(self) -> None:
+        class Groups:
+            def group(self) -> SimpleNamespace:
+                return SimpleNamespace()
+
+            def batch_write(self, **kwargs):
+                yield _answer(0)
+                raise gexc.ServiceUnavailable("stream broke")
+
+        class Context:
+            def __enter__(self) -> Groups:
+                return Groups()
+
+            def __exit__(self, *exc_info) -> None:
+                return None
+
+        backend = ThreadedBackend(config())
+        backend._executor = ThreadPoolExecutor(max_workers=1)
+        backend._database = SimpleNamespace(mutation_groups=Context)
+        try:
+            with pytest.raises(OperationalError) as raised:
+                await backend.batch_write([[], []])
+        finally:
+            backend._executor.shutdown()
+
+        partial = raised.value.partial_batch_results
+        assert partial is not None
+        assert [r.indexes for r in partial] == [(0,)]
+
+    async def test_a_failure_before_any_answer_leaves_it_unset(self) -> None:
+        class Groups:
+            def group(self) -> SimpleNamespace:
+                return SimpleNamespace()
+
+            async def batch_write(self, **kwargs):
+                raise gexc.ServiceUnavailable("no answer")
+
+        class Context:
+            async def __aenter__(self) -> Groups:
+                return Groups()
+
+            async def __aexit__(self, *exc_info) -> None:
+                return None
+
+        backend = NativeBackend(config())
+        backend._database = SimpleNamespace(mutation_groups=Context)
+
+        with pytest.raises(OperationalError) as raised:
+            await backend.batch_write([[]])
+
+        assert raised.value.partial_batch_results is None
+
+
+class BlockingTxn:
+    """A synchronous client transaction whose first statement waits for a signal.
+
+    Like the client, it only gets a transaction id when that statement returns.
+    """
+
+    def __init__(self) -> None:
+        self.started = threading.Event()
+        self.proceed = threading.Event()
+        self.events: list[str] = []
+        self.committed = None
+        self.rolled_back = False
+        self._transaction_id: bytes | None = None
+
+    def execute_update(self, sql, params=None, param_types=None, request_options=None):
+        self.started.set()
+        self.proceed.wait(5)
+        self._transaction_id = b"txn"
+        self.events.append("statement finished")
+        return 1
+
+    def rollback(self):
+        self.events.append(f"rollback of {self._transaction_id!r}")
+        self.rolled_back = True
+
+
+def open_threaded(max_workers: int = 2, **database) -> ThreadedBackend:
+    backend = ThreadedBackend(config())
+    backend._executor = ThreadPoolExecutor(max_workers=max_workers)
+    backend._database = SimpleNamespace(sessions_manager=None, _spanner_api=None, **database)
+    return backend
+
+
+class TestThreadedCancellation:
+    @staticmethod
+    async def _cancelled_statement(backend: ThreadedBackend):
+        txn = BlockingTxn()
+        released = asyncio.Event()
+        seen: list[list[str]] = []
+
+        async def release() -> None:
+            seen.append(list(txn.events))
+            released.set()
+
+        wrapper = _ThreadedReadWrite(backend, txn, None, release)
+        task = asyncio.create_task(wrapper.execute_update("UPDATE t SET a = 1 WHERE TRUE"))
+        await asyncio.to_thread(txn.started.wait, 5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return txn, wrapper, released, seen
+
+    async def test_rollback_after_a_cancelled_statement_runs_after_it(self) -> None:
+        backend = open_threaded()
+        txn, wrapper, released, seen = await self._cancelled_statement(backend)
+
+        await asyncio.wait_for(wrapper.rollback(), 1)  # does not wait for the statement
+        assert txn.events == []
+        txn.proceed.set()
+        await asyncio.wait_for(released.wait(), 5)
+
+        # The rollback saw the transaction the statement began, and the session
+        # went back to the pool after both.
+        assert txn.events == ["statement finished", "rollback of b'txn'"]
+        assert seen == [txn.events]
+        await backend.close()
+
+    async def test_a_timeout_returns_within_its_budget(self) -> None:
+        backend = open_threaded()
+        txn = BlockingTxn()
+
+        async def release() -> None:
+            pass
+
+        wrapper = _ThreadedReadWrite(backend, txn, None, release)
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        with pytest.raises(TimeoutError):
+            async with asyncio.timeout(0.1):
+                try:
+                    await wrapper.execute_update("UPDATE t SET a = 1 WHERE TRUE")
+                except BaseException:
+                    await wrapper.rollback()  # what retry_transaction and the pool do
+                    raise
+        assert loop.time() - started < 1
+        txn.proceed.set()
+        await backend.close()
+
+    async def test_a_session_released_during_a_statement_waits_for_it(self) -> None:
+        backend = open_threaded()
+        txn, wrapper, released, seen = await self._cancelled_statement(backend)
+
+        await asyncio.wait_for(wrapper._finish(), 1)  # what a cancelled commit runs
+        assert not released.is_set()
+        txn.proceed.set()
+        await asyncio.wait_for(released.wait(), 5)
+
+        assert seen == [["statement finished"]]  # released after it, not rolled back
+        await backend.close()
+
+    async def test_close_fails_queued_calls_with_interface_error(self) -> None:
+        backend = open_threaded(max_workers=1)
+        busy, proceed = threading.Event(), threading.Event()
+
+        def block() -> str:
+            busy.set()
+            proceed.wait(5)
+            return "done"
+
+        running = asyncio.create_task(backend._run(block))
+        await asyncio.to_thread(busy.wait, 5)
+        queued = asyncio.create_task(backend._run(lambda: "never"))
+        await asyncio.sleep(0)
+
+        await backend.close()
+        proceed.set()
+
+        with pytest.raises(InterfaceError, match="closed"):
+            await queued
+        assert await running == "done"
+
+    async def test_a_caller_cancellation_stays_a_cancellation(self) -> None:
+        backend = open_threaded(max_workers=1)
+        busy, proceed = threading.Event(), threading.Event()
+
+        def block() -> None:
+            busy.set()
+            proceed.wait(5)
+
+        task = asyncio.create_task(backend._run(block))
+        await asyncio.to_thread(busy.wait, 5)
+        task.cancel()
+        await backend.close()  # the backend closes before the task resumes
+        proceed.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+
+class TestSessionRelease:
+    @pytest.mark.parametrize("kind", ["native", "threaded"])
+    async def test_failed_release_does_not_hide_a_commit(
+        self, kind: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        lifecycle = Lifecycle(kind)
+
+        async def failing_release() -> None:
+            raise InterfaceError("the backend is closed")
+
+        lifecycle.release = failing_release  # type: ignore[method-assign]
+        txn, wrapper = lifecycle.wrap()
+        wrapper.buffer([Mutation.insert("t", ["id"], [(1,)])])
+
+        result = await wrapper.commit()
+
+        assert result.commit_timestamp == STAMP
+        assert txn.committed == STAMP
+        assert "could not release the session" in caplog.text
+
+
+class TestAdminChannel:
+    @staticmethod
+    def admin_database(closed: list[str], *, is_async: bool) -> dict:
+        async def aclose() -> None:
+            closed.append("admin")
+
+        def close() -> None:
+            closed.append("admin")
+
+        transport = SimpleNamespace(close=aclose if is_async else close)
+        client = SimpleNamespace(_database_admin_api=SimpleNamespace(transport=transport))
+        return {"_instance": SimpleNamespace(_client=client)}
+
+    async def test_threaded_close_closes_the_admin_channel(self) -> None:
+        closed: list[str] = []
+        backend = open_threaded(**self.admin_database(closed, is_async=False))
+        await backend.close()
+        assert closed == ["admin"]
+
+    async def test_native_close_closes_the_admin_channel(self) -> None:
+        closed: list[str] = []
+        backend = NativeBackend(config())
+        backend._database = SimpleNamespace(
+            close=_noop, _spanner_api=None, **self.admin_database(closed, is_async=True)
+        )
+        await backend.close()
+        assert closed == ["admin"]
+
+    def test_a_database_without_ddl_has_no_admin_channel(self) -> None:
+        database = SimpleNamespace(_instance=SimpleNamespace(_client=SimpleNamespace()))
+        assert _common.close_admin_transport(database) is None
+
+
+class TestInsertCommits:
+    async def test_inserts_commit_in_a_begun_transaction_that_retries(self) -> None:
+        class Attempt:
+            def __init__(self, abort: bool) -> None:
+                self.abort = abort
+                self.transaction_id = b"id"
+                self.buffered: list[Mutation] = []
+
+            def buffer(self, mutations) -> None:
+                self.buffered.extend(mutations)
+
+            async def commit(self) -> CommitResult:
+                if self.abort:
+                    raise TransactionAbortedError("conflict", retry_delay=0)
+                return CommitResult(commit_timestamp=dt.datetime(2026, 1, 1, tzinfo=dt.UTC))
+
+            async def rollback(self) -> None:
+                pass
+
+        attempts = [Attempt(True), Attempt(False)]
+        begun: list[tuple[TransactionOptions | None, bytes | None]] = []
+
+        class Backend:
+            async def begin(self, options=None, *, retry_of=None):
+                begun.append((options, retry_of))
+                return attempts.pop(0) if attempts else None
+
+        first, second = attempts
+        options = TransactionOptions(transaction_tag="load", priority="high")
+        mutations = [Mutation.insert("t", ["a"], [(1,)])]
+        result = await _common.commit_in_transaction(Backend(), mutations, options)
+        assert result.commit_timestamp == dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+        assert first.buffered == mutations
+        assert second.buffered == mutations
+        # Every attempt gets the options; the retry names the aborted transaction.
+        assert begun == [(options, None), (options, b"id")]
+
+    async def test_threaded_inserts_are_encoded_in_the_pool(self) -> None:
+        encoded_in: list[str] = []
+
+        class Txn:
+            committed = None
+            rolled_back = False
+
+            def insert(self, table, columns, values) -> None:
+                encoded_in.append(threading.current_thread().name)
+
+        backend = open_threaded()
+        wrapper = _ThreadedReadWrite(backend, Txn(), None, release=None)
+        await wrapper.buffer_in_pool([Mutation.insert("t", ["a"], [(1,)])])
+        await backend.close()
+        assert len(encoded_in) == 1
+        assert encoded_in[0] != threading.current_thread().name
+        assert wrapper.has_writes
+
+    @pytest.mark.parametrize("backend_class", [NativeBackend, ThreadedBackend])
+    @pytest.mark.parametrize(
+        ("mutations", "begun"),
+        [
+            ([Mutation.insert("t", ["a"], [(1,)])], True),
+            ([Mutation.update("t", ["a"], [(1,)]), Mutation.insert("t", ["a"], [(2,)])], True),
+            ([Mutation.insert_or_update("t", ["a"], [(1,)])], False),
+            ([Mutation.delete("t", [(1,)])], False),
+        ],
+        ids=["insert", "mixed", "upsert", "delete"],
+    )
+    async def test_only_inserts_avoid_blind_writes(
+        self, backend_class, mutations, begun: bool, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        routed: list[str] = []
+
+        async def commit_in_transaction(backend, mutations, options, **kwargs) -> CommitResult:
+            routed.append("begun")
+            return CommitResult()
+
+        class Batch:
+            committed = None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc) -> None:
+                routed.append("blind")
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc) -> None:
+                routed.append("blind")
+
+            def __getattr__(self, name):
+                return lambda *args: None
+
+        monkeypatch.setattr(_common, "commit_in_transaction", commit_in_transaction)
+        backend = backend_class(config())
+        backend._executor = ThreadPoolExecutor(max_workers=1)
+        backend._database = SimpleNamespace(batch=lambda **kwargs: Batch())
+        try:
+            await backend.commit_mutations(mutations)
+        finally:
+            backend._executor.shutdown()
+        assert routed == ["begun" if begun else "blind"]
+
+
+class TestMutationRows:
+    @pytest.mark.parametrize("row", [(1, 2, 3), (1,)], ids=["long", "short"])
+    def test_a_row_needs_one_value_per_column(self, row) -> None:
+        with pytest.raises(ValueError, match="row 1 has"):
+            Mutation.insert("t", ["a", "b"], [(0, 0), row])
+
+    def test_column_types_cannot_change_after_validation(self) -> None:
+        declared = {"a": param_types.FLOAT64}
+        mutation = Mutation.insert("t", ["a"], [(1,)], column_types=declared)
+        declared["b"] = param_types.NUMERIC
+        assert dict(mutation.column_types or {}) == {"a": param_types.FLOAT64}
+        with pytest.raises(TypeError):
+            mutation.column_types["b"] = param_types.NUMERIC  # type: ignore[index]
+
+    def test_untyped_rows_are_sent_whole(self) -> None:
+        sent: list[list[list[object]]] = []
+        target = SimpleNamespace(insert=lambda table, columns, rows: sent.append(rows))
+        _common.apply_mutations(target, [Mutation.insert("t", ["a", "b"], [(1, b"x")])])
+        assert sent == [[[1, base64.b64encode(b"x")]]]

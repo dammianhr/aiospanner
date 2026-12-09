@@ -40,9 +40,12 @@ __all__ = [
 ]
 
 _BIND_TEMPLATE = "@%(name)s"
-_FORCE_INDEX = re.compile(r"\AFORCE_INDEX=(.*)\Z", re.DOTALL)
+_FORCE_INDEX = re.compile(r"\A\s*FORCE_INDEX\s*=\s*(.*?)\s*\Z", re.DOTALL | re.IGNORECASE)
 _INT64_MAX = 9_223_372_036_854_775_807
 """Largest ``INT64`` value."""
+# GoogleSQL needs a LIMIT before OFFSET. Spanner adds the two values, so the
+# largest INT64 would overflow: half of the range leaves room for any realistic offset.
+_UNBOUNDED_LIMIT = 2**62
 
 DISTANCE_TYPES = ("COSINE", "EUCLIDEAN", "DOT_PRODUCT")
 """Values of ``spanner_distance_type`` for a vector index."""
@@ -172,15 +175,40 @@ def quote_force_index(preparer: compiler.IdentifierPreparer, text: str | None) -
         text: The hint text.
 
     Returns:
-        The text with the index quoted when it needs quotes; ``_BASE_TABLE``
-        and hints that are not ``FORCE_INDEX`` come back unchanged.
+        The text with the index quoted when it needs quotes. The text may hold
+        several comma-separated hints, such as
+        ``FORCE_INDEX=ix,GROUPBY_SCAN_OPTIMIZATION=TRUE``: only the value of
+        ``FORCE_INDEX`` is quoted. ``_BASE_TABLE``, a name already in quotes
+        and the other hints come back unchanged.
+        :func:`~aiospanner.sqlalchemy.force_index` accepts only Spanner names,
+        so nothing it adds can hold a comma.
+
+    Raises:
+        sqlalchemy.exc.ArgumentError: If a ``FORCE_INDEX`` item has no name.
     """
     if text is None:
         return None
-    match = _FORCE_INDEX.match(text)
-    if match is None or match.group(1) == "_BASE_TABLE":
+    items = text.split(",")
+    matches = [_FORCE_INDEX.match(item) for item in items]
+    if not any(matches):
         return text
-    return "FORCE_INDEX=" + preparer.quote(match.group(1))
+    for match in matches:
+        if match is not None and not match.group(1):
+            raise exc.ArgumentError(f"FORCE_INDEX needs an index name: {text!r}")
+    return ",".join(
+        item
+        if match is None or match.group(1) == "_BASE_TABLE" or _is_quoted(preparer, match.group(1))
+        else "FORCE_INDEX=" + preparer.quote(match.group(1))
+        for item, match in zip(items, matches, strict=True)
+    )
+
+
+def _is_quoted(preparer: compiler.IdentifierPreparer, name: str) -> bool:
+    return (
+        len(name) > 1
+        and name.startswith(preparer.initial_quote)
+        and name.endswith(preparer.final_quote)
+    )
 
 
 def quote_string(value: str) -> str:
@@ -204,6 +232,40 @@ def quote_string(value: str) -> str:
         .replace("\x00", "\\x00")
     )
     return f"'{escaped}'"
+
+
+def for_update_text(select: Any) -> str:
+    """Return ``" FOR UPDATE"`` for a statement that asks for nothing else.
+
+    Args:
+        select: The compiled ``Select``.
+
+    Returns:
+        The clause.
+
+    Raises:
+        sqlalchemy.exc.CompileError: If ``with_for_update()`` carries ``nowait``,
+            ``skip_locked``, ``of``, ``read`` or ``key_share``. Spanner has none of
+            them, and a query that skips locked rows would otherwise wait for them.
+    """
+    arg = select._for_update_arg
+    unsupported = [
+        name
+        for name, used in (
+            ("nowait", arg.nowait),
+            ("skip_locked", arg.skip_locked),
+            ("of", arg.of),
+            ("read", arg.read),
+            ("key_share", arg.key_share),
+        )
+        if used
+    ]
+    if unsupported:
+        raise exc.CompileError(
+            "Spanner supports a plain FOR UPDATE, "
+            f"not with_for_update({', '.join(unsupported)}=...)"
+        )
+    return " FOR UPDATE"
 
 
 def render_literal(value: Any) -> str:
@@ -406,7 +468,7 @@ class SpannerSQLCompiler(compiler.SQLCompiler):
             text += "\n LIMIT " + self.process(select._limit_clause, **kw)
         if select._offset_clause is not None:
             if select._limit_clause is None:
-                text += f"\n LIMIT {_INT64_MAX}"
+                text += f"\n LIMIT {_UNBOUNDED_LIMIT}"
             text += " OFFSET " + self.process(select._offset_clause, **kw)
         return text
 
@@ -416,8 +478,13 @@ class SpannerSQLCompiler(compiler.SQLCompiler):
         return "THEN RETURN " + text.removeprefix("RETURNING ")
 
     def for_update_clause(self, select: Any, **kw: Any) -> str:
-        """Render ``FOR UPDATE``; Spanner has no ``NOWAIT``, ``SKIP LOCKED`` or ``OF``."""
-        return " FOR UPDATE"
+        """Render ``FOR UPDATE``; Spanner has no ``NOWAIT``, ``SKIP LOCKED`` or ``OF``.
+
+        Raises:
+            sqlalchemy.exc.CompileError: If the statement asks for an option Spanner
+                does not have, since dropping it would change what the query does.
+        """
+        return for_update_text(select)
 
     def format_from_hint_text(self, sqltext: str, table: Any, hint: Any, iscrud: bool) -> str:
         """Attach a table hint as ``table@{hint}``."""
@@ -496,12 +563,19 @@ class SpannerSQLCompiler(compiler.SQLCompiler):
         return f"MOD({self.process(binary.left, **kw)}, {self.process(binary.right, **kw)})"
 
     def visit_floordiv_binary(self, binary: Any, operator: Any, **kw: Any) -> str:
-        """Integer floor division is ``DIV``; anything else floors a FLOAT64 division."""
+        """Floor division: integers round down as in Python, the rest floors a FLOAT64 division.
+
+        ``DIV`` truncates toward zero, so ``DIV(-7, 2)`` is ``-3`` where ``-7 // 2`` is ``-4``.
+        One is taken off when the division is inexact and the operands have different signs.
+        """
         left, right = self.process(binary.left, **kw), self.process(binary.right, **kw)
         if isinstance(binary.left.type, sqltypes.Integer) and isinstance(
             binary.right.type, sqltypes.Integer
         ):
-            return f"DIV({left}, {right})"
+            return (
+                f"(DIV({left}, {right}) - "
+                f"IF(MOD({left}, {right}) != 0 AND ({left} < 0) != ({right} < 0), 1, 0))"
+            )
         return f"FLOOR({left} / {right})"
 
     def visit_ilike_op_binary(self, binary: Any, operator: Any, **kw: Any) -> str:

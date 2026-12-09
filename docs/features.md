@@ -55,7 +55,7 @@ Everything aiospanner does, grouped by the job it helps with. Each item links to
 
 - **Emulator helpers.** `create_database` and `drop_database` make throwaway databases on the Spanner emulator.
 - **pytest plugin.** Fixtures for a fresh database per test or per session, `integration` and `cloud` markers, and automatic skips when the emulator is not running. See [Test with the emulator](tutorial/testing.md).
-- **Vector indexes on the emulator.** On GoogleSQL databases the emulator accepts vector indexes and enforces the ANN query rules, so those queries are testable without a cloud project. On PostgreSQL-dialect databases it rejects vector indexes and the `approx_*` functions; see [PostgreSQL-dialect databases](advanced/postgresql.md).
+- **Vector indexes on the emulator.** On GoogleSQL databases the emulator accepts vector indexes and enforces the ANN query rules, so those queries are testable without a cloud project. On PostgreSQL-dialect databases it accepts vector indexes and the `approx_*` functions since version 1.5.60, but does not enforce the query rules; see [PostgreSQL-dialect databases](advanced/postgresql.md).
 
 ## Small and typed
 

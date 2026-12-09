@@ -9,12 +9,14 @@ keeping the original exception as ``__cause__``.
 from __future__ import annotations
 
 import random
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from google.api_core import exceptions as gexc
 from google.auth import exceptions as auth_exc
 
 if TYPE_CHECKING:
+    from aiospanner.backends.base import BatchWriteResult
     from aiospanner.database import WriteResult
 
 __all__ = [
@@ -48,9 +50,14 @@ class Error(Exception):
             :class:`~aiospanner.Database` had split into several commits: the
             :class:`~aiospanner.WriteResult` of the commits that were applied.
             ``None`` for every other error.
+        partial_batch_results: Set when the ``BatchWrite`` stream failed after
+            Spanner had answered for some groups: the
+            :class:`~aiospanner.BatchWriteResult` of those answers, which say what
+            was committed. ``None`` when nothing had been answered yet.
     """
 
     partial_result: WriteResult | None = None
+    partial_batch_results: list[BatchWriteResult] | None = None
 
 
 class InterfaceError(Error):
@@ -136,11 +143,60 @@ _INTEGRITY_HINTS = (
     "duplicate",
     "null value for column",
     "not null column",
+    "must not be null",  # "name must not be NULL in table pets."
 )
 _DATA_HINTS = ("exceeds the maximum size",)
 # "Duplicate name in schema: t" answers a CREATE of an existing object: a DDL mistake, not data.
 _SCHEMA_NAME_CLASH = "in schema"
 _UNREACHABLE_AUTH_HINT = "could not reach the credentials endpoint"
+
+
+@dataclass(frozen=True)
+class _Rule:
+    """Maps client exceptions of ``kinds`` to ``error``.
+
+    With ``phrases``, the rule applies only when the lower-cased message holds
+    one of them. Rules are tried in order and the first match wins, so a
+    phrase rule comes before the catch-all rule of the same kind.
+    """
+
+    kinds: tuple[type[BaseException], ...]
+    error: type[Error]
+    phrases: tuple[str, ...] = ()
+
+    def matches(self, exc: BaseException, lowered: str) -> bool:
+        if not isinstance(exc, self.kinds):
+            return False
+        return not self.phrases or any(phrase in lowered for phrase in self.phrases)
+
+
+# The one table of how Spanner's status codes, and the messages that refine
+# them, map to PEP 249 errors; the emulator and the service share it.
+_RULES: tuple[_Rule, ...] = (
+    _Rule((gexc.AlreadyExists,), IntegrityError),
+    _Rule((gexc.FailedPrecondition,), ProgrammingError, (_SCHEMA_NAME_CLASH,)),
+    _Rule((gexc.FailedPrecondition,), IntegrityError, _INTEGRITY_HINTS),
+    _Rule((gexc.FailedPrecondition,), DataError, _DATA_HINTS),
+    _Rule((gexc.FailedPrecondition,), ProgrammingError),
+    _Rule((gexc.OutOfRange,), IntegrityError, ("check constraint",)),
+    _Rule((gexc.OutOfRange,), DataError),
+    _Rule((gexc.InvalidArgument, gexc.NotFound, gexc.PermissionDenied), ProgrammingError),
+    _Rule((gexc.MethodNotImplemented,), NotSupportedError),
+    _Rule((gexc.InternalServerError,), InternalError),
+    _Rule(
+        (
+            gexc.ServiceUnavailable,
+            gexc.DeadlineExceeded,
+            gexc.ResourceExhausted,
+            gexc.Cancelled,
+            gexc.Unauthenticated,
+            TimeoutError,
+            # The client gave up retrying a transient failure; its message names the cause.
+            gexc.RetryError,
+        ),
+        OperationalError,
+    ),
+)
 # The first class that matches gives the hint; the groups do not overlap in google-auth.
 _AUTH_HINTS: tuple[tuple[type[Exception], str], ...] = (
     (
@@ -185,45 +241,42 @@ def translate_error(exc: BaseException) -> Error:
         return OperationalError(f"{message} ({hint})" if hint else message)
     if isinstance(exc, gexc.Aborted):
         return TransactionAbortedError(message, retry_delay=retry_delay_for(exc))
-    if isinstance(exc, gexc.AlreadyExists):
-        return IntegrityError(message)
-    if isinstance(exc, gexc.FailedPrecondition):
-        lowered = message.lower()
-        if _SCHEMA_NAME_CLASH in lowered:
-            return ProgrammingError(message)
-        if any(hint in lowered for hint in _INTEGRITY_HINTS):
-            return IntegrityError(message)
-        if any(hint in lowered for hint in _DATA_HINTS):
-            return DataError(message)
-        return ProgrammingError(message)
-    if isinstance(exc, gexc.OutOfRange):
-        if "check constraint" in message.lower():
-            return IntegrityError(message)
-        return DataError(message)
-    if isinstance(exc, gexc.InvalidArgument | gexc.NotFound | gexc.PermissionDenied):
-        return ProgrammingError(message)
-    if isinstance(exc, gexc.MethodNotImplemented):
-        return NotSupportedError(message)
-    if isinstance(exc, gexc.InternalServerError):
-        return InternalError(message)
-    if isinstance(
-        exc,
-        gexc.ServiceUnavailable
-        | gexc.DeadlineExceeded
-        | gexc.ResourceExhausted
-        | gexc.Cancelled
-        | gexc.Unauthenticated
-        | TimeoutError,
-    ):
-        return OperationalError(message)
-    if isinstance(exc, gexc.RetryError):
-        # The client gave up retrying a transient failure; its message names the cause.
-        return OperationalError(message)
+    lowered = message.lower()
+    rule = next((rule for rule in _RULES if rule.matches(exc, lowered)), None)
+    if rule is not None:
+        return rule.error(message)
     if isinstance(exc, gexc.GoogleAPICallError):
+        mapped = _from_operation_status(exc)
+        if mapped is not None:
+            return translate_error(mapped)
         return DatabaseError(message)
     if isinstance(exc, ValueError | TypeError):
         return ProgrammingError(message)
     return InterfaceError(message)
+
+
+def _from_operation_status(exc: gexc.GoogleAPICallError) -> gexc.GoogleAPICallError | None:
+    """Rebuild the typed exception of a failed long-running operation.
+
+    The operation of a schema update fails with a bare ``GoogleAPICallError``
+    that carries the ``google.rpc.Status`` in ``errors`` and no ``code``, so
+    the status code is the only thing that says what went wrong.
+
+    Args:
+        exc: The exception raised by ``operation.result()``.
+
+    Returns:
+        The exception ``google-api-core`` maps the status code to, or ``None``
+        when ``exc`` has a code of its own, carries no status or has an unmapped code.
+    """
+    if type(exc) is not gexc.GoogleAPICallError:
+        return None
+    for status in exc.errors or ():
+        code = getattr(status, "code", None)
+        if isinstance(code, int) and code != 0:
+            mapped = gexc.from_grpc_status(code, getattr(status, "message", "") or exc.message)
+            return None if type(mapped) is gexc.GoogleAPICallError else mapped
+    return None
 
 
 def retry_delay_for(exc: BaseException) -> float | None:

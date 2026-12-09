@@ -13,10 +13,13 @@ from __future__ import annotations
 import datetime as dt
 import decimal
 import json
+import math
 import uuid
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+
+from google.cloud.spanner_v1.data_types import JsonObject
 
 __all__ = [
     "MAX_COMMIT_BYTES",
@@ -29,7 +32,9 @@ __all__ = [
 MAX_MUTATIONS_PER_COMMIT = 80_000
 MAX_COMMIT_BYTES = 100 * 1024 * 1024
 
-_EIGHT_BYTE_TYPES = frozenset({int, float, dt.date, dt.datetime})
+# A timestamp is sent as RFC 3339 text: "2026-01-02T03:04:05.123456789Z".
+_TIMESTAMP_LENGTH = 30
+_DATE_LENGTH = 10
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +68,72 @@ class BatchLimits:
             raise ValueError("index_mutations_per_row cannot be negative")
 
 
+def _varint_size(number: int) -> int:
+    return max(1, (number.bit_length() + 6) // 7)
+
+
+def _framed(size: int) -> int:
+    """Size of a message of ``size`` bytes as a field: tag, length and body."""
+    return 1 + _varint_size(size) + size
+
+
+def _string_value(length: int) -> int:
+    return _framed(length)  # Value.string_value
+
+
+_FLOAT_ONLY = frozenset({float})
+
+
+def _all_finite_floats(values: Sequence[Any]) -> bool:
+    # Exact types and one sum: about 3x faster than isinstance() per element on
+    # a 768-float embedding, which matters because plan_batches runs on the
+    # event loop. A sum that overflows only sends the list to the slow path.
+    return _FLOAT_ONLY.issuperset(map(type, values)) and math.isfinite(sum(values))
+
+
+def _value_size(value: Any) -> int:
+    """Size of the protobuf ``Value`` that carries ``value`` in a mutation."""
+    if value is None or isinstance(value, bool):
+        return 2  # null_value or bool_value: tag and a one-byte varint
+    if isinstance(value, float):
+        if not math.isfinite(value):  # sent as text: NaN, Infinity or -Infinity
+            return _string_value(3 if math.isnan(value) else 8 + (value < 0))
+        return 9  # number_value: tag and a 64-bit double
+    if isinstance(value, int):
+        return _string_value(len(str(value)))  # INT64 travels as decimal text
+    if isinstance(value, str):
+        return _string_value(len(value.encode("utf-8")))
+    if isinstance(value, bytes | bytearray | memoryview):
+        return _string_value((len(value) + 2) // 3 * 4)  # base64 text
+    if isinstance(value, dt.datetime):
+        return _string_value(_TIMESTAMP_LENGTH)
+    if isinstance(value, dt.date):
+        return _string_value(_DATE_LENGTH)
+    if isinstance(value, decimal.Decimal | uuid.UUID):
+        return _string_value(len(str(value)))
+    if isinstance(value, JsonObject):  # may hold an array or a scalar
+        return _string_value(len((value.serialize() or "null").encode("utf-8")))
+    if isinstance(value, Mapping):
+        return _string_value(len(json.dumps(value, default=str).encode("utf-8")))
+    if isinstance(value, list | tuple):
+        if _all_finite_floats(value):
+            elements = 11 * len(value)  # an embedding: each element is a framed double
+        else:
+            elements = sum(_framed(_value_size(item)) for item in value)
+        return _framed(elements)  # list_value
+    tolist = getattr(value, "tolist", None)
+    if callable(tolist):  # a numpy array is sent as a list
+        dtype = getattr(value, "dtype", None)
+        if (
+            getattr(value, "ndim", None) == 1
+            and getattr(dtype, "kind", None) == "f"
+            and math.isfinite(float(value.sum()))
+        ):
+            return _framed(11 * int(value.size))
+        return _value_size(tolist())
+    return _string_value(len(str(value).encode("utf-8")))
+
+
 def estimate_size(value: Any) -> int:
     """Estimate the encoded size of a value in bytes.
 
@@ -70,30 +141,14 @@ def estimate_size(value: Any) -> int:
         value: A Python value about to be written.
 
     Returns:
-        An upper-bound estimate: the UTF-8 length of a string, the base64 size
-        of bytes, 8 bytes for fixed-size scalars, the sum of the elements for
-        arrays and the JSON text length for mappings.
+        The size of the value in a mutation: the protobuf ``Value`` that
+        carries it, with the tag and length that frame it in its row. Floats
+        take 11 bytes, so a 768-dimension ``FLOAT64`` embedding takes about
+        8.4 KB. Integers, timestamps, dates, numerics, UUIDs, bytes (as base64)
+        and JSON travel as text and take their text length plus 2 or 3 bytes.
+        Timestamps count as 30 characters, an upper bound.
     """
-    if value is None or isinstance(value, bool):
-        return 1
-    if isinstance(value, int | float | dt.date | dt.datetime):
-        return 8
-    if isinstance(value, str):
-        return len(value.encode("utf-8"))
-    if isinstance(value, bytes | bytearray | memoryview):
-        return len(value) * 4 // 3 + 4  # sent base64-encoded
-    if isinstance(value, decimal.Decimal | uuid.UUID):
-        return len(str(value))
-    if isinstance(value, Mapping):
-        return len(json.dumps(value, default=str))
-    if isinstance(value, list | tuple):
-        if _EIGHT_BYTE_TYPES.issuperset(map(type, value)):
-            return 8 * len(value) + 2  # an embedding: no need to size each element
-        return sum(estimate_size(item) for item in value) + 2
-    nbytes = getattr(value, "nbytes", None)
-    if isinstance(nbytes, int):
-        return nbytes
-    return len(str(value))
+    return _framed(_value_size(value))
 
 
 def plan_batches(

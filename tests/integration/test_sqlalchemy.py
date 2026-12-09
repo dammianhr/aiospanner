@@ -31,6 +31,7 @@ from sqlalchemy import (
     func,
     insert,
     inspect,
+    literal,
     select,
     text,
     update,
@@ -265,20 +266,26 @@ async def test_abort_without_retry_is_reported(engine: AsyncEngine) -> None:
     async with engine.begin() as conn:
         await conn.execute(insert(counters).values(name="x", value=0))
     errors: list[exc.OperationalError] = []
+
+    async def increment(conn) -> None:
+        try:
+            await conn.execute(update(counters).values(value=counters.c.value + 1))
+            await conn.commit()
+        except exc.OperationalError as error:
+            errors.append(error)
+            await conn.rollback()
+
     async with engine.connect() as first, engine.connect() as second:
-        await first.execute(update(counters).values(value=1))
-        try:
-            await second.execute(update(counters).values(value=2))
-            await second.commit()
-        except exc.OperationalError as error:
-            errors.append(error)
-            await second.rollback()
-        try:
-            await first.commit()
-        except exc.OperationalError as error:
-            errors.append(error)
-            await first.rollback()
-    assert errors  # the emulator aborts one of two concurrent writers
+        # Both read the row before either writes it, so the writes conflict;
+        # two blind writes would both commit on Cloud Spanner.
+        for conn in (first, second):
+            try:
+                await conn.scalar(select(counters.c.value))
+            except exc.OperationalError as error:
+                errors.append(error)
+                await conn.rollback()
+        await asyncio.gather(increment(first), increment(second))
+    assert errors
     assert all(isinstance(error.orig, TransactionAbortedError) for error in errors)
 
 
@@ -335,6 +342,10 @@ async def test_sequences_and_hints(engine: AsyncEngine) -> None:
         hinted = force_index(select(Post.title), Post.__table__, "ix_posts_title")
         hinted = statement_hint(hinted, "USE_ADDITIONAL_PARALLELISM=TRUE")
         assert (await conn.execute(hinted)).all() == []
+    # The emulator implements only some statement hints.
+    async with engine.connect() as conn:
+        with pytest.raises(exc.ProgrammingError, match="Unsupported hint"):
+            await conn.execute(statement_hint(select(Post.title), "OPTIMIZER_VERSION=7"))
 
 
 async def test_force_index_on_aliases(engine: AsyncEngine) -> None:
@@ -652,3 +663,84 @@ async def test_inspector_existence_checks_and_view_definition(engine: AsyncEngin
 
     assert (found["index"], found["no index"], found["sequence"]) == (True, False, False)
     assert "posts.id" in found["view"]
+
+
+async def test_drop_all_drops_tables_that_have_indexes(engine: AsyncEngine) -> None:
+    # Spanner refuses DROP TABLE while indexes exist: the dialect drops them first.
+    scratch = MetaData()
+    Table(
+        "scratch_indexed",
+        scratch,
+        Column("id", BigInteger, primary_key=True, autoincrement=False),
+        Column("code", String(10), unique=True),
+        Column("label", String(10)),
+        Index("scratch_indexed_by_label", "label"),
+    )
+    async with engine.begin() as conn:
+        await conn.run_sync(scratch.create_all)
+    async with engine.begin() as conn:
+        await conn.run_sync(scratch.drop_all)
+    async with engine.connect() as conn:
+        assert not await conn.run_sync(lambda sync: inspect(sync).has_table("scratch_indexed"))
+
+
+async def test_offset_without_limit(engine: AsyncEngine) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(insert(User), [{"name": f"o{i}"} for i in range(4)])
+        names = await conn.execute(select(User.name).order_by(User.name).offset(3))
+        assert names.scalars().all() == ["o3"]
+
+
+@pytest.mark.parametrize(
+    ("left", "right"), [(7, 2), (-7, 2), (7, -2), (-7, -2), (6, 3), (-6, 3), (0, 5)]
+)
+async def test_integer_floor_division_rounds_down_like_python(
+    engine: AsyncEngine, left: int, right: int
+) -> None:
+    async with engine.connect() as conn:
+        value = await conn.scalar(select(literal(left, BigInteger) // literal(right, BigInteger)))
+    assert value == left // right
+
+
+MIXED_CASE_SCHEMA = [
+    "CREATE TABLE Singers (SingerId INT64 NOT NULL, Name STRING(64)) PRIMARY KEY (SingerId)",
+    "CREATE INDEX SingersByName ON Singers (Name)",
+    """CREATE TABLE Albums (
+        AlbumId INT64 NOT NULL,
+        SingerId INT64,
+        CONSTRAINT FK_AlbumSinger FOREIGN KEY (SingerId) REFERENCES Singers (SingerId) NOT ENFORCED,
+    ) PRIMARY KEY (AlbumId)""",
+]
+
+
+async def test_reflection_ignores_the_case_of_names(spanner_database_factory) -> None:
+    path = await spanner_database_factory(MIXED_CASE_SCHEMA)
+    engine = create_async_engine(f"spanner+aiospanner:///{path}")
+    try:
+
+        def reflect(sync_conn):
+            insp = inspect(sync_conn)
+            reflected = MetaData()
+            albums = Table("albums", reflected, autoload_with=sync_conn)
+            return {
+                "has_table": insp.has_table("singers"),
+                "has_index": insp.has_index("SINGERS", "singersbyname"),
+                "columns": [c.name for c in albums.columns],
+                "fks": [
+                    fk.dialect_options["spanner"]["not_enforced"]
+                    for fk in albums.foreign_key_constraints
+                ],
+                "singers": sorted(reflected.tables),
+            }
+
+        async with engine.connect() as conn:
+            info = await conn.run_sync(reflect)
+    finally:
+        await engine.dispose()
+        await spanner_database_factory.drop(path)
+
+    assert info["has_table"] is True
+    assert info["has_index"] is True
+    assert info["columns"] == ["AlbumId", "SingerId"]
+    assert info["fks"] == [True]
+    assert info["singers"] == ["Singers", "albums"]

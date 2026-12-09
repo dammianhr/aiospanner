@@ -1,7 +1,10 @@
 """The PostgreSQL-dialect SQLAlchemy dialect against a PostgreSQL emulator database.
 
-Vector indexes (``USING scann``) and the ``spanner.approx_*`` functions are not
-accepted by the emulator, so those are covered by compile tests only.
+The emulator accepts vector indexes (``USING scann``) and the ``spanner.approx_*``
+functions since version 1.5.60. It does not enforce the rules of an approximate
+search and answers one with an exact search, so these tests show that the SQL
+of the dialect runs, not that an index serves the query: recall and the query
+rules are checked on real Spanner in ``tests/cloud/test_cloud_postgresql.py``.
 """
 
 import datetime as dt
@@ -13,6 +16,7 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import (
     JSON,
+    REAL,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -47,10 +51,18 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, selectinload
 
-from aiospanner.sqlalchemy import ARRAY, FLOAT32, Vector, force_index
-from aiospanner.sqlalchemy.vector import cosine_distance, euclidean_distance
+from aiospanner.sqlalchemy import ARRAY, FLOAT32, Vector, force_index, statement_hint
+from aiospanner.sqlalchemy.vector import (
+    approx_cosine_distance,
+    approx_dot_product,
+    approx_euclidean_distance,
+    cosine_distance,
+    euclidean_distance,
+)
 
 pytestmark = pytest.mark.integration
+
+NEIGHBORS_INDEX = "ix_neighbors_embedding"
 
 
 class Base(DeclarativeBase):
@@ -118,6 +130,33 @@ events = Table(
 )
 
 
+measures = Table(
+    "measures",
+    Base.metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=False),
+    Column("r", REAL),
+)
+
+# In its own MetaData: only the vector index tests create it.
+vector_metadata = MetaData()
+neighbors = Table(
+    "neighbors",
+    vector_metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=False),
+    Column("note", String(20)),
+    Column("embedding", Vector(3), nullable=False),
+    Index(
+        NEIGHBORS_INDEX,
+        "embedding",
+        spanner_vector=True,
+        spanner_distance_type="COSINE",
+        spanner_tree_depth=2,
+        spanner_num_leaves=4,
+        spanner_storing=["note"],
+    ),
+)
+
+
 @pytest_asyncio.fixture(params=["native", "threaded"])
 async def engine(
     request: pytest.FixtureRequest, spanner_pg_database_path
@@ -176,6 +215,15 @@ async def test_orm_round_trip(sessions: async_sessionmaker[AsyncSession]) -> Non
         await session.delete(user)
     async with sessions() as session:
         assert await session.scalar(select(func.count()).select_from(Post)) == 0
+
+
+async def test_real_column_compares_with_its_own_precision(engine: AsyncEngine) -> None:
+    # `real` is a 4-byte float: a FLOAT64 parameter would widen the column and
+    # 0.1 would match no row.
+    async with engine.begin() as conn:
+        await conn.execute(insert(measures), [{"id": 1, "r": 0.1}])
+        found = await conn.execute(select(measures.c.id).where(measures.c.r == 0.1))
+        assert found.scalars().all() == [1]
 
 
 async def test_multi_row_insert_types_every_parameter(engine: AsyncEngine) -> None:
@@ -262,14 +310,20 @@ async def test_sequence_and_identity(engine: AsyncEngine) -> None:
 
 
 async def test_force_index_and_statement_hint(engine: AsyncEngine) -> None:
+    posts = Post.__table__
     async with engine.begin() as conn:
         user = (await conn.execute(insert(User).returning(User.id), {"name": "u"})).scalar_one()
         await conn.execute(insert(Post), {"user_id": user, "title": "t", "body": "b"})
-        posts = Post.__table__
         statement = force_index(select(posts.c.title, posts.c.body), posts, "ix_posts_title")
         assert (await conn.execute(statement)).all() == [("t", "b")]
         base = force_index(select(posts.c.title), posts, "_BASE_TABLE")
         assert (await conn.execute(base)).all() == [("t",)]
+        hinted = statement_hint(select(posts.c.title), "USE_ADDITIONAL_PARALLELISM=TRUE")
+        assert (await conn.execute(hinted)).all() == [("t",)]
+    # The emulator implements only some statement hints.
+    async with engine.connect() as conn:
+        with pytest.raises(exc.ProgrammingError, match="Unsupported hint"):
+            await conn.execute(statement_hint(select(posts.c.title), "OPTIMIZER_VERSION=7"))
 
 
 async def test_exact_vector_search(engine: AsyncEngine) -> None:
@@ -293,6 +347,78 @@ async def test_exact_vector_search(engine: AsyncEngine) -> None:
         assert distance == pytest.approx(2**0.5, rel=1e-5)
 
 
+async def test_vector_index_is_created_reflected_and_dropped(engine: AsyncEngine) -> None:
+    def reflect(sync_conn) -> tuple[list, list]:
+        return (
+            sync_conn.dialect.get_vector_indexes(sync_conn, "neighbors"),
+            inspect(sync_conn).get_indexes("neighbors"),
+        )
+
+    async with engine.begin() as conn:
+        await conn.run_sync(vector_metadata.create_all)
+    # INFORMATION_SCHEMA queries cannot run in a read-write transaction: use single-use reads.
+    async with engine.execution_options(isolation_level="AUTOCOMMIT").connect() as conn:
+        kinds = (
+            await conn.execute(
+                text(
+                    "SELECT index_type, index_state FROM information_schema.indexes "
+                    "WHERE index_name = :name"
+                ),
+                {"name": NEIGHBORS_INDEX},
+            )
+        ).all()
+        vector_indexes, indexes = await conn.run_sync(reflect)
+
+    assert kinds == [("ScaNN", "READ_WRITE")]
+    assert vector_indexes == [
+        {"name": NEIGHBORS_INDEX, "column_names": ["embedding"], "storing": ["note"]}
+    ]
+    assert indexes == []  # a vector index is not one of the table's ordinary indexes
+
+    (index,) = neighbors.indexes
+    async with engine.begin() as conn:
+        await conn.run_sync(index.drop)
+    async with engine.execution_options(isolation_level="AUTOCOMMIT").connect() as conn:
+        assert await conn.run_sync(reflect) == ([], [])
+
+
+@pytest.mark.parametrize(
+    ("approx_distance", "nearest"),
+    [
+        (approx_cosine_distance, [1, 3]),
+        (approx_euclidean_distance, [1, 3]),
+        (approx_dot_product, [2, 3]),  # ascending: the smallest product first
+    ],
+)
+async def test_approximate_vector_search(engine: AsyncEngine, approx_distance, nearest) -> None:
+    query = [1.0, 0.0, 0.0]
+    statement = force_index(
+        select(neighbors.c.id)
+        .order_by(approx_distance(neighbors.c.embedding, query, num_leaves_to_search=4))
+        .limit(2),
+        neighbors,
+        NEIGHBORS_INDEX,
+    )
+    async with engine.begin() as conn:
+        await conn.run_sync(vector_metadata.create_all)
+        await conn.execute(
+            insert(neighbors),
+            [
+                {"id": 1, "note": "x", "embedding": [1.0, 0.0, 0.0]},
+                {"id": 2, "note": "y", "embedding": [0.0, 1.0, 0.0]},
+                {"id": 3, "note": "z", "embedding": [0.9, 0.1, 0.0]},
+            ],
+        )
+    async with engine.connect() as conn:
+        assert (await conn.scalars(statement)).all() == nearest
+        distance = await conn.scalar(
+            select(
+                approx_cosine_distance(neighbors.c.embedding, query, num_leaves_to_search=4)
+            ).where(neighbors.c.id == 3)
+        )
+    assert distance == pytest.approx(1 - 0.9 / 0.82**0.5, rel=1e-4)
+
+
 async def test_reflection_round_trip(engine: AsyncEngine) -> None:
     def reflect(sync_conn):
         reflected = MetaData()
@@ -303,7 +429,7 @@ async def test_reflection_round_trip(engine: AsyncEngine) -> None:
     async with engine.connect() as conn:
         reflected, sequences, names = await conn.run_sync(reflect)
 
-    assert sorted(names) == ["counters", "events", "posts", "tickets", "users"]
+    assert sorted(names) == ["counters", "events", "measures", "posts", "tickets", "users"]
     assert sequences == ["ticket_seq"]
     users = reflected.tables["users"]
     assert [c.name for c in users.primary_key] == ["id"]

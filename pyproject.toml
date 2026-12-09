@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aiospanner"
-version = "0.1.0.dev3"
+version = "0.1.0"
 description = "Unofficial async Cloud Spanner toolkit: SQLAlchemy 2.1 asyncio dialect for GoogleSQL and PostgreSQL databases, async DB-API, vector search and a data API for mutations, BatchWrite and partitioned DML."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -81,7 +81,7 @@ default-groups = ["dev"]
 packages = ["src/aiospanner"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/aiospanner", "tests", "docs_src", "examples", "README.md", "CHANGELOG.md", "LICENSE", "SECURITY.md", "CONTRIBUTING.md", "ARCHITECTURE.md"]
+include = ["src/aiospanner", "tests", "docs_src", "examples", "docs/reference/compatibility.md", "docker/compose.yml", "README.md", "CHANGELOG.md", "LICENSE", "SECURITY.md", "CONTRIBUTING.md", "ARCHITECTURE.md"]
 
 [tool.ruff]
 line-length = 100

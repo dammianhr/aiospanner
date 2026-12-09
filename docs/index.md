@@ -15,7 +15,7 @@ aiospanner is an independent, unofficial project. It is not affiliated with, end
 aiospanner lets you use [Cloud Spanner](https://cloud.google.com/spanner) from asyncio code the same way you use PostgreSQL or MySQL with SQLAlchemy: `create_async_engine`, `AsyncSession`, the ORM, Core and reflection. Next to the dialect, it gives you what SQL is a poor fit for in Spanner: mutations split under the commit limits, `BatchWrite`, partitioned DML and schema changes. It also adds the parts Spanner apps need and other libraries leave to you: vector search, transaction retries and emulator fixtures for pytest.
 
 !!! warning "Status: experimental"
-    Pre-release builds are published on [TestPyPI](https://test.pypi.org/project/aiospanner/), and the API can change between them. aiospanner has no FastAPI or Alembic integration. The [web app chapter](tutorial/web-app.md) shows the plain FastAPI pattern.
+    Releases are published on [PyPI](https://pypi.org/project/aiospanner/). While the version is `0.x`, the API can change between minor releases. aiospanner has no FastAPI or Alembic integration. The [web app chapter](tutorial/web-app.md) shows the plain FastAPI pattern.
 
 ## Requirements
 
@@ -24,13 +24,11 @@ aiospanner lets you use [Cloud Spanner](https://cloud.google.com/spanner) from a
 
 ## Install
 
-Install the pre-release from TestPyPI:
+Install it from PyPI:
 
 ```bash
-pip install --pre --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ aiospanner
+pip install aiospanner
 ```
-
-`--pre` selects the latest pre-release. The extra index is needed because the dependencies, such as `google-cloud-spanner` and `sqlalchemy`, are on PyPI, not TestPyPI.
 
 | Extra | Installs | Use it for |
 |---|---|---|

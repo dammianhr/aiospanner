@@ -16,3 +16,11 @@ updates:
     groups:
       dev-dependencies:
         patterns: ["*"]
+  # Bumps the emulator image of docker/compose.yml only. Update the same image
+  # in .github/workflows/ci.yml and docs/reference/compatibility.md in that pull
+  # request: tests/docs/test_compatibility_page.py fails until they match.
+  - package-ecosystem: docker-compose
+    directory: /docker
+    target-branch: develop
+    schedule:
+      interval: weekly

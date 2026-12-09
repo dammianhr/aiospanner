@@ -31,6 +31,8 @@ from typing import Any, cast
 from google.cloud.spanner_v1 import JsonObject, TypeAnnotationCode, TypeCode, param_types
 from google.cloud.spanner_v1.types import Type
 
+from aiospanner.errors import DataError
+
 __all__ = [
     "infer_param_type",
     "postgresql_param_type",
@@ -162,6 +164,8 @@ def to_spanner_value(value: Any, spanner_type: Type | None = None) -> Any:
         return JsonObject(value)
     if isinstance(value, bytes | bytearray | memoryview):
         return base64.b64encode(bytes(value))
+    if isinstance(value, JsonObject):
+        return value  # may hold an array, which dict() would turn into an object
     if isinstance(value, Mapping):
         return JsonObject(dict(value))
     if isinstance(value, dt.datetime) and value.tzinfo is None:
@@ -199,6 +203,8 @@ def _coerce_number(value: Any, code: TypeCode | None, exact: bool = False) -> An
     all the digits of its shortest representation instead of being rounded.
     """
     kind = type(value)
+    if kind is decimal.Decimal and not exact and code in (None, TypeCode.NUMERIC):
+        return _check_numeric(value)
     if kind is int and code in _FLOAT_CODES:
         return float(value)
     if kind is float and code == TypeCode.NUMERIC:
@@ -221,11 +227,48 @@ def _coerce_numbers(
         A new list. Without anything to convert it is a plain copy, the fast
         path for embeddings.
     """
-    if (element_code in _FLOAT_CODES and int in kinds) or (
-        element_code == TypeCode.NUMERIC and float in kinds
+    if (
+        (element_code in _FLOAT_CODES and int in kinds)
+        or (element_code == TypeCode.NUMERIC and float in kinds)
+        or (decimal.Decimal in kinds and not exact and element_code in (None, TypeCode.NUMERIC))
     ):
         return [_coerce_number(item, element_code, exact) for item in values]
     return list(values)
+
+
+def _check_numeric(value: decimal.Decimal) -> decimal.Decimal:
+    """Return a ``Decimal`` that a ``NUMERIC`` parameter accepts, or raise.
+
+    The client rejects a ``Decimal`` with more than 9 decimals and one that is
+    not finite with a bare ``ValueError`` or ``TypeError``. Trailing zeros do
+    not count: ``1.5000000000`` is ``1.500000000``.
+
+    Args:
+        value: The ``Decimal`` bound to a ``NUMERIC`` parameter.
+
+    Returns:
+        ``value``, or the same number with 9 decimals when only trailing zeros
+        exceeded the scale.
+
+    Raises:
+        DataError: If ``value`` is ``NaN`` or infinite, or has more than 9
+            significant decimals.
+    """
+    if not value.is_finite():
+        raise DataError(f"NUMERIC has no value for {value}")
+    sign, digits, exponent = value.as_tuple()
+    if isinstance(exponent, int) and exponent < -_NUMERIC_SCALE:
+        # Drop the excess digits only if they are zeros, rebuilding the tuple so that
+        # no context precision rounds the value and the notation stays positional.
+        excess = -_NUMERIC_SCALE - exponent
+        kept, dropped = digits[:-excess], digits[-excess:]
+        if any(dropped):
+            raise DataError(
+                f"NUMERIC keeps {_NUMERIC_SCALE} decimals and {value} has more: "
+                "round the Decimal first"
+            )
+        return decimal.Decimal((sign, kept or (0,), -_NUMERIC_SCALE))
+    return value
 
 
 def _float_to_numeric(value: float, exact: bool = False) -> decimal.Decimal | float:
@@ -293,8 +336,10 @@ def value_normalizer(spanner_type: Type | None) -> Callable[[Any], Any] | None:
 
     Returns:
         A function for ``BYTES`` (base64 to ``bytes``), ``JSON`` (to plain Python
-        objects) and ``ARRAY`` (to ``list``, converting the elements that need
-        it). ``None`` for types the client already returns as plain values.
+        objects), ``ARRAY`` (to ``list``, converting the elements that need it)
+        and ``STRUCT`` (a list of field values, converting the fields that need
+        it, as in ``ARRAY<STRUCT<...>>`` results). ``None`` for types the client
+        already returns as plain values.
     """
     if spanner_type is None:
         return None
@@ -312,6 +357,20 @@ def value_normalizer(spanner_type: Type | None) -> Callable[[Any], Any] | None:
             return None if value is None else [convert(item) for item in value]
 
         return _array_value
+    if code == TypeCode.STRUCT:
+        fields = [value_normalizer(field.type_) for field in spanner_type.struct_type.fields]
+        if not any(fields):
+            return None
+
+        def _struct_value(value: Any) -> Any:
+            if value is None:
+                return None
+            return [
+                item if convert is None else convert(item)
+                for item, convert in zip(value, fields, strict=False)
+            ]
+
+        return _struct_value
     return None
 
 

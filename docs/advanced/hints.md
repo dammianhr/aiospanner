@@ -58,7 +58,8 @@ WHERE singers.name >= @name_1
 
 - The index name is quoted like any other identifier, so a reserved word such as `order` becomes `` `order` `` and cannot change the statement.
 - Pass `"_BASE_TABLE"` to make Spanner scan the table instead of an index.
-- An index that does not exist fails when the statement runs, with `sqlalchemy.exc.ProgrammingError` and the message `does not have a secondary index called ...`. An empty name raises `sqlalchemy.exc.ArgumentError` when you build the statement.
+- An index that does not exist fails when the statement runs, with `sqlalchemy.exc.ProgrammingError` and the message `does not have a secondary index called ...`. A name that is not a Spanner name (a letter followed by up to 127 letters, digits or underscores) raises `sqlalchemy.exc.ArgumentError` when you build the statement. That rules out the characters that would end a hint, such as a comma, `}` or `*/`.
+- To give a table more hints than the index, write them with SQLAlchemy's `with_hint()`: `select(t).with_hint(t, "FORCE_INDEX=ix,GROUPBY_SCAN_OPTIMIZATION=TRUE", "spanner")`. Write the index name bare: it is quoted as above, a name you already put in quotes is kept, and the other hints are sent as written. Never build this text from untrusted input.
 
 Approximate nearest neighbor searches need `force_index` to name the vector index; see the tutorial's [vector index chapter](../tutorial/vector-indexes.md).
 
@@ -81,6 +82,8 @@ FROM singers
 ```
 
 The helper sends the hint text as you wrote it: it accepts any hint and checks none, and Spanner rejects an unknown or malformed hint when the statement runs. See [Query syntax: statement hints](https://cloud.google.com/spanner/docs/reference/standard-sql/query-syntax#statement_hints) for the hints Spanner accepts.
+
+The emulator implements only some of them. It accepts `USE_ADDITIONAL_PARALLELISM`, `SCAN_METHOD` and `LOCK_SCANNED_RANGES`, and fails others, such as the `OPTIMIZER_VERSION` of the example above, with `sqlalchemy.exc.ProgrammingError` and the message `Unsupported hint`. It does the same on PostgreSQL-dialect databases.
 
 !!! warning "Never build a hint from untrusted input"
     `statement_hint` inserts the hint into the SQL as written, without quoting or parameters, like SQLAlchemy's `with_statement_hint()`. Use fixed hint strings in your code; never build one from user input. [SECURITY.md](https://github.com/dammianhr/aiospanner/blob/main/SECURITY.md) lists every API that takes SQL as written.

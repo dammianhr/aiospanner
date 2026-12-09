@@ -355,6 +355,7 @@ class Database:
         limits: BatchLimits | None = None,
         concurrency: int = 1,
         options: TransactionOptions | None = None,
+        column_types: Mapping[str, Type] | None = None,
     ) -> WriteResult:
         """Write rows with mutations, split into commits that fit Spanner's limits.
 
@@ -369,6 +370,10 @@ class Database:
                 table has secondary indexes.
             concurrency: Commits in flight at once.
             options: Tag, priority and commit options for every commit.
+            column_types: Spanner types of some or all columns, by name, as in
+                :class:`~aiospanner.Mutation`. Declare them for ``FLOAT64``
+                columns written from ``int`` values and ``NUMERIC`` columns
+                written from ``float`` values.
 
         Returns:
             Rows written, commits used and their timestamps.
@@ -399,7 +404,10 @@ class Database:
             raise ValueError(
                 f"{len(rows)} rows need {len(batches)} commits; atomic=True allows only one"
             )
-        mutations = [Mutation(kind, table, tuple(columns), batch) for batch in batches]
+        mutations = [
+            Mutation(kind, table, tuple(columns), batch, column_types=column_types)
+            for batch in batches
+        ]
         return await self._commit_each(mutations, [len(b) for b in batches], concurrency, options)
 
     async def delete(
@@ -519,6 +527,9 @@ class Database:
         Raises:
             DatabaseError: If ``raise_on_error`` and a group failed. The message
                 lists the failed group indexes.
+            Error: If the response stream breaks. Its ``partial_batch_results``
+                holds the responses received before the failure, which say what
+                was committed, or ``None`` if none had arrived.
         """
         results = await self._backend.batch_write(groups, options)
         failed = [r for r in results if not r.ok]
@@ -550,11 +561,20 @@ class Database:
         """
         return await self._backend.execute_partitioned_dml(sql, params, param_types)
 
-    async def update_ddl(self, statements: Sequence[str]) -> None:
+    async def update_ddl(self, statements: Sequence[str], *, timeout: float | None = None) -> None:
         """Apply schema statements in one operation and wait for it.
 
         Args:
             statements: DDL statements. Spanner applies them in order; a failure
                 leaves the earlier ones applied.
+            timeout: Seconds to wait for the operation. ``None`` waits until it
+                ends.
+
+        Raises:
+            aiospanner.errors.OperationalError: If the wait times out. The
+                schema change keeps running on Spanner and may still finish.
         """
-        await self._backend.update_ddl(statements)
+        if timeout is None:
+            await self._backend.update_ddl(statements)
+        else:
+            await self._backend.update_ddl(statements, timeout=timeout)

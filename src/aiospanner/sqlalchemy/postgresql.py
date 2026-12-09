@@ -48,7 +48,7 @@ from sqlalchemy.sql import compiler
 from sqlalchemy.sql.elements import BindParameter
 
 from aiospanner.sqlalchemy import types as spanner_types
-from aiospanner.sqlalchemy.compiler import SpannerDDLCompiler, quote_force_index
+from aiospanner.sqlalchemy.compiler import SpannerDDLCompiler, for_update_text, quote_force_index
 from aiospanner.sqlalchemy.dialect import (
     AsyncAdaptSpannerDbapi,
     SpannerDialect,
@@ -308,8 +308,13 @@ class SpannerPGSQLCompiler(PGCompiler):
         return text
 
     def for_update_clause(self, select: Any, **kw: Any) -> str:
-        """Render ``FOR UPDATE``; Spanner has no ``NOWAIT``, ``SKIP LOCKED`` or ``OF``."""
-        return " FOR UPDATE"
+        """Render ``FOR UPDATE``; Spanner has no ``NOWAIT``, ``SKIP LOCKED`` or ``OF``.
+
+        Raises:
+            sqlalchemy.exc.CompileError: If the statement asks for an option Spanner
+                does not have.
+        """
+        return for_update_text(select)
 
     def visit_delete(self, delete_stmt: Any, **kw: Any) -> str:
         """Add ``WHERE true`` to an unfiltered DELETE."""
@@ -609,6 +614,10 @@ class SpannerPGDialect(SpannerDialect):
     execution_ctx_cls = SpannerPGExecutionContext
     colspecs = {  # noqa: RUF012 - SQLAlchemy reads it as a class attribute
         **spanner_types.colspecs,
+        # REAL is a 4-byte float in PostgreSQL (FLOAT64 in GoogleSQL): binding
+        # it as FLOAT64 compares a widened column with a double, so `r = 0.1`
+        # matches no row.
+        sqltypes.REAL: spanner_types._Float32,
         sqltypes.Numeric: _PGNumeric,
         sqltypes.JSON: _PGJSON,
         sqltypes.ARRAY: _PGArray,
@@ -629,6 +638,7 @@ class SpannerPGDialect(SpannerDialect):
     _vector_index_type = "ScaNN"
     _not_managed = "i.SPANNER_IS_MANAGED = 'NO'"
     _sequence_schema, _sequence_name = "SEQUENCE_SCHEMA", "SEQUENCE_NAME"
+    _names_ignore_case = False  # unquoted names are folded at creation; quoted ones are exact
 
     @staticmethod
     def _in_names(column: str, parameter: str = "names") -> str:
