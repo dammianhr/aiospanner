@@ -16,9 +16,9 @@ This page lists what the dialect does not support, the Spanner behaviors that di
 | Server-side cursors: `AsyncConnection.stream()`, `AsyncSession.stream()` | `InvalidRequestError`; every result is fetched at once | `Database.stream` from the [data API](data-api.md#stream-a-large-result), or `LIMIT` with keyset pagination |
 | Change stream queries | `NotSupportedError` | None |
 
-## Integrations aiospanner does not have
+## Integrations
 
-aiospanner has no FastAPI dependencies; the `fastapi` extra only installs FastAPI so that you can run the example app. For FastAPI, create the engine in the app's lifespan, as the tutorial's [web app chapter](../tutorial/web-app.md) shows. Alembic is supported: see [Migrations with Alembic](alembic.md), which also lists the operations Spanner cannot do.
+Beyond the dialect: `aiospanner.fastapi` covers the lifespan, the session dependencies and the error handlers; it reads no settings, creates no tables and adds no routes or middleware, as [FastAPI integration](fastapi.md) explains. Alembic is supported: see [Migrations with Alembic](alembic.md), which also lists the operations Spanner cannot do.
 
 ## Spanner behaviors that surprise
 

@@ -1,6 +1,6 @@
 # FastAPI example
 
-A FastAPI app on the aiospanner SQLAlchemy dialect and data API. aiospanner has no FastAPI integration, so this shows the plain pattern: one `AsyncEngine` created in the lifespan, one `AsyncSession` per request through a dependency, and `run_transaction` for work that Spanner may abort. On top of that it maps database errors to HTTP status codes, pages with keyset pagination and loads rows in bulk with the data API.
+A FastAPI app on the aiospanner SQLAlchemy dialect and data API. It uses [`aiospanner.fastapi`](https://dammianhr.github.io/aiospanner/advanced/fastapi/) for the lifespan, the session dependencies and the mapping of database errors to HTTP status codes, and adds its own settings, tables and routes: `run_transaction` for work that Spanner may abort, keyset pagination and bulk loading with the data API.
 
 | Route | What it shows |
 |---|---|
@@ -23,8 +23,8 @@ Exception handlers map the errors of aiospanner to a status code. The handler fo
 | `OperationalError`, including an abort that outlasts `run_transaction` | 503 with `Retry-After` | the database is unavailable or the counter is too contended |
 | no connection free in the pool (`sqlalchemy.exc.TimeoutError`) | 503 with `Retry-After` | the app is overloaded |
 | `DataError` | 422 | `POST /counters/{name}/incr` with a name longer than its `STRING(64)` column |
-| `ProgrammingError` | 400, logged | `POST /items` with a float that does not fit `FLOAT32` |
-| `ProgrammingError` caused by a missing table or a denied permission | 500, logged | the service is misconfigured, not the request |
+| `ProgrammingError` | 400, logged | `POST /items` with a float that does not fit `FLOAT32`; the app asks for 400 because its statements are fixed |
+| `ProgrammingError` caused by a missing database or a denied permission | 500, logged | the service is misconfigured, not the request |
 | any other `aiospanner.Error` | 500, logged | |
 
 FastAPI answers 422 for a body, vector or cursor that does not validate, and the app answers 422 for a `limit` above `APP_PAGE_SIZE_MAX` and 413 when `POST /items/batch` gets more than `APP_BATCH_MAX_ITEMS` items. Put a limit on the request body in the server or the proxy too: the app parses a body before it counts the items.

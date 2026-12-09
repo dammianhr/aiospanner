@@ -11,10 +11,11 @@ requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "aiospanner contributors" }]
-keywords = ["spanner", "cloud-spanner", "sqlalchemy", "alembic", "asyncio", "dbapi", "postgresql", "vector-search"]
+keywords = ["spanner", "cloud-spanner", "sqlalchemy", "alembic", "fastapi", "asyncio", "dbapi", "postgresql", "vector-search"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Framework :: AsyncIO",
+    "Framework :: FastAPI",
     "Framework :: Pytest",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",

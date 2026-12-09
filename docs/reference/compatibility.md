@@ -13,7 +13,7 @@ aiospanner is experimental. Releases are published on [PyPI](https://pypi.org/pr
 | Spanner client | `google-cloud-spanner>=3.71,<4` | Installed with aiospanner |
 | Spanner emulator | 1.5.60 | The version the tests run against; see below |
 | Alembic, for migrations | `alembic>=1.18,<2` | The `alembic` extra installs it; the tests passed on 1.18.0 and 1.20.1, and CI runs the locked 1.20.1 |
-| FastAPI, for `examples/fastapi` | `fastapi>=0.162,<1` | The `fastapi` extra installs it |
+| FastAPI, for `aiospanner.fastapi` and `examples/fastapi` | `fastapi>=0.162,<1` | The `fastapi` extra installs it |
 | numpy, for `Vector` | `numpy>=2.0` | The `numpy` extra installs it |
 | pytest and pytest-asyncio, for the plugin | `pytest>=9.2`, `pytest-asyncio>=1.4.1` | The `testing` extra installs them |
 

@@ -15,7 +15,7 @@ aiospanner is an independent, unofficial project. It is not affiliated with, end
 aiospanner lets you use [Cloud Spanner](https://cloud.google.com/spanner) from asyncio code the same way you use PostgreSQL or MySQL with SQLAlchemy: `create_async_engine`, `AsyncSession`, the ORM, Core and reflection. Next to the dialect, it gives you what SQL is a poor fit for in Spanner: mutations split under the commit limits, `BatchWrite`, partitioned DML and schema changes. It also adds the parts Spanner apps need and other libraries leave to you: vector search, transaction retries and emulator fixtures for pytest.
 
 !!! warning "Status: experimental"
-    Releases are published on [PyPI](https://pypi.org/project/aiospanner/). While the version is `0.x`, the API can change between minor releases. aiospanner has no FastAPI integration; the [web app chapter](tutorial/web-app.md) shows the plain pattern. [Alembic migrations](advanced/alembic.md) work on both dialects.
+    Releases are published on [PyPI](https://pypi.org/project/aiospanner/). While the version is `0.x`, the API can change between minor releases. [Alembic migrations](advanced/alembic.md) work on both dialects, and [`aiospanner.fastapi`](advanced/fastapi.md) gives a FastAPI app its lifespan, sessions and error handlers.
 
 ## Requirements
 
@@ -35,7 +35,7 @@ pip install aiospanner
 | `numpy` | numpy | numpy arrays as vectors and query parameters |
 | `testing` | pytest, pytest-asyncio | The pytest plugin in `aiospanner.testing` |
 | `alembic` | Alembic | [Migrations](advanced/alembic.md) on both dialects |
-| `fastapi` | FastAPI | Running the [web app example](tutorial/web-app.md); aiospanner has no FastAPI integration |
+| `fastapi` | FastAPI | The [FastAPI integration](advanced/fastapi.md) and the [web app example](tutorial/web-app.md) |
 
 Install extras as `"aiospanner[numpy,testing]"`.
 

@@ -15,10 +15,13 @@ from typing import Any
 
 import pytest
 import sqlalchemy as sa
+from fastapi import FastAPI
 from google.api_core import exceptions as gexc
 from sqlalchemy import exc as sa_exc
 
 import aiospanner
+import aiospanner.fastapi
+import aiospanner.fastapi.lifespan
 from aiospanner.testing import create_database, drop_database
 
 pytest.importorskip("fastapi")
@@ -183,8 +186,10 @@ async def exercise_errors(client: Any, module: ModuleType, monkeypatch: pytest.M
     assert busy.status_code == 503
     assert busy.headers["retry-after"] == "3"
 
-    missing_table = with_cause(aiospanner.ProgrammingError("no table"), gexc.NotFound("x"))
-    await fail_unit(sa_exc.DBAPIError("SELECT", None, missing_table))
+    missing_database = with_cause(
+        aiospanner.ProgrammingError("no database"), gexc.NotFound("Database not found")
+    )
+    await fail_unit(sa_exc.DBAPIError("SELECT", None, missing_database))
     assert (await client.post("/counters/hits/incr")).status_code == 500
     await fail_unit(sa_exc.TimeoutError("QueuePool limit reached"))
     pool = await client.post("/counters/hits/incr")
@@ -193,17 +198,17 @@ async def exercise_errors(client: Any, module: ModuleType, monkeypatch: pytest.M
 
 def app_db(module: ModuleType) -> Any:
     """The Database the lifespan opened."""
-    return module.app.state.db
+    return module.app.state.spanner.database
 
 
+@pytest.mark.integration
 async def test_read_only_sessions_do_not_write(monkeypatch: pytest.MonkeyPatch) -> None:
-    pytest.importorskip("fastapi")
     module = load_app()
     database = await create_database()
     monkeypatch.setenv("DATABASE_PATH", str(database))
     try:
         async with module.app.router.lifespan_context(module.app):
-            readers, sessions = module.app.state.readers, module.app.state.sessions
+            readers, sessions = module.app.state.spanner.readers, module.app.state.spanner.sessions
             async with readers() as reader:
                 with pytest.raises(sa_exc.ProgrammingError, match="read-only"):
                     await reader.execute(
@@ -219,6 +224,7 @@ async def test_read_only_sessions_do_not_write(monkeypatch: pytest.MonkeyPatch) 
         await drop_database(database)
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize("fail_at", ["create_all", "engine"])
 async def test_lifespan_closes_the_database_when_startup_fails(
     fail_at: str, monkeypatch: pytest.MonkeyPatch
@@ -239,7 +245,7 @@ async def test_lifespan_closes_the_database_when_startup_fails(
         def broken(*args: Any, **kwargs: Any) -> None:
             raise sa_exc.ArgumentError("bad url")
 
-        monkeypatch.setattr(module, "create_async_engine", broken)
+        monkeypatch.setattr(aiospanner.fastapi.lifespan, "create_async_engine", broken)
     else:
 
         def broken_create_all(*args: Any, **kwargs: Any) -> None:
@@ -256,11 +262,18 @@ async def test_lifespan_closes_the_database_when_startup_fails(
 
 
 class Request:
-    """The handler does not read the request."""
+    """The handler reads the method and the path of the request, for its log line."""
+
+    method = "GET"
+
+    class url:
+        path = "/items"
 
 
 async def call_handler(module: ModuleType, error: Exception) -> Any:
-    return await module.database_error_handler(Request(), error)
+    app = FastAPI()
+    aiospanner.fastapi.register_error_handlers(app, programming_error_status=400)
+    return await app.exception_handlers[aiospanner.Error](Request(), error)
 
 
 def wrapped(error: aiospanner.Error) -> sa_exc.DBAPIError:
@@ -285,7 +298,13 @@ def with_cause(error: aiospanner.Error, cause: Exception) -> aiospanner.Error:
             400,
         ),
         # A rejected statement of the service itself is a 500, not a fault of the client.
-        (with_cause(aiospanner.ProgrammingError("spanner-secret-6"), gexc.NotFound("x")), 500),
+        (
+            with_cause(
+                aiospanner.ProgrammingError("spanner-secret-6"), gexc.NotFound("Database not found")
+            ),
+            500,
+        ),
+        (with_cause(aiospanner.ProgrammingError("spanner-secret-11"), gexc.NotFound("Row 1")), 404),
         (
             with_cause(aiospanner.ProgrammingError("spanner-secret-7"), gexc.PermissionDenied("x")),
             500,

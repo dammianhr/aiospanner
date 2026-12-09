@@ -39,7 +39,7 @@ Experimental. Releases are published on [PyPI](https://pypi.org/project/aiospann
 | Vector search helpers: distance functions and vector index DDL | Implemented |
 | PostgreSQL-dialect databases (`?dialect=postgresql`) in the dialect, the DB-API and the data API | Implemented; tested on Cloud Spanner and the emulator (the emulator does not enforce ANN query rules) |
 | Alembic migrations (`aiospanner[alembic]`): async `env.py`, GoogleSQL and PostgreSQL | Implemented |
-| FastAPI dependencies | Not implemented; [`examples/fastapi`](https://github.com/dammianhr/aiospanner/tree/main/examples/fastapi) shows the plain pattern |
+| FastAPI integration (`aiospanner[fastapi]`): lifespan, session dependencies and error handlers | Implemented |
 
 <!-- --8<-- [end:status] -->
 
@@ -56,7 +56,7 @@ Extras, installed as `"aiospanner[numpy]"`:
 - `numpy`: bind numpy arrays as vectors and query parameters.
 - `testing`: the pytest plugin in `aiospanner.testing` (installs `pytest` and `pytest-asyncio`).
 - `alembic`: Alembic migrations on both dialects; see [Migrations with Alembic](https://dammianhr.github.io/aiospanner/advanced/alembic/).
-- `fastapi`: installs FastAPI to run the example app. aiospanner has no FastAPI integration.
+- `fastapi`: the `aiospanner.fastapi` lifespan, dependencies and error handlers; see [FastAPI integration](https://dammianhr.github.io/aiospanner/advanced/fastapi/).
 
 Runnable examples are in [`examples/`](https://github.com/dammianhr/aiospanner/tree/main/examples): a FastAPI app and an Alembic project, both of which run against the emulator.
 

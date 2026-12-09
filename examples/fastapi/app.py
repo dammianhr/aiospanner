@@ -1,9 +1,9 @@
 """A FastAPI app on the aiospanner SQLAlchemy dialect and data API.
 
-The app creates one ``AsyncEngine`` in the lifespan and gives each request one
-``AsyncSession``. It maps database errors to HTTP status codes in exception
-handlers, pages a list with keyset pagination, and loads rows in bulk with the
-data API over the same Spanner client as the engine.
+``aiospanner.fastapi`` opens one ``AsyncEngine`` and one ``Database`` over a shared
+Spanner client, gives each request an ``AsyncSession`` and maps database errors to HTTP
+status codes. The app adds its settings, its tables and its routes: it pages a list with
+keyset pagination, and loads rows in bulk with the data API.
 
 Environment:
     DATABASE_PATH: ``projects/<p>/instances/<i>/databases/<d>``, an existing database.
@@ -21,29 +21,36 @@ Environment:
 
 from __future__ import annotations
 
-import logging
 import math
 import os
 import uuid
 from collections.abc import AsyncIterator, Mapping
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Annotated, TypeVar
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
-from google.api_core import exceptions as google_exc
 from pydantic import BaseModel, Field
 from sqlalchemy import BigInteger, String, Uuid, delete, select, update
-from sqlalchemy import exc as sa_exc
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-import aiospanner
-from aiospanner import Database, TransactionOptions
+from aiospanner import TransactionOptions
+
+# --8<-- [start:imports]
+from aiospanner.fastapi import (
+    Reader,
+    Resources,
+    Session,
+    Spanner,
+    register_error_handlers,
+    spanner_resources,
+)
+
+# --8<-- [end:imports]
 from aiospanner.sqlalchemy import Vector, cosine_distance, run_transaction
 
-logger = logging.getLogger("examples.fastapi")
 T = TypeVar("T")
 
 
@@ -179,33 +186,24 @@ class BatchOut(BaseModel):
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = Settings.from_env()
-    async with AsyncExitStack() as stack:
-        # The data API and the engine share one Spanner client: the engine gets the
-        # backend of the Database instead of opening a second channel.
-        db = Database.from_path(settings.database_path, backend=settings.backend)
-        await stack.enter_async_context(db)
-        engine = create_async_engine(
-            f"spanner+aiospanner:///{settings.database_path}", connect_args={"backend": db.backend}
-        )
-        stack.push_async_callback(engine.dispose)  # runs before db.close(), whatever fails
+    # One Database and one engine over a shared client; both close when the app stops.
+    async with spanner_resources(
+        app, settings.database_path, backend=settings.backend
+    ) as resources:
         if settings.create_schema:
-            async with engine.begin() as conn:
+            async with resources.engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
         app.state.settings = settings
-        app.state.db = db
-        app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
-        # A copy of the engine that shares its pool and client; reads take no locks.
-        app.state.readers = async_sessionmaker(
-            engine.execution_options(read_only=True), expire_on_commit=False
-        )
         yield
         # --8<-- [end:lifespan]
 
 
-app = FastAPI(lifespan=lifespan)
-
-
 # --8<-- [start:errors]
+app = FastAPI(lifespan=lifespan)
+# The statements are fixed, so a ProgrammingError is a value of the request that Spanner rejected.
+register_error_handlers(app, programming_error_status=400)
+
+
 class NotFound(Exception):
     """A row that a route needs does not exist."""
 
@@ -222,59 +220,7 @@ async def not_found_handler(request: Request, error: Exception) -> JSONResponse:
     return JSONResponse({"detail": "not found"}, status_code=404)
 
 
-def _is_service_fault(error: BaseException) -> bool:
-    """Whether the client exception behind a ProgrammingError blames the service.
-
-    A missing table or database and a denied permission are the deployment's fault,
-    not the request's. The other rejections come from the values the client sent.
-    """
-    return isinstance(error.__cause__, google_exc.NotFound | google_exc.PermissionDenied)
-
-
-def _retry_after(error: aiospanner.Error) -> str:
-    delay = getattr(error, "retry_delay", None)
-    return str(max(1, math.ceil(delay))) if delay else "1"
-
-
-@app.exception_handler(sa_exc.TimeoutError)
-async def pool_timeout_handler(request: Request, error: Exception) -> JSONResponse:
-    """No connection came free in time: the app is overloaded, so ask the client to retry."""
-    return JSONResponse(
-        {"detail": "the service is busy, retry later"},
-        status_code=503,
-        headers={"Retry-After": "1"},
-    )
-
-
-@app.exception_handler(sa_exc.DBAPIError)
-@app.exception_handler(aiospanner.Error)
-async def database_error_handler(request: Request, error: Exception) -> JSONResponse:
-    """Map an aiospanner error to a status code, whether SQLAlchemy wrapped it or not.
-
-    Routes that use the session raise SQLAlchemy's wrapper, with the aiospanner
-    error as ``orig``; routes that use the data API raise the aiospanner error.
-    The response never carries Spanner's message, which names tables and columns.
-    """
-    cause = error.orig if isinstance(error, sa_exc.DBAPIError) else error
-    headers: dict[str, str] = {}
-    if isinstance(cause, aiospanner.IntegrityError):
-        status, detail = 409, "the request conflicts with the data or its constraints"
-    elif isinstance(cause, aiospanner.DataError):
-        status, detail = 422, "a value is out of range for its column"
-    elif isinstance(cause, aiospanner.OperationalError):
-        # Aborts that outlast run_transaction's timeout, and transient failures: retry later.
-        status, detail = 503, "the database is busy or unavailable, retry later"
-        headers["Retry-After"] = _retry_after(cause)
-    elif isinstance(cause, aiospanner.ProgrammingError) and not _is_service_fault(cause):
-        # Spanner rejected a value, such as a float outside the range of FLOAT32. It can also
-        # be a mistake in a statement, so keep the traceback.
-        logger.warning("database rejected a statement", exc_info=cause)
-        status, detail = 400, "the database rejected a value in the request"
-    else:
-        logger.error("unexpected database error", exc_info=cause)
-        status, detail = 500, "internal error"
-    return JSONResponse({"detail": detail}, status_code=status, headers=headers)
-    # --8<-- [end:errors]
+# --8<-- [end:errors]
 
 
 # --8<-- [start:dependencies]
@@ -283,18 +229,6 @@ def get_settings() -> Settings:
     return settings
 
 
-async def get_session() -> AsyncIterator[AsyncSession]:
-    async with app.state.sessions() as session:
-        yield session
-
-
-async def get_reader() -> AsyncIterator[AsyncSession]:
-    async with app.state.readers() as session:
-        yield session
-
-
-Session = Annotated[AsyncSession, Depends(get_session)]
-Reader = Annotated[AsyncSession, Depends(get_reader)]
 Config = Annotated[Settings, Depends(get_settings)]
 # --8<-- [end:dependencies]
 
@@ -320,7 +254,7 @@ async def create_item(body: ItemIn, session: Session) -> ItemOut:
 
 # --8<-- [start:batch]
 @app.post("/items/batch", status_code=201)
-async def create_items(body: BatchIn, config: Config) -> BatchOut:
+async def create_items(body: BatchIn, config: Config, db: Spanner) -> BatchOut:
     """Load many items with the data API: one commit of mutations that upsert by id.
 
     The write is atomic, and repeating it after a timeout or a 503 leaves the same rows,
@@ -328,7 +262,6 @@ async def create_items(body: BatchIn, config: Config) -> BatchOut:
     """
     if len(body.items) > config.batch_max_items:
         raise HTTPException(413, f"at most {config.batch_max_items} items per request")
-    db: Database = app.state.db
     rows = [(item.id, item.name, item.embedding) for item in body.items]
     result = await db.insert_or_update(
         "items",
@@ -397,7 +330,7 @@ async def search(
 
 # --8<-- [start:counter]
 @app.post("/counters/{name}/incr")
-async def increment(name: str, config: Config) -> dict[str, int]:
+async def increment(name: str, config: Config, resources: Resources) -> dict[str, int]:
     """Read-modify-write that Spanner may abort; run_transaction retries the whole unit."""
 
     async def unit(session: AsyncSession) -> int:
@@ -409,7 +342,7 @@ async def increment(name: str, config: Config) -> dict[str, int]:
         await session.execute(update(Counter).where(Counter.name == name).values(value=value))
         return value
 
-    value = await run_transaction(app.state.sessions, unit, timeout=config.transaction_timeout)
+    value = await run_transaction(resources.sessions, unit, timeout=config.transaction_timeout)
     return {"value": value}
     # --8<-- [end:counter]
 
