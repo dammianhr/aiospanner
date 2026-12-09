@@ -43,6 +43,9 @@ _BIND_TEMPLATE = "@%(name)s"
 _FORCE_INDEX = re.compile(r"\AFORCE_INDEX=(.*)\Z", re.DOTALL)
 _INT64_MAX = 9_223_372_036_854_775_807
 """Largest ``INT64`` value."""
+# GoogleSQL needs a LIMIT before OFFSET. Spanner adds the two values, so the
+# largest INT64 would overflow: half of the range leaves room for any realistic offset.
+_UNBOUNDED_LIMIT = 2**62
 
 DISTANCE_TYPES = ("COSINE", "EUCLIDEAN", "DOT_PRODUCT")
 """Values of ``spanner_distance_type`` for a vector index."""
@@ -406,7 +409,7 @@ class SpannerSQLCompiler(compiler.SQLCompiler):
             text += "\n LIMIT " + self.process(select._limit_clause, **kw)
         if select._offset_clause is not None:
             if select._limit_clause is None:
-                text += f"\n LIMIT {_INT64_MAX}"
+                text += f"\n LIMIT {_UNBOUNDED_LIMIT}"
             text += " OFFSET " + self.process(select._offset_clause, **kw)
         return text
 

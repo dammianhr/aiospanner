@@ -197,7 +197,7 @@ class TestSQL:
             "LIMIT @param_1 OFFSET @param_2"
         )
         assert sql(select(parents.c.id).offset(3)).endswith(
-            "LIMIT 9223372036854775807 OFFSET @param_1"
+            "LIMIT 4611686018427387904 OFFSET @param_1"
         )
         assert sql(select(parents.c.id).with_for_update()).endswith("FOR UPDATE")
 
