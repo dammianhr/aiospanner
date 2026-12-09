@@ -91,9 +91,14 @@ class NativeBackend(Backend):
             try:
                 await database.close()
             finally:
-                result = _common.close_transport(database)
-                if inspect.isawaitable(result):
-                    await result
+                try:
+                    result = _common.close_transport(database)
+                    if inspect.isawaitable(result):
+                        await result
+                finally:  # one channel failing to close must not keep the other open
+                    result = _common.close_admin_transport(database)
+                    if inspect.isawaitable(result):
+                        await result
 
     async def execute_query(
         self,
