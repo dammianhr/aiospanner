@@ -3,9 +3,9 @@ name: Docs
 # Builds the documentation site on every push to main. Pull requests are
 # checked by the "Docs build" job in ci.yml.
 #
-# Publishing to GitHub Pages is off until the repository variable PAGES_DEPLOY
-# is "true". Before setting it, enable Pages in the repository settings with
-# "GitHub Actions" as the source.
+# Publishing to GitHub Pages runs only where the repository variable
+# PAGES_DEPLOY is "true" (this repository), so a fork with Pages disabled does
+# not fail. The site is built from main, the released state.
 on:
   push:
     branches: [main]

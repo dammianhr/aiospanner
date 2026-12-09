@@ -4,6 +4,7 @@
 
 ## Checklist
 
+- [ ] The pull request targets `develop`.
 - [ ] A behavior change has a test that fails without it.
 - [ ] `CHANGELOG.md` has an entry under `Unreleased`.
 - [ ] A change users can see updates the matching page in `docs/`.

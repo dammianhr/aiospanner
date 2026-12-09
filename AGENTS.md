@@ -40,5 +40,5 @@ Integration tests (`tests/integration`, and the runs in `tests/docs`) are skippe
 ## Git
 
 - Commit messages are in English, imperative mood, a summary of at most 50 characters plus optional bullets.
-- Branches are `<type>/<short-description>` (`feature/`, `fix/`, `docs/`). Never push to `main`.
+- Branches are `<type>/<short-description>` (`feature/`, `fix/`, `docs/`). Open pull requests against `develop`; never push to `develop` or `main`.
 - No attribution footers or mentions of AI tools in commits, pull requests or docs.
