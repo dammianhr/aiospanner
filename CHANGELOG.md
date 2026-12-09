@@ -59,6 +59,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- `BatchLimits(max_bytes=...)` counts the bytes the data API really sends. A value was sized by its Python type, so a 768-dimension `FLOAT64` embedding counted 6,146 bytes and takes 8,454, and an integer counted 8 bytes while it travels as decimal text. Large writes split into a few more commits, so the row data of a commit no longer goes over the 100 MiB limit because it was underestimated. Sizing an embedding is about as fast as before.
 - The first read-write statement after a DB-API or SQLAlchemy connection applied DDL is retried once when Cloud Spanner aborts its transaction, which it can do right after a schema change (`Database schema probably changed during transaction, retry may succeed`). Only a statement that opened its transaction is retried, so nothing read or written is lost. Other connections, and an abort at commit, still need `run_transaction`.
 - Integer `//` rounds down as in Python: `-7 // 2` is `-4`. `DIV` truncates toward zero, so the dialect renders `DIV(a, b)` minus one when the division is inexact and the operands have different signs.
 - A `Decimal` that `NUMERIC` cannot hold (more than 9 significant decimals, `NaN` or infinite) raises `DataError`. It reached the caller as a bare `ValueError` or `TypeError` from the client.

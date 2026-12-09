@@ -174,6 +174,8 @@ Spanner accepts at most 80,000 mutations and 100 MiB per commit, and each column
 
 A single row that exceeds the limits by itself raises `ValueError` before anything is written.
 
+`max_bytes` counts the values you write, as the client encodes them. Spanner also counts the secondary index entries a commit writes toward its 100 MiB, and the split cannot see them: lower `max_bytes` for a table whose indexes store large columns.
+
 ### Find out what a failed write applied
 
 When a commit fails, no further commit starts, and the commits already sent finish. If the write was split, the error's `partial_result` is the `WriteResult` of the commits that were applied, and the error has a note with the same counts:

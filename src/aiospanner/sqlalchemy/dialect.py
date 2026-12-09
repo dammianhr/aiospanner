@@ -361,6 +361,10 @@ class SpannerDialect(SpannerReflectionMixin, default.DefaultDialect):
     supports_empty_insert = False
     supports_multivalues_insert = True
     use_insertmanyvalues = True
+    # Spanner allows 10,000 parameters per query, but a request is capped at
+    # 10 MiB. Fewer parameters per statement keep a multi-row INSERT of vectors
+    # under that cap: 475 rows of a 1,536-dimension FLOAT64 embedding take
+    # about 8 MB, and the 1,000 rows of a full page would take 17 MB.
     insertmanyvalues_max_parameters = 950
     supports_native_boolean = True
     supports_native_decimal = True
