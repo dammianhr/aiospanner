@@ -266,20 +266,26 @@ async def test_abort_without_retry_is_reported(engine: AsyncEngine) -> None:
     async with engine.begin() as conn:
         await conn.execute(insert(counters).values(name="x", value=0))
     errors: list[exc.OperationalError] = []
+
+    async def increment(conn) -> None:
+        try:
+            await conn.execute(update(counters).values(value=counters.c.value + 1))
+            await conn.commit()
+        except exc.OperationalError as error:
+            errors.append(error)
+            await conn.rollback()
+
     async with engine.connect() as first, engine.connect() as second:
-        await first.execute(update(counters).values(value=1))
-        try:
-            await second.execute(update(counters).values(value=2))
-            await second.commit()
-        except exc.OperationalError as error:
-            errors.append(error)
-            await second.rollback()
-        try:
-            await first.commit()
-        except exc.OperationalError as error:
-            errors.append(error)
-            await first.rollback()
-    assert errors  # the emulator aborts one of two concurrent writers
+        # Both read the row before either writes it, so the writes conflict;
+        # two blind writes would both commit on Cloud Spanner.
+        for conn in (first, second):
+            try:
+                await conn.scalar(select(counters.c.value))
+            except exc.OperationalError as error:
+                errors.append(error)
+                await conn.rollback()
+        await asyncio.gather(increment(first), increment(second))
+    assert errors
     assert all(isinstance(error.orig, TransactionAbortedError) for error in errors)
 
 
