@@ -3,11 +3,14 @@ import datetime as dt
 import decimal
 import uuid
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from google.api_core import exceptions as gexc
 from google.auth import exceptions as auth_exc
 from google.cloud.spanner_v1 import JsonObject, RequestOptions, TypeCode, param_types
+from google.cloud.spanner_v1._helpers import _make_value_pb
+from google.protobuf.struct_pb2 import ListValue
 from google.rpc.status_pb2 import Status
 
 from aiospanner import (
@@ -374,13 +377,40 @@ class TestLimits:
             BatchLimits(index_mutations_per_row=-1)
 
     def test_estimate_size(self) -> None:
-        assert estimate_size(None) == 1
-        assert estimate_size("ñ") == 2
-        assert estimate_size(b"abc") == 8
-        assert estimate_size([1.0, 2.0]) == 18
-        assert estimate_size([1.0] * 768) == 8 * 768 + 2
-        assert estimate_size([1, "ab", None]) == 8 + 2 + 1 + 2
-        assert estimate_size({"a": 1}) == len('{"a": 1}')
+        assert estimate_size(None) == 4
+        assert estimate_size(1.0) == 11
+        assert estimate_size("ñ") == 6
+        assert estimate_size(12345) == 9  # INT64 travels as text
+        assert estimate_size([1.0] * 768) == 11 * 768 + 6
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            None,
+            True,
+            1.5,
+            0,
+            -(2**63),
+            "ñandú",
+            "x" * 300,
+            b"abc",
+            b"x" * 1000,
+            dt.date(2026, 1, 2),
+            dt.datetime(2026, 1, 2, 3, 4, 5, 123456, tzinfo=dt.UTC),
+            dt.datetime(2026, 1, 2),
+            decimal.Decimal("-123.456789"),
+            uuid.UUID(int=7),
+            {"a": [1, 2, "ñ"]},
+            [1.0] * 768,
+            [1, 2, 3],
+            ["a", None, "bc"],
+            [],
+        ],
+        ids=repr,
+    )
+    def test_estimate_size_covers_the_encoded_value(self, value: Any) -> None:
+        encoded = ListValue(values=[_make_value_pb(to_spanner_value(value))]).ByteSize()
+        assert encoded <= estimate_size(value) <= encoded + 4
 
 
 class TestErrors:
