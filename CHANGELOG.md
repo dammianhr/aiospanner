@@ -28,6 +28,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- `metadata.drop_all()` and `Table.drop()` drop the secondary indexes and unique constraints of a table before its `DROP TABLE`, which Spanner rejects while the table has indexes. The statements run in the same schema batch, with `IF EXISTS`.
+- A schema update that fails on Cloud Spanner is translated by its status code, as it already was on the emulator: a `Duplicate name in schema` error is a `ProgrammingError`, an `ALREADY_EXISTS` one an `IntegrityError`. The operation reports its status without a code of its own, so these errors were a plain `DatabaseError`.
+- A `NOT NULL` violation that Cloud Spanner reports as `... must not be NULL in table ...` raises `IntegrityError`.
+- `select().offset(n)` without a `limit()` renders `LIMIT 4611686018427387904 OFFSET n`: Cloud Spanner adds the two values, so the previous maximum `INT64` limit overflowed.
 - `DropConstraint` of a `UniqueConstraint` drops the index that its `CREATE` made: an unnamed constraint is `uq_<table>_<columns>` in both, where the `DROP` used to fail with a bare `AssertionError`. `DropConstraint(..., if_exists=True)` renders `DROP INDEX IF EXISTS`.
 - `THEN RETURN` (and `RETURNING` on PostgreSQL) inside a string literal, a quoted identifier or a comment no longer makes the DB-API classify a text `INSERT`, `UPDATE` or `DELETE` as returning rows. Before, such a statement skipped partitioned DML in `partitioned_non_atomic` autocommit mode.
 - `bytearray` and `memoryview` parameters are sent typed as `BYTES`. Untyped, they reached Spanner as base64 text.
