@@ -37,7 +37,7 @@ def main(path: Path, stamp: str) -> str:
     text = path.read_text(encoding="utf-8")
     match = _VERSION.search(text)
     if match is None:
-        raise SystemExit(f"No `version = \"...\"` line in {path}")
+        raise SystemExit(f'No `version = "..."` line in {path}')
     version = f"{match.group(1)}.dev{stamp}"
     path.write_text(
         text[: match.start()] + f'version = "{version}"' + text[match.end() :],
