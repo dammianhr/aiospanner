@@ -14,6 +14,7 @@ from sqlalchemy import (
     exc,
     insert,
     inspect,
+    literal,
     select,
 )
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -78,3 +79,12 @@ async def test_a_duplicate_schema_object_is_a_programming_error(engine: AsyncEng
     with pytest.raises(exc.ProgrammingError, match="Duplicate name"):
         async with engine.begin() as conn:
             await conn.run_sync(index.create)
+
+
+async def test_integer_floor_division_rounds_down_like_python(engine: AsyncEngine) -> None:
+    pairs = [(7, 2), (-7, 2), (7, -2), (-7, -2), (6, 3), (-6, 3), (0, 5)]
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            select(*[literal(a, BigInteger) // literal(b, BigInteger) for a, b in pairs])
+        )
+        assert list(rows.one()) == [a // b for a, b in pairs]
