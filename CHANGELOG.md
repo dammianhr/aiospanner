@@ -96,6 +96,7 @@ All notable changes to this project are documented in this file. The format foll
 - `run_transaction(max_attempts=0)` raises `ValueError` instead of running once.
 - `force_index()` on an alias, such as `aliased(Singer)` or `table.alias("s")`, puts the hint between the table name and the alias: `singers@{FORCE_INDEX=idx} AS s`. Before, it rendered `singers AS s@{FORCE_INDEX=idx}`, which Spanner rejects with a syntax error.
 - The `spanner_database_path` fixture of the pytest plugin drops its database when the test ends. Before, every database waited for the end of the session, so a suite with more than about 100 database tests failed with `429 Too many databases for instance`: the emulator allows 100 databases per instance.
+- The documentation said that the emulator rejects statement hints on PostgreSQL-dialect databases. It implements only some hints, on both dialects: it accepts `USE_ADDITIONAL_PARALLELISM`, `SCAN_METHOD` and `LOCK_SCANNED_RANGES` and fails others, such as `OPTIMIZER_VERSION`, with `Unsupported hint`. The hints, PostgreSQL-dialect databases, limitations and troubleshooting pages now say so.
 
 ## [0.1.0.dev3] - 2026-12-08
 

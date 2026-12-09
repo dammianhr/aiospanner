@@ -51,7 +51,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, selectinload
 
-from aiospanner.sqlalchemy import ARRAY, FLOAT32, Vector, force_index
+from aiospanner.sqlalchemy import ARRAY, FLOAT32, Vector, force_index, statement_hint
 from aiospanner.sqlalchemy.vector import (
     approx_cosine_distance,
     approx_dot_product,
@@ -310,14 +310,20 @@ async def test_sequence_and_identity(engine: AsyncEngine) -> None:
 
 
 async def test_force_index_and_statement_hint(engine: AsyncEngine) -> None:
+    posts = Post.__table__
     async with engine.begin() as conn:
         user = (await conn.execute(insert(User).returning(User.id), {"name": "u"})).scalar_one()
         await conn.execute(insert(Post), {"user_id": user, "title": "t", "body": "b"})
-        posts = Post.__table__
         statement = force_index(select(posts.c.title, posts.c.body), posts, "ix_posts_title")
         assert (await conn.execute(statement)).all() == [("t", "b")]
         base = force_index(select(posts.c.title), posts, "_BASE_TABLE")
         assert (await conn.execute(base)).all() == [("t",)]
+        hinted = statement_hint(select(posts.c.title), "USE_ADDITIONAL_PARALLELISM=TRUE")
+        assert (await conn.execute(hinted)).all() == [("t",)]
+    # The emulator implements only some statement hints.
+    async with engine.connect() as conn:
+        with pytest.raises(exc.ProgrammingError, match="Unsupported hint"):
+            await conn.execute(statement_hint(select(posts.c.title), "OPTIMIZER_VERSION=7"))
 
 
 async def test_exact_vector_search(engine: AsyncEngine) -> None:

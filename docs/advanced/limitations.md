@@ -56,7 +56,7 @@ Test against the emulator, but know what it cannot tell you:
 | Data | Kept in memory: restarting the emulator deletes every database | Persistent |
 | Databases per instance | At most 100; a suite that creates one per test must drop them | Limited by Spanner's quotas |
 | Bounded staleness (`max_staleness`, `min_read_timestamp`) | Returns the latest data | May return data up to the bound old |
-| Statement hints on PostgreSQL-dialect databases | Rejected | Accepted |
+| Statement hints | Implements only some, on GoogleSQL and PostgreSQL-dialect databases alike: it accepts `USE_ADDITIONAL_PARALLELISM`, `SCAN_METHOD` and `LOCK_SCANNED_RANGES`, and fails others, such as `OPTIMIZER_VERSION` and `OPTIMIZER_STATISTICS_PACKAGE`, with `Unsupported hint` | Accepts the hints its documentation lists |
 | `USING scann` indexes and `spanner.approx_*` functions on PostgreSQL-dialect databases | Accepted since emulator 1.5.60; older versions reject them. The query shape rules are not enforced: an approximate search is answered with an exact one, even on a table with no vector index | Needs an Enterprise or Enterprise Plus edition instance, and the query shape rules are enforced |
 | Authentication | None: aiospanner connects with anonymous credentials, so never load real data into it | Application Default Credentials or explicit credentials, plus IAM permissions |
 
