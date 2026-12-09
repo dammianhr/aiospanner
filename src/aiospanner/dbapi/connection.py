@@ -16,8 +16,10 @@ The interface mirrors PEP 249 with coroutine methods, the shape SQLAlchemy's
 
 from __future__ import annotations
 
+import asyncio
 import collections
-from collections.abc import Awaitable, Mapping, Sequence
+import contextlib
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from types import TracebackType
 from typing import Any, Literal, Self, TypeVar
@@ -35,7 +37,7 @@ from aiospanner.backends.base import (
     TransactionOptions,
 )
 from aiospanner.dbapi._statements import StatementKind, classify, split_statements
-from aiospanner.errors import InterfaceError, ProgrammingError, TransactionAbortedError
+from aiospanner.errors import Error, InterfaceError, ProgrammingError, TransactionAbortedError
 
 __all__ = ["AsyncConnection", "AsyncCursor"]
 
@@ -45,6 +47,7 @@ AutocommitDmlMode = Literal["transactional", "partitioned_non_atomic"]
 IsolationLevel = Literal["serializable", "repeatable_read"]
 
 _BATCH_DML_CHUNK = 500
+_MAX_RETRY_DELAY = 1.0  # seconds; caps the wait of the retry after DDL
 
 
 def _named_parameters(
@@ -114,6 +117,9 @@ class AsyncConnection:
         self._snapshot: ReadOnlyTransaction | None = None
         self._ddl: list[str] = []
         self._aborted: TransactionAbortedError | None = None
+        # Set when DDL was applied and no statement ran since: Cloud Spanner can
+        # abort the first transaction after a schema change.
+        self._after_ddl = False
         self._closed = False
 
     @property
@@ -220,6 +226,39 @@ class AsyncConnection:
             self._aborted = exc
             raise
 
+    async def _run_read_write(self, statement: Callable[[ReadWriteTransaction], Awaitable[T]]) -> T:
+        """Run a statement in the read-write transaction.
+
+        Cloud Spanner can abort the first transaction after a schema change
+        ("Database schema probably changed during transaction, retry may
+        succeed"). When the first read-write statement after this connection
+        applied DDL opened its transaction, nothing was read or written in it
+        yet, so an abort is retried once in a new transaction, after the delay
+        Spanner asked for. Any other abort reaches the caller.
+        """
+        after_ddl, self._after_ddl = self._after_ddl, False
+        opens = self._txn is None
+        inherited = self.retry_of
+        txn = await self._read_write()
+        try:
+            return await self._guard(statement(txn))
+        except TransactionAbortedError as exc:
+            if not (after_ddl and opens):
+                raise
+            self._aborted = None
+            aborted, self._txn = self._txn, None
+            if aborted is not None:
+                # The transaction is gone; the retry does not depend on it.
+                with contextlib.suppress(Error):
+                    await aborted.rollback()
+            # A statement that began its transaction inline and aborted leaves
+            # no id; keep the one the caller asked this unit to retry.
+            self.retry_of = exc.transaction_id or inherited
+            if exc.retry_delay:
+                await asyncio.sleep(min(exc.retry_delay, _MAX_RETRY_DELAY))
+            txn = await self._read_write()
+            return await self._guard(statement(txn))
+
     async def flush_ddl(self) -> None:
         """Apply buffered DDL now.
 
@@ -239,6 +278,7 @@ class AsyncConnection:
             await txn.rollback()
         statements, self._ddl = self._ddl, []
         await self._backend.update_ddl(statements)
+        self._after_ddl = True
 
     async def commit(self) -> None:
         """Apply buffered DDL and commit the read-write transaction.
@@ -412,7 +452,9 @@ class AsyncCursor:
             ProgrammingError: For positional parameters on a GoogleSQL database,
                 DML or DDL on a read-only connection, or DDL after DML in one
                 transaction.
-            TransactionAbortedError: When Spanner aborts the transaction.
+            TransactionAbortedError: When Spanner aborts the transaction. The
+                first read-write statement after this connection applied DDL is
+                retried once first, when it opened its transaction.
         """
         conn = self._connection
         conn._check_open()
@@ -429,6 +471,7 @@ class AsyncCursor:
             if conn.autocommit:
                 await conn.flush_ddl()
                 await backend.update_ddl(statements)
+                conn._after_ddl = True
             else:
                 conn._ddl.extend(statements)
             return
@@ -446,9 +489,8 @@ class AsyncCursor:
                     operation, params, types, request_tag=request_tag
                 )
             else:
-                txn = await conn._read_write()
-                result = await conn._guard(
-                    txn.execute_sql(operation, params, types, request_tag=request_tag)
+                result = await conn._run_read_write(
+                    lambda txn: txn.execute_sql(operation, params, types, request_tag=request_tag)
                 )
             self._set_result(result)
             return
@@ -458,6 +500,7 @@ class AsyncCursor:
         returning = kind is StatementKind.DML_RETURNING
 
         if conn.autocommit:
+            conn._after_ddl = False  # autocommit DML retries every abort already
             if not returning and conn.autocommit_dml_mode == "partitioned_non_atomic":
                 self.rowcount = await backend.execute_partitioned_dml(operation, params, types)
                 return
@@ -469,17 +512,15 @@ class AsyncCursor:
                 return ResultSet(row_count=count)
 
             result = await backend.run_in_transaction(unit_of_work, conn._transaction_options())
+        elif returning:
+            result = await conn._run_read_write(
+                lambda txn: txn.execute_sql(operation, params, types, request_tag=request_tag)
+            )
         else:
-            txn = await conn._read_write()
-            if returning:
-                result = await conn._guard(
-                    txn.execute_sql(operation, params, types, request_tag=request_tag)
-                )
-            else:
-                count = await conn._guard(
-                    txn.execute_update(operation, params, types, request_tag=request_tag)
-                )
-                result = ResultSet(row_count=count)
+            count = await conn._run_read_write(
+                lambda txn: txn.execute_update(operation, params, types, request_tag=request_tag)
+            )
+            result = ResultSet(row_count=count)
         if returning:
             self._set_result(result)
         else:
@@ -535,12 +576,12 @@ class AsyncCursor:
             return total
 
         if conn.autocommit:
+            conn._after_ddl = False
             self.rowcount = await conn.backend.run_in_transaction(
                 run_batches, conn._transaction_options()
             )
         else:
-            txn = await conn._read_write()
-            self.rowcount = await conn._guard(run_batches(txn))
+            self.rowcount = await conn._run_read_write(run_batches)
 
     async def fetchone(self) -> tuple[Any, ...] | None:
         """Return the next row, or ``None`` when there are no more."""

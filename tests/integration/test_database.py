@@ -225,25 +225,37 @@ async def test_unretried_abort_surfaces(db: Database) -> None:
     await db.insert("counters", ["name", "value"], [("x", 0)])
     first = await db.backend.begin()
     second = await db.backend.begin()
-    aborted = 0
+    aborted: set[str] = set()
+
+    async def increment(name: str, txn: ReadWriteTransaction) -> bool:
+        try:
+            await txn.execute_update("UPDATE counters SET value = value + 1 WHERE name = 'x'")
+            await txn.commit()
+        except TransactionAbortedError:
+            aborted.add(name)
+            return False
+        return True
+
     try:
-        await first.execute_update("UPDATE counters SET value = 1 WHERE name = 'x'")
-        # The emulator aborts one of two conflicting transactions, and picks at
-        # random between the one holding the lock and the one asking for it.
-        try:
-            await second.execute_update("UPDATE counters SET value = 2 WHERE name = 'x'")
-            await second.commit()
-        except TransactionAbortedError:
-            aborted += 1
-        try:
-            await first.commit()
-        except TransactionAbortedError:
-            aborted += 1
+        # Both read the row before either writes it: their writes conflict, and
+        # Spanner (and the emulator) aborts at least one of them. Two blind
+        # writes would not conflict on Cloud Spanner, which serializes them.
+        readers = {}
+        for name, txn in (("first", first), ("second", second)):
+            try:
+                await txn.execute_sql("SELECT value FROM counters WHERE name = 'x'")
+                readers[name] = txn
+            except TransactionAbortedError:
+                aborted.add(name)
+        committed = sum(
+            await asyncio.gather(*(increment(name, txn) for name, txn in readers.items()))
+        )
     finally:
         await second.rollback()
         await first.rollback()
-    assert aborted == 1
-    assert (await db.execute("SELECT value FROM counters WHERE name = 'x'")).scalar() in (1, 2)
+    assert aborted
+    assert committed <= 1
+    assert (await db.execute("SELECT value FROM counters WHERE name = 'x'")).scalar() == committed
 
 
 async def test_errors_are_translated(db: Database) -> None:

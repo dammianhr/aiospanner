@@ -6,6 +6,7 @@ from aiospanner import (
     Column,
     DatabaseConfig,
     InterfaceError,
+    OperationalError,
     ProgrammingError,
     ReadOptions,
     ResultSet,
@@ -185,22 +186,48 @@ class TestTerminate:
 
 
 class FakeTransaction:
-    def __init__(self, transaction_id: bytes, *, abort_on: str | None = None) -> None:
+    def __init__(
+        self,
+        transaction_id: bytes | None,
+        *,
+        abort_on: str | None = None,
+        rollback_error: Exception | None = None,
+    ) -> None:
         self.transaction_id = transaction_id
         self.abort_on = abort_on
         self.has_writes = False
 
-    async def execute_update(self, sql, params=None, param_types=None, *, request_tag=None) -> int:
-        if self.abort_on == "statement":
+        self.statements = 0
+        self.rolled_back = False
+        self.rollback_error = rollback_error
+
+    def _statement(self) -> None:
+        self.statements += 1
+        if self.abort_on == "statement" or (self.abort_on == "later" and self.statements > 1):
             raise TransactionAbortedError("conflict")
+
+    async def execute_update(self, sql, params=None, param_types=None, *, request_tag=None) -> int:
+        self._statement()
         return 1
+
+    async def execute_sql(
+        self, sql, params=None, param_types=None, *, request_tag=None
+    ) -> ResultSet:
+        self._statement()
+        return ResultSet(row_count=1)
+
+    async def batch_update(self, statements) -> list[int]:
+        self._statement()
+        return [1] * len(statements)
 
     async def commit(self) -> None:
         if self.abort_on == "commit":
             raise TransactionAbortedError("conflict")
 
     async def rollback(self) -> None:
-        pass
+        self.rolled_back = True
+        if self.rollback_error is not None:
+            raise self.rollback_error
 
 
 class TransactionalBackend:
@@ -216,6 +243,142 @@ class TransactionalBackend:
 
 
 UPDATE = "UPDATE t SET a = 1 WHERE TRUE"
+CREATE = "CREATE TABLE t (a INT64) PRIMARY KEY (a)"
+
+
+class DdlBackend(TransactionalBackend):
+    """A TransactionalBackend that also records schema changes."""
+
+    def __init__(self, *transactions: FakeTransaction) -> None:
+        super().__init__(*transactions)
+        self.ddl: list[list[str]] = []
+
+    async def update_ddl(self, statements: list[str]) -> None:
+        self.ddl.append(list(statements))
+
+    async def execute_query(self, sql, params=None, param_types=None, options=None) -> ResultSet:
+        return ResultSet()
+
+
+class TestRetryAfterDdl:
+    """Cloud Spanner can abort the first transaction after a schema change."""
+
+    async def test_first_statement_after_ddl_is_retried_once(self) -> None:
+        first = FakeTransaction(b"first", abort_on="statement")
+        backend = DdlBackend(first, FakeTransaction(b"second"))
+        conn = AsyncConnection(backend)
+        cursor = conn.cursor()
+        await cursor.execute(CREATE)
+        await cursor.execute(UPDATE)
+        assert backend.ddl == [[CREATE]]
+        assert backend.retry_of == [None, b"first"]
+        assert first.rolled_back
+        assert cursor.rowcount == 1
+        await conn.commit()
+
+    async def test_ddl_committed_in_an_earlier_unit_of_work_counts(self) -> None:
+        backend = DdlBackend(
+            FakeTransaction(b"first", abort_on="statement"), FakeTransaction(b"second")
+        )
+        conn = AsyncConnection(backend)
+        await conn.cursor().execute(CREATE)
+        await conn.commit()
+        await conn.cursor().execute(UPDATE)
+        assert backend.retry_of == [None, b"first"]
+
+    async def test_autocommit_ddl_counts(self) -> None:
+        backend = DdlBackend(
+            FakeTransaction(b"first", abort_on="statement"), FakeTransaction(b"second")
+        )
+        conn = AsyncConnection(backend)
+        conn.autocommit = True
+        await conn.cursor().execute(CREATE)
+        conn.autocommit = False
+        await conn.cursor().execute(UPDATE)
+        assert backend.retry_of == [None, b"first"]
+
+    async def test_abort_without_ddl_is_not_retried(self) -> None:
+        backend = DdlBackend(FakeTransaction(b"first", abort_on="statement"))
+        conn = AsyncConnection(backend)
+        with pytest.raises(TransactionAbortedError):
+            await conn.cursor().execute(UPDATE)
+        assert backend.retry_of == [None]
+
+    async def test_only_the_first_statement_after_ddl_is_retried(self) -> None:
+        backend = DdlBackend(FakeTransaction(b"first", abort_on="later"))
+        conn = AsyncConnection(backend)
+        cursor = conn.cursor()
+        await cursor.execute(CREATE)
+        await cursor.execute(UPDATE)
+        with pytest.raises(TransactionAbortedError):
+            await cursor.execute(UPDATE)
+        assert backend.retry_of == [None]
+
+    @pytest.mark.parametrize(
+        "run",
+        [
+            lambda cursor: cursor.execute("SELECT a FROM t"),
+            lambda cursor: cursor.execute("UPDATE t SET a = 1 WHERE TRUE THEN RETURN a"),
+            lambda cursor: cursor.executemany("UPDATE t SET a = @a WHERE TRUE", [{"a": 1}]),
+        ],
+        ids=["query", "dml-returning", "batch-dml"],
+    )
+    async def test_every_read_write_path_is_retried(self, run) -> None:
+        backend = DdlBackend(
+            FakeTransaction(b"first", abort_on="statement"), FakeTransaction(b"second")
+        )
+        conn = AsyncConnection(backend)
+        await conn.cursor().execute(CREATE)
+        await run(conn.cursor())
+        assert backend.retry_of == [None, b"first"]
+
+    async def test_reads_outside_the_transaction_keep_the_retry(self) -> None:
+        backend = DdlBackend(
+            FakeTransaction(b"first", abort_on="statement"), FakeTransaction(b"second")
+        )
+        conn = AsyncConnection(backend)
+        await conn.cursor().execute(CREATE)
+        await conn.commit()
+        conn.autocommit = True
+        await conn.cursor().execute("SELECT 1")  # a pool pre-ping, for example
+        conn.autocommit = False
+        await conn.cursor().execute(UPDATE)
+        assert backend.retry_of == [None, b"first"]
+
+    async def test_retry_keeps_the_retry_of_of_the_caller(self) -> None:
+        # A statement that begins its transaction inline and aborts leaves no id.
+        backend = DdlBackend(
+            FakeTransaction(None, abort_on="statement"), FakeTransaction(b"second")
+        )
+        conn = AsyncConnection(backend)
+        await conn.cursor().execute(CREATE)
+        await conn.commit()
+        conn.retry_of = b"earlier"
+        await conn.cursor().execute(UPDATE)
+        assert backend.retry_of == [b"earlier", b"earlier"]
+
+    async def test_a_failed_rollback_does_not_stop_the_retry(self) -> None:
+        first = FakeTransaction(
+            b"first", abort_on="statement", rollback_error=OperationalError("gone")
+        )
+        backend = DdlBackend(first, FakeTransaction(b"second"))
+        conn = AsyncConnection(backend)
+        await conn.cursor().execute(CREATE)
+        await conn.cursor().execute(UPDATE)
+        assert backend.retry_of == [None, b"first"]
+
+    async def test_a_second_abort_reaches_the_caller(self) -> None:
+        backend = DdlBackend(
+            FakeTransaction(b"first", abort_on="statement"),
+            FakeTransaction(b"second", abort_on="statement"),
+        )
+        conn = AsyncConnection(backend)
+        cursor = conn.cursor()
+        await cursor.execute(CREATE)
+        with pytest.raises(TransactionAbortedError) as raised:
+            await cursor.execute(UPDATE)
+        assert raised.value.transaction_id == b"second"
+        assert backend.retry_of == [None, b"first"]
 
 
 class TestRetryOf:

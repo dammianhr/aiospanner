@@ -73,7 +73,7 @@ The module also has the PEP 249 globals (`apilevel = "2.0"`, `threadsafety = 1`,
 
 ## Retry an aborted transaction
 
-When Spanner aborts the transaction, the statement or `commit()` raises `TransactionAbortedError`, and every later statement raises it again until you call `rollback()`. Roll back, set `retry_of` to the error's `transaction_id`, and run the whole unit of work again:
+When Spanner aborts the transaction, the statement or `commit()` raises `TransactionAbortedError`, and every later statement raises it again until you call `rollback()`. The one exception is the first read-write statement after the connection applied DDL: Cloud Spanner can abort the first transaction after a schema change, so when that statement opened its transaction the connection retries it once by itself. Roll back, set `retry_of` to the error's `transaction_id`, and run the whole unit of work again:
 
 ```python title="docs_src/advanced/dbapi_retry.py" hl_lines="25-35"
 --8<-- "advanced/dbapi_retry.py"
