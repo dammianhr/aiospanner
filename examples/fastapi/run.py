@@ -7,12 +7,17 @@ Start the emulator and run it from the repository root::
 """
 
 import asyncio
+import logging
 import os
+import uuid
 
 import httpx
 from app import app
 
 from aiospanner.testing.emulator import create_database, drop_database
+
+# The 400 below is expected, and the app logs a rejected statement as a warning.
+logging.getLogger("examples.fastapi").setLevel(logging.ERROR)
 
 
 async def run(backend: str) -> None:
@@ -42,6 +47,43 @@ async def run(backend: str) -> None:
                 r = await client.get("/search", params=[("q", 1), ("q", 0), ("q", 0), ("k", 2)])
                 print("GET /search?q=1,0,0 ->", r.status_code, r.json())
                 assert [h["name"] for h in r.json()] == ["north", "up"]
+
+                batch = [
+                    {"id": str(uuid.uuid4()), "name": f"bulk{n}", "embedding": [n, 1, 0]}
+                    for n in range(5)
+                ]
+                r = await client.post("/items/batch", json={"items": batch})
+                print("POST /items/batch (5 items) ->", r.status_code, r.json())
+                assert r.json() == {"rows": 5, "commits": 1}
+                r = await client.post("/items/batch", json={"items": batch})
+                print("POST /items/batch (same 5 again) ->", r.status_code, r.json())
+                assert r.status_code == 201
+
+                names, after = [], None
+                while True:
+                    params = {"limit": 3} | ({"after": after} if after else {})
+                    page = (await client.get("/items", params=params)).json()
+                    names += [item["name"] for item in page["items"]]
+                    after = page["next_after"]
+                    if after is None:
+                        break
+                print("GET /items?limit=3, page by page ->", len(names), "items")
+                assert len(names) == 8
+
+                item = {"id": ids["east"], "name": "east", "embedding": [0, 1, 0]}
+                r = await client.post("/items", json=item)
+                print("POST /items (repeated id) ->", r.status_code, r.json())
+                assert r.status_code == 409
+                r = await client.post("/items", json={"name": "big", "embedding": [1e39, 0, 0]})
+                print("POST /items (value out of range) ->", r.status_code, r.json())
+                assert r.status_code == 400
+                r = await client.post("/counters/" + "x" * 80 + "/incr")
+                print("POST /counters/<name too long>/incr ->", r.status_code, r.json())
+                assert r.status_code == 422
+                r = await client.delete(f"/items/{ids['up']}")
+                print("DELETE /items/{id} ->", r.status_code)
+                r = await client.delete(f"/items/{ids['up']}")
+                print("DELETE /items/{id} again ->", r.status_code, r.json())
 
                 results = await asyncio.gather(
                     *[client.post("/counters/hits/incr") for _ in range(20)]
