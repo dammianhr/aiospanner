@@ -733,3 +733,96 @@ class TestRetryPriority:
         assert await _common.retry_transaction(backend, work, None, 5.0) == "done"
         assert backend.retry_of == [None, b"first", b"second"]
         assert [attempt.rolled_back for attempt in backend.attempts] == [True, True, False]
+
+
+def _answer(index: int) -> SimpleNamespace:
+    return SimpleNamespace(
+        status=SimpleNamespace(code=0, message=""), indexes=[index], commit_timestamp=None
+    )
+
+
+class TestBatchWriteStreamFailure:
+    """Groups answered before the stream breaks were committed: the error says which."""
+
+    async def test_native_error_carries_the_answers_received(self) -> None:
+        class Groups:
+            def group(self) -> SimpleNamespace:
+                return SimpleNamespace()
+
+            async def batch_write(self, **kwargs):
+                async def stream():
+                    yield _answer(0)
+                    yield _answer(1)
+                    raise gexc.ServiceUnavailable("stream broke")
+
+                return stream()
+
+        class Context:
+            async def __aenter__(self) -> Groups:
+                return Groups()
+
+            async def __aexit__(self, *exc_info) -> None:
+                return None
+
+        backend = NativeBackend(config())
+        backend._database = SimpleNamespace(mutation_groups=Context)
+
+        with pytest.raises(OperationalError) as raised:
+            await backend.batch_write([[], [], []])
+
+        partial = raised.value.partial_batch_results
+        assert partial is not None
+        assert [r.indexes for r in partial] == [(0,), (1,)]
+        assert all(r.ok for r in partial)
+
+    async def test_threaded_error_carries_the_answers_received(self) -> None:
+        class Groups:
+            def group(self) -> SimpleNamespace:
+                return SimpleNamespace()
+
+            def batch_write(self, **kwargs):
+                yield _answer(0)
+                raise gexc.ServiceUnavailable("stream broke")
+
+        class Context:
+            def __enter__(self) -> Groups:
+                return Groups()
+
+            def __exit__(self, *exc_info) -> None:
+                return None
+
+        backend = ThreadedBackend(config())
+        backend._executor = ThreadPoolExecutor(max_workers=1)
+        backend._database = SimpleNamespace(mutation_groups=Context)
+        try:
+            with pytest.raises(OperationalError) as raised:
+                await backend.batch_write([[], []])
+        finally:
+            backend._executor.shutdown()
+
+        partial = raised.value.partial_batch_results
+        assert partial is not None
+        assert [r.indexes for r in partial] == [(0,)]
+
+    async def test_a_failure_before_any_answer_leaves_it_unset(self) -> None:
+        class Groups:
+            def group(self) -> SimpleNamespace:
+                return SimpleNamespace()
+
+            async def batch_write(self, **kwargs):
+                raise gexc.ServiceUnavailable("no answer")
+
+        class Context:
+            async def __aenter__(self) -> Groups:
+                return Groups()
+
+            async def __aexit__(self, *exc_info) -> None:
+                return None
+
+        backend = NativeBackend(config())
+        backend._database = SimpleNamespace(mutation_groups=Context)
+
+        with pytest.raises(OperationalError) as raised:
+            await backend.batch_write([[]])
+
+        assert raised.value.partial_batch_results is None

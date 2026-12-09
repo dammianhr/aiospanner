@@ -519,6 +519,9 @@ class Database:
         Raises:
             DatabaseError: If ``raise_on_error`` and a group failed. The message
                 lists the failed group indexes.
+            Error: If the response stream breaks. Its ``partial_batch_results``
+                holds the responses received before the failure, which say what
+                was committed, or ``None`` if none had arrived.
         """
         results = await self._backend.batch_write(groups, options)
         failed = [r for r in results if not r.ok]

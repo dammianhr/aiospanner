@@ -35,7 +35,7 @@ from aiospanner.backends.base import (
     TransactionOptions,
 )
 from aiospanner.config import DatabaseConfig
-from aiospanner.errors import InterfaceError
+from aiospanner.errors import Error, InterfaceError
 from aiospanner.params import prepare_params, row_normalizer
 
 __all__ = ["ThreadedBackend"]
@@ -273,15 +273,22 @@ class ThreadedBackend(Backend):
         database = self.database
         kwargs = _common.batch_write_kwargs(options)
 
-        def _write() -> list[BatchWriteResult]:
+        results: list[BatchWriteResult] = []
+
+        def _write() -> None:
             with database.mutation_groups() as mutation_groups:
                 for group in groups:
                     _common.apply_mutations(mutation_groups.group(), group)
-                return [
-                    _common.batch_write_result(r) for r in mutation_groups.batch_write(**kwargs)
-                ]
+                for response in mutation_groups.batch_write(**kwargs):
+                    results.append(_common.batch_write_result(response))
 
-        return await self._run(_write)
+        try:
+            await self._run(_write)
+        except Error as error:
+            # Groups answered before the stream failed were committed: keep what is known.
+            error.partial_batch_results = results or None
+            raise
+        return results
 
     async def execute_partitioned_dml(
         self,

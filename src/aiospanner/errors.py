@@ -15,6 +15,7 @@ from google.api_core import exceptions as gexc
 from google.auth import exceptions as auth_exc
 
 if TYPE_CHECKING:
+    from aiospanner.backends.base import BatchWriteResult
     from aiospanner.database import WriteResult
 
 __all__ = [
@@ -48,9 +49,14 @@ class Error(Exception):
             :class:`~aiospanner.Database` had split into several commits: the
             :class:`~aiospanner.WriteResult` of the commits that were applied.
             ``None`` for every other error.
+        partial_batch_results: Set when the ``BatchWrite`` stream failed after
+            Spanner had answered for some groups: the
+            :class:`~aiospanner.BatchWriteResult` of those answers, which say what
+            was committed. ``None`` when nothing had been answered yet.
     """
 
     partial_result: WriteResult | None = None
+    partial_batch_results: list[BatchWriteResult] | None = None
 
 
 class InterfaceError(Error):
