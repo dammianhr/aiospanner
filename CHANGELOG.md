@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- `examples/fastapi` maps database errors to HTTP status codes in exception handlers (`IntegrityError` to 409, a missing row to 404, `OperationalError` and a pool timeout to 503 with `Retry-After`, `DataError` to 422, `ProgrammingError` to 400), pages `GET /items` with a keyset instead of `OFFSET`, loads rows in bulk with `Database.insert_or_update` over the client of the engine, reads its settings from environment variables and has tests for every route and status code. The web app chapter of the tutorial covers them.
+
 ## [0.1.0] - 2026-12-09
 
 ### Added
