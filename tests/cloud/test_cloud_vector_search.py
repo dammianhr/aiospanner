@@ -285,7 +285,8 @@ async def test_vector_index_from_metadata_is_ready_and_dropped(
         index = build_index()
         async with engine.begin() as conn:
             await conn.run_sync(index.create)  # CREATE VECTOR INDEX, trained on the rows
-        async with engine.connect() as conn:
+        # INFORMATION_SCHEMA queries cannot run in a read-write transaction: use single-use reads.
+        async with engine.execution_options(isolation_level="AUTOCOMMIT").connect() as conn:
             states = (await conn.execute(VECTOR_INDEX_STATES, {"table_name": table.name})).all()
             nearest = await conn.scalar(ann)  # every leaf searched: the stored vector itself
         assert [tuple(row) for row in states] == [(index_name, "VECTOR", "READ_WRITE")]
@@ -293,7 +294,7 @@ async def test_vector_index_from_metadata_is_ready_and_dropped(
 
         async with engine.begin() as conn:
             await conn.run_sync(index.drop)
-        async with engine.connect() as conn:
+        async with engine.execution_options(isolation_level="AUTOCOMMIT").connect() as conn:
             states = (await conn.execute(VECTOR_INDEX_STATES, {"table_name": table.name})).all()
             exists = await conn.run_sync(index_exists)
         assert states == []
