@@ -16,6 +16,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- Development builds are published to TestPyPI on every merge into the `develop` branch, as `X.Y.Z.dev<timestamp>`. Releases are tags on `main` and go to PyPI.
 - The package description and keywords mention PostgreSQL-dialect databases, vector search and SQLAlchemy 2.1, and the `Framework :: Pytest` classifier is set.
 - `force_index()` stores the index name unquoted and each dialect quotes it when it compiles the statement. The SQL it produces for GoogleSQL does not change.
 - The first connection of an engine runs one extra `SELECT` on `information_schema.database_options`.

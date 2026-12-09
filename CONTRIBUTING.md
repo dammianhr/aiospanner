@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping. To propose a change, open an issue for anything larger than a fix so that we can agree on the approach, fork the repository, make a branch, and open a pull request against `main` once the checks in [Commands](#commands) pass. Report a vulnerability as [SECURITY.md](SECURITY.md) describes, not in a public issue.
+Thank you for helping. To propose a change, open an issue for anything larger than a fix so that we can agree on the approach, fork the repository, make a branch, and open a pull request against `develop` once the checks in [Commands](#commands) pass. Report a vulnerability as [SECURITY.md](SECURITY.md) describes, not in a public issue.
 
 By submitting a contribution you license it under the Apache License 2.0 of this project, as section 5 of that license says. Everyone interacting with the project follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
@@ -67,18 +67,26 @@ Test files need unique names across `tests/unit` and `tests/integration`: pytest
 - A dependency change edits `pyproject.toml` and `uv.lock` together, with `uv lock`.
 - Read the invariants in [ARCHITECTURE.md](ARCHITECTURE.md) before moving code between layers.
 
-## Releases
+## Branches and releases
 
-This section is for maintainers. A release is a tag, not a merged pull request.
+This section is for maintainers. Two branches live for good, and neither takes direct pushes: changes arrive in pull requests whose checks pass.
 
-1. Open a pull request that sets `version` in `pyproject.toml` and moves the `Unreleased` entries of `CHANGELOG.md` under that version.
-2. After it is merged, tag the merge commit and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-3. The `Publish` workflow checks that the tag matches `version`, builds the package and uploads it to TestPyPI with trusted publishing. TestPyPI rejects a version it already has, so every validation upload needs a new version, such as `0.1.0.dev1`.
+- `develop` is where work is integrated. Pull requests target it. Every push to it builds a development version, `X.Y.Z.dev<timestamp>` (`X.Y.Z` comes from `version` in `pyproject.toml`), and uploads it to TestPyPI.
+- `main` is released code. Only `develop` merges into it (the `Branch flow` check fails for any other branch), with a merge commit, never a squash, so that both branches keep the same history. A tag on `main` publishes to PyPI.
 
-Configure the trusted publisher once in TestPyPI: project `aiospanner`, owner and repository of this repository, workflow `publish.yml`, environment `testpypi`.
+To release:
+
+1. In a pull request into `develop`, set `version` to the final `X.Y.Z`, run `uv lock`, and move the `Unreleased` entries of `CHANGELOG.md` under that version.
+2. Open a pull request from `develop` into `main` and merge it with a merge commit.
+3. Tag the merge commit and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+4. The `Publish` workflow checks that the commit is on `main` and that the tag matches `version` and is not a development version. It builds the package and waits for you to approve the `pypi` environment, then uploads it with trusted publishing.
+
+A fix for a released version goes through `develop` like any change.
+
+Configure a trusted publisher once in TestPyPI and once in PyPI: project `aiospanner`, owner and repository of this repository, workflow `publish.yml`, and environment `testpypi` or `pypi`. After the first PyPI release, change the install commands in the README and the docs from TestPyPI to `pip install aiospanner`.
 
 ## Git
 
-- Branches are named `<type>/<short-description>`, for example `fix/commit-retry`. Never push to `main`; open a pull request from your fork or from a branch.
+- Branches are named `<type>/<short-description>`, for example `fix/commit-retry`. Never push to `develop` or `main`; open a pull request against `develop` from your fork or from a branch.
 - Commit messages are in English, in the imperative mood: a summary of at most 50 characters, then optional bullets.
 - Commits, pull requests and docs carry no attribution footers and do not mention AI tools.
