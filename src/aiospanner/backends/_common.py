@@ -35,6 +35,7 @@ from aiospanner.backends.base import (
 from aiospanner.config import EMULATOR_HOST_ENV, DatabaseConfig
 from aiospanner.errors import (
     ConfigurationError,
+    Error,
     InterfaceError,
     NotSupportedError,
     ProgrammingError,
@@ -465,6 +466,20 @@ async def retry_transaction(
             raise
 
 
+async def release_session(release: Callable[[], Awaitable[Any]]) -> None:
+    """Give a transaction's session back to its pool, logging instead of raising.
+
+    The commit or rollback already decided the outcome: a session that cannot
+    go back to its pool, such as after ``close()``, must not replace it.
+    """
+    try:
+        await release()
+    except Error as exc:
+        _logger.warning("could not release the session of a transaction: %s", exc)
+    except Exception:
+        _logger.error("could not release the session of a transaction", exc_info=True)
+
+
 def batch_write_result(response: Any) -> BatchWriteResult:
     """Convert a ``BatchWriteResponse`` to a :class:`BatchWriteResult`."""
     status = getattr(response, "status", None)
@@ -588,9 +603,4 @@ class BaseReadWrite(ReadWriteTransaction):
         self._done = True
         if self._release is not None:
             release, self._release = self._release, None
-            try:
-                await release()
-            except Exception:
-                # The commit or rollback already decided the outcome: a session
-                # that cannot go back to its pool must not replace it.
-                _logger.warning("could not release the session of a transaction", exc_info=True)
+            await release_session(release)

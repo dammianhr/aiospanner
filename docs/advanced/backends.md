@@ -29,7 +29,7 @@ conn = await dbapi.connect(path=path, backend="threaded", max_workers=16)
 
 `max_workers` must be a positive integer; only the threaded backend uses it. Size it to the number of statements you expect to run at once: a call that finds every worker busy waits for one.
 
-Cancelling a task frees the task, not the worker: the statement it was running finishes in its thread. A rollback or commit of the same transaction waits for that statement, so it ends the transaction the statement began. Closing the backend fails the calls still waiting for a worker with `InterfaceError`.
+Cancelling a task frees the task, not the worker: the statement it was running finishes in its thread. A rollback of the same transaction returns at once and runs in the thread pool after that statement, so it ends the transaction the statement began; the session goes back to the pool after both. A commit waits for the statement, because it reports the outcome. Closing the backend fails the calls still waiting for a worker with `InterfaceError`.
 
 ## Share one client between an engine and a Database
 

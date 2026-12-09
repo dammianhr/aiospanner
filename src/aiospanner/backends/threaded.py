@@ -10,10 +10,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import itertools
+import logging
 import sys
 import threading
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from functools import partial
 from typing import Any, TypeVar
@@ -44,6 +45,12 @@ __all__ = ["ThreadedBackend"]
 T = TypeVar("T")
 
 _STREAM_CHUNK = 500
+_logger = logging.getLogger("aiospanner")
+
+
+def _log_detached_failure(future: Future[Any]) -> None:
+    if not future.cancelled() and future.exception() is not None:
+        _logger.error("a detached rollback or session release failed", exc_info=future.exception())
 
 
 class ThreadedBackend(Backend):
@@ -83,6 +90,17 @@ class ThreadedBackend(Backend):
             if self._executor is executor or cancelled_by_caller:
                 raise
             raise InterfaceError("the backend was closed during the call") from exc
+
+    def _detach(self, fn: Callable[[], Any]) -> None:
+        """Run ``fn`` in the thread pool without waiting; log what it raises."""
+        executor = self._executor
+        if executor is None:
+            return  # closed: the client's session pool is gone too
+        try:
+            future = executor.submit(fn)
+        except RuntimeError:
+            return  # shut down concurrently
+        future.add_done_callback(_log_detached_failure)
 
     async def open(self) -> None:
         """Create the thread pool and the client. Idempotent."""
@@ -128,8 +146,10 @@ class ThreadedBackend(Backend):
                     if stop is not None:
                         stop.set()
                     # Closing a gRPC channel does not block, so it runs inline.
-                    _common.close_transport(database)
-                    _common.close_admin_transport(database)
+                    try:
+                        _common.close_transport(database)
+                    finally:  # one channel failing to close must not keep the other open
+                        _common.close_admin_transport(database)
             finally:
                 self._executor = None
                 if executor is not None:
@@ -369,11 +389,17 @@ class _ThreadedReadWrite(_common.BaseReadWrite):
     """Wraps a synchronous client ``Transaction``; every call runs in the thread pool.
 
     Cancelling the task that awaits a call does not stop the worker thread
-    running it. Every call to the client transaction holds ``_busy``, so a
-    rollback or commit that follows a cancelled statement waits for it: the
-    client begins the transaction inline with the first statement, and a
-    rollback that ran first would find no transaction to roll back. The session
-    goes back to the pool only once no call is running.
+    running it. Every call to the client transaction holds ``_busy``, so the
+    rollback and the session release that follow a cancelled statement run
+    after it: the client begins the transaction inline with the first
+    statement, and a rollback that ran first would find no transaction to roll
+    back. They run as a detached job in the thread pool, so a timeout or a
+    cancellation returns at once instead of waiting for the statement. A commit
+    still waits, because it reports the outcome.
+
+    A task cancelled in the microseconds between a worker taking the statement
+    and the statement taking ``_busy`` can still let the rollback go first;
+    Spanner then aborts the idle transaction and releases its locks.
     """
 
     def __init__(
@@ -395,15 +421,37 @@ class _ThreadedReadWrite(_common.BaseReadWrite):
 
         return await self._backend._run(locked)
 
+    async def rollback(self) -> None:
+        if self._done or not self._busy.locked():
+            await super().rollback()
+            return
+        self._detach_finish(rollback=True)
+
     async def _finish(self) -> None:
         if self._release is not None and self._busy.locked():
-            with contextlib.suppress(Error):
-                await self._backend._run(self._wait_idle)
+            self._detach_finish(rollback=False)
+            return
         await super()._finish()
 
-    def _wait_idle(self) -> None:
-        with self._busy:
-            pass
+    def _detach_finish(self, *, rollback: bool) -> None:
+        """End the transaction after the running call, without waiting for it."""
+        self._done = True
+        release, self._release = self._release, None
+        loop = asyncio.get_running_loop()
+
+        def when_idle() -> None:
+            try:
+                with self._busy:
+                    txn = self._txn
+                    if rollback and self._used and txn.committed is None and not txn.rolled_back:
+                        with contextlib.suppress(Exception):  # best effort, as in rollback()
+                            txn.rollback()
+            finally:
+                if release is not None:
+                    with contextlib.suppress(RuntimeError):  # the loop is closed
+                        asyncio.run_coroutine_threadsafe(_common.release_session(release), loop)
+
+        self._backend._detach(when_idle)
 
     async def execute_sql(
         self,

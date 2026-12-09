@@ -862,13 +862,15 @@ def open_threaded(max_workers: int = 2, **database) -> ThreadedBackend:
 
 
 class TestThreadedCancellation:
-    async def test_rollback_after_a_cancelled_statement_waits_for_it(self) -> None:
-        backend = open_threaded()
+    @staticmethod
+    async def _cancelled_statement(backend: ThreadedBackend):
         txn = BlockingTxn()
-        released: list[list[str]] = []
+        released = asyncio.Event()
+        seen: list[list[str]] = []
 
         async def release() -> None:
-            released.append(list(txn.events))
+            seen.append(list(txn.events))
+            released.set()
 
         wrapper = _ThreadedReadWrite(backend, txn, None, release)
         task = asyncio.create_task(wrapper.execute_update("UPDATE t SET a = 1 WHERE TRUE"))
@@ -876,14 +878,54 @@ class TestThreadedCancellation:
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
-        asyncio.get_running_loop().call_later(0.1, txn.proceed.set)
+        return txn, wrapper, released, seen
 
-        await wrapper.rollback()
+    async def test_rollback_after_a_cancelled_statement_runs_after_it(self) -> None:
+        backend = open_threaded()
+        txn, wrapper, released, seen = await self._cancelled_statement(backend)
+
+        await asyncio.wait_for(wrapper.rollback(), 1)  # does not wait for the statement
+        assert txn.events == []
+        txn.proceed.set()
+        await asyncio.wait_for(released.wait(), 5)
 
         # The rollback saw the transaction the statement began, and the session
         # went back to the pool after both.
         assert txn.events == ["statement finished", "rollback of b'txn'"]
-        assert released == [txn.events]
+        assert seen == [txn.events]
+        await backend.close()
+
+    async def test_a_timeout_returns_within_its_budget(self) -> None:
+        backend = open_threaded()
+        txn = BlockingTxn()
+
+        async def release() -> None:
+            pass
+
+        wrapper = _ThreadedReadWrite(backend, txn, None, release)
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        with pytest.raises(TimeoutError):
+            async with asyncio.timeout(0.1):
+                try:
+                    await wrapper.execute_update("UPDATE t SET a = 1 WHERE TRUE")
+                except BaseException:
+                    await wrapper.rollback()  # what retry_transaction and the pool do
+                    raise
+        assert loop.time() - started < 1
+        txn.proceed.set()
+        await backend.close()
+
+    async def test_a_session_released_during_a_statement_waits_for_it(self) -> None:
+        backend = open_threaded()
+        txn, wrapper, released, seen = await self._cancelled_statement(backend)
+
+        await asyncio.wait_for(wrapper._finish(), 1)  # what a cancelled commit runs
+        assert not released.is_set()
+        txn.proceed.set()
+        await asyncio.wait_for(released.wait(), 5)
+
+        assert seen == [["statement finished"]]  # released after it, not rolled back
         await backend.close()
 
     async def test_close_fails_queued_calls_with_interface_error(self) -> None:
@@ -909,14 +951,19 @@ class TestThreadedCancellation:
 
     async def test_a_caller_cancellation_stays_a_cancellation(self) -> None:
         backend = open_threaded(max_workers=1)
-        proceed = threading.Event()
-        task = asyncio.create_task(backend._run(proceed.wait, 5))
-        await asyncio.sleep(0.05)
+        busy, proceed = threading.Event(), threading.Event()
+
+        def block() -> None:
+            busy.set()
+            proceed.wait(5)
+
+        task = asyncio.create_task(backend._run(block))
+        await asyncio.to_thread(busy.wait, 5)
         task.cancel()
+        await backend.close()  # the backend closes before the task resumes
+        proceed.set()
         with pytest.raises(asyncio.CancelledError):
             await task
-        proceed.set()
-        await backend.close()
 
 
 class TestSessionRelease:

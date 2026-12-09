@@ -91,10 +91,12 @@ class NativeBackend(Backend):
             try:
                 await database.close()
             finally:
-                for result in (
-                    _common.close_transport(database),
-                    _common.close_admin_transport(database),
-                ):
+                try:
+                    result = _common.close_transport(database)
+                    if inspect.isawaitable(result):
+                        await result
+                finally:  # one channel failing to close must not keep the other open
+                    result = _common.close_admin_transport(database)
                     if inspect.isawaitable(result):
                         await result
 
