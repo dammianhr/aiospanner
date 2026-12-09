@@ -419,3 +419,9 @@ async def test_escaped_keys_alike_in_values_are_accepted(
     assert_every_parameter_is_declared(backend.txn.statements)
     assert params["my_col__1"] == "m1"
     assert params["my_col__1__1"] == "o1"
+
+
+def test_statements_send_fewer_parameters_than_spanner_allows() -> None:
+    # 10,000 parameters fit in a query, but the 10 MiB request cap does not
+    # fit 1,000 rows of large vectors; see the comment in the dialect.
+    assert SpannerDialect.insertmanyvalues_max_parameters == 950
