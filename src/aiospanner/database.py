@@ -561,11 +561,20 @@ class Database:
         """
         return await self._backend.execute_partitioned_dml(sql, params, param_types)
 
-    async def update_ddl(self, statements: Sequence[str]) -> None:
+    async def update_ddl(self, statements: Sequence[str], *, timeout: float | None = None) -> None:
         """Apply schema statements in one operation and wait for it.
 
         Args:
             statements: DDL statements. Spanner applies them in order; a failure
                 leaves the earlier ones applied.
+            timeout: Seconds to wait for the operation. ``None`` waits until it
+                ends.
+
+        Raises:
+            aiospanner.errors.OperationalError: If the wait times out. The
+                schema change keeps running on Spanner and may still finish.
         """
-        await self._backend.update_ddl(statements)
+        if timeout is None:
+            await self._backend.update_ddl(statements)
+        else:
+            await self._backend.update_ddl(statements, timeout=timeout)

@@ -118,6 +118,7 @@ class NativeBackend(Backend):
                         params=values,
                         param_types=types,
                         request_options=_common.read_request_options(options),
+                        **_common.call_kwargs(options),
                     )
                     rows = [row async for row in streamed]
                 return _common.result_set(streamed.fields, rows)
@@ -140,6 +141,7 @@ class NativeBackend(Backend):
                         params=values,
                         param_types=types,
                         request_options=_common.read_request_options(options),
+                        **_common.call_kwargs(options),
                     )
                     rows = aiter(streamed)
                 normalize: Callable[[Sequence[Any]], tuple[Any, ...]] | None = None
@@ -306,13 +308,16 @@ class NativeBackend(Backend):
             )
         return int(count)
 
-    async def update_ddl(self, statements: Sequence[str]) -> None:
+    async def update_ddl(self, statements: Sequence[str], *, timeout: float | None = None) -> None:
         """Apply schema statements and wait for the long-running operation."""
         if not statements:
             return
         with translating():
             operation = await self.database.update_ddl(list(statements))
-            await operation.result()
+            try:
+                await operation.result(timeout=timeout)
+            except TimeoutError as exc:
+                raise _common.ddl_timed_out(timeout) from exc
 
 
 class _NativeReadOnly(ReadOnlyTransaction):
@@ -338,6 +343,7 @@ class _NativeReadOnly(ReadOnlyTransaction):
                 params=values,
                 param_types=types,
                 request_options=_common.read_request_options(self._options, request_tag),
+                **_common.call_kwargs(self._options),
             )
             rows = [row async for row in streamed]
         return _common.result_set(streamed.fields, rows)
@@ -386,6 +392,7 @@ class _NativeReadWrite(_common.BaseReadWrite):
                 params=values,
                 param_types=types,
                 request_options=self._statement_options(request_tag),
+                **self._call_kwargs(),
             )
             rows = [row async for row in streamed]
         result = _common.result_set(streamed.fields, rows)
@@ -408,6 +415,7 @@ class _NativeReadWrite(_common.BaseReadWrite):
                 params=values,
                 param_types=types,
                 request_options=self._statement_options(request_tag),
+                **self._call_kwargs(),
             )
         self._writes = True
         return int(count)
@@ -418,7 +426,7 @@ class _NativeReadWrite(_common.BaseReadWrite):
         self._used = True
         with translating(keep_aborted=self._managed):
             status, counts = await self._txn.batch_update(
-                prepared, request_options=self._statement_options()
+                prepared, request_options=self._statement_options(), **self._call_kwargs()
             )
         return self._record_batch(status, counts, keep_aborted=self._managed)
 

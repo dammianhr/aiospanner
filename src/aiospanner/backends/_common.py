@@ -38,6 +38,7 @@ from aiospanner.errors import (
     Error,
     InterfaceError,
     NotSupportedError,
+    OperationalError,
     ProgrammingError,
     TransactionAbortedError,
     _backoff_delay,
@@ -209,6 +210,28 @@ def read_request_options(options: ReadOptions | None, request_tag: str | None = 
     return request_options(
         request_tag=request_tag or options.request_tag, priority=options.priority
     )
+
+
+def ddl_timed_out(timeout: float | None) -> OperationalError:
+    """Return the error for a schema change that outlasted ``timeout``.
+
+    Args:
+        timeout: The seconds the caller waited.
+
+    Returns:
+        An :class:`OperationalError` that says the change keeps running. The
+        caller raises it ``from`` the client's ``TimeoutError``.
+    """
+    return OperationalError(
+        f"the schema change did not finish within {timeout} s; it keeps running on Spanner"
+    )
+
+
+def call_kwargs(options: ReadOptions | TransactionOptions | None) -> dict[str, Any]:
+    """The ``timeout`` keyword of a client call, when the options set one."""
+    if options is None or options.timeout is None:
+        return {}
+    return {"timeout": options.timeout}
 
 
 def commit_request_options(options: TransactionOptions | None) -> RequestOptions | None:
@@ -593,6 +616,9 @@ class BaseReadWrite(ReadWriteTransaction):
 
     def _statement_options(self, request_tag: str | None = None) -> RequestOptions | None:
         return statement_request_options(self._options, request_tag)
+
+    def _call_kwargs(self) -> dict[str, Any]:
+        return call_kwargs(self._options)
 
     def _record_result(self, result: ResultSet, stats: Any) -> ResultSet:
         """Set the row count of a DML statement run through ``execute_sql``."""

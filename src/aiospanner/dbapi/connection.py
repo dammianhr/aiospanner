@@ -200,6 +200,7 @@ class AsyncConnection:
             min_read_timestamp=base.min_read_timestamp if base else None,
             request_tag=request_tag,
             priority=self.request_priority,
+            timeout=base.timeout if base else None,
         )
 
     async def _read_write(self) -> ReadWriteTransaction:
