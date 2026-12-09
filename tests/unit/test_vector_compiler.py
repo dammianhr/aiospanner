@@ -7,6 +7,7 @@ from google.cloud.spanner_v1 import param_types
 from sqlalchemy import (
     ARRAY,
     JSON,
+    REAL,
     BigInteger,
     Column,
     Float,
@@ -692,3 +693,8 @@ class TestVectorIndexDDL:
             exc.CompileError, match="spanner_distance_type, spanner_num_leaves apply to vector"
         ):
             ddl(CreateIndex(index))
+
+
+@pytest.mark.parametrize(("postgresql", "expected"), [(False, "FLOAT64"), (True, "FLOAT32")])
+def test_real_binds_as_its_column_type(postgresql: bool, expected: str) -> None:
+    assert spanner_param_type(REAL(), postgresql).code.name == expected

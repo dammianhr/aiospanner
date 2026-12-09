@@ -251,7 +251,14 @@ class NativeBackend(Backend):
     async def commit_mutations(
         self, mutations: Sequence[Mutation], options: TransactionOptions | None = None
     ) -> CommitResult:
-        """Apply mutations atomically in one blind-write commit."""
+        """Apply mutations atomically in one commit.
+
+        Mutations with an insert commit in a begun transaction, which Spanner
+        applies once even when the client resends the commit; the others go
+        out as a blind write, which applies the same rows when it is resent.
+        """
+        if any(mutation.kind == "insert" for mutation in mutations):
+            return await _common.commit_in_transaction(self, mutations, options)
         with translating():
             async with self.database.batch(**_common.batch_kwargs(options)) as batch:
                 _common.apply_mutations(batch, mutations)

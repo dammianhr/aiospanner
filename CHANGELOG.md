@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- `column_types` on `Database.insert`, `update`, `insert_or_update`, `replace`, `write` and the `Mutation` class methods converts mutation values to their column type, as declared query parameters are: an `int` for a `FLOAT64` column is sent as a float and a `float` for a `NUMERIC` column as a `Decimal`. Spanner rejects both without it.
 - Support for Cloud Spanner databases created with the PostgreSQL interface, in the SQLAlchemy dialect, the DB-API and the data API. `DatabaseConfig(dialect="postgresql")`, `Database.from_path(..., dialect="postgresql")`, `dbapi.connect(..., dialect="postgresql")` and the URL option `?dialect=postgresql` select it; `googlesql` stays the default. See the PostgreSQL-dialect databases page of the advanced guide and ADR-0003.
 - `SpannerPGDialect`, served for `?dialect=postgresql` URLs under the same `spanner+aiospanner` name. It compiles `$n` parameters, double-quoted identifiers, `RETURNING`, PostgreSQL types, `INTERLEAVE IN PARENT`, `TTL`, `INCLUDE`, `ON CONFLICT` upserts, table and statement hints, the `spanner.*` vector distance functions and `USING scann` vector indexes, and reflects the schema from `information_schema`.
 - The DB-API and the data API take `$1`, `$2` parameters on PostgreSQL databases: a cursor accepts a sequence or a mapping keyed `p1`, `p2`, and `Decimal` and mapping values are sent as `PG_NUMERIC` and `PG_JSONB`. `classify()` and `split_statements()` take a `dialect` and read PostgreSQL strings, `$$` quoting and nested comments.
@@ -59,6 +60,9 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- A commit with insert mutations begins its transaction before committing, so a commit the client resends after a lost answer is not applied twice and does not fail with `IntegrityError` after storing its rows. Other mutations still commit as blind writes.
+- `BYTES` and `JSON` fields of a `STRUCT` in query results, such as `ARRAY(SELECT AS STRUCT ...)`, are converted like top-level columns: `bytes` instead of base64 text, and plain Python objects for JSON.
+- A `REAL` column on a PostgreSQL-dialect database binds its parameters as `FLOAT32`. They were `FLOAT64`, so `r = 0.1` widened the column and matched no row.
 - A rollback on the threaded backend runs after a statement of the same transaction that is still running in a worker thread, for example after its task was cancelled or timed out. It could run first, find no transaction yet, and leave the one the statement then began holding its locks until Spanner expired it. The rollback runs in the thread pool without making the caller wait, so a timeout still returns on time; a commit waits for the statement.
 - Closing the threaded backend fails the calls still waiting for a worker, and those whose channel it closes, with `InterfaceError`. They raised `CancelledError` in tasks that were never cancelled, or a bare `ValueError`.
 - A session that cannot go back to its pool after a commit or rollback is logged on the `aiospanner` logger instead of replacing the outcome: a successful commit no longer raises because the backend closed meanwhile. An `aiospanner` error is a warning; anything else is an error with its traceback.

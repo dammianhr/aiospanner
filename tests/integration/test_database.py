@@ -119,6 +119,47 @@ async def test_query_parameters_are_typed(db: Database) -> None:
     assert nearest.scalar() == 4
 
 
+async def test_column_types_convert_mutation_values(db: Database) -> None:
+    # Spanner rejects an int for FLOAT64 and a float for NUMERIC in a mutation.
+    with pytest.raises(ProgrammingError):
+        await db.insert("things", ["id", "score"], [(1, 2)])
+    await db.insert(
+        "things",
+        ["id", "score", "price"],
+        [(1, 2, 1.25)],
+        column_types={"score": param_types.FLOAT64, "price": param_types.NUMERIC},
+    )
+    row = (await db.execute("SELECT score, price FROM things WHERE id = 1")).rows[0]
+    assert row == (2.0, decimal.Decimal("1.25"))
+    await db.apply(
+        [
+            Mutation.update(
+                "things", ["id", "score"], [(1, 3)], column_types={"score": param_types.FLOAT64}
+            )
+        ]
+    )
+    assert (await db.execute("SELECT score FROM things WHERE id = 1")).scalar() == 3.0
+    with pytest.raises(ValueError, match="column_types"):
+        Mutation.insert("things", ["id"], [(2,)], column_types={"score": param_types.FLOAT64})
+
+
+async def test_insert_mutations_commit_once(db: Database) -> None:
+    result = await db.apply(
+        [Mutation.insert("things", ["id", "name"], [(1, "a")]), Mutation.delete("owners", [(9,)])]
+    )
+    assert result.commit_timestamp is not None
+    with pytest.raises(IntegrityError):
+        await db.insert("things", ["id", "name"], [(1, "again")])
+    assert (await db.execute("SELECT name FROM things WHERE id = 1")).scalar() == "a"
+
+
+async def test_struct_fields_are_normalized(db: Database) -> None:
+    result = await db.execute(
+        """SELECT ARRAY(SELECT AS STRUCT b'x' AS b, JSON '{"k": 1}' AS j, 1 AS n)"""
+    )
+    assert result.scalar() == [[b"x", {"k": 1}, 1]]
+
+
 async def test_batched_writes_split_commits(db: Database) -> None:
     rows = [(i, f"n{i}") for i in range(25)]
     result = await db.insert_or_update(

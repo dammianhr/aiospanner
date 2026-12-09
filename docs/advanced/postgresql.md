@@ -44,7 +44,7 @@ aiospanner infers the Spanner type of each value, and for the types that Postgre
 
 [Type mapping](../reference/types.md#column-types) lists the PostgreSQL-dialect type of every SQLAlchemy type, such as `bigint` for every integer, `timestamptz` for `DateTime` and `jsonb` for `JSON`.
 
-`Time` raises `CompileError`: Spanner has no time-of-day type.
+`Time` raises `CompileError`: Spanner has no time-of-day type. `REAL` is `real`, a 4-byte float, and its parameters are sent as `FLOAT32` so that `r = 0.1` compares at the column's precision.
 
 ## Schema
 

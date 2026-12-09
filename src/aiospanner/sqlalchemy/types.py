@@ -325,6 +325,8 @@ def spanner_param_type(type_: TypeEngine[Any], postgresql: bool = False) -> Type
     if isinstance(type_, sqltypes.ARRAY):
         element = spanner_param_type(type_.item_type, postgresql)
         return None if element is None else cast(Type, param_types.Array(element))
+    if postgresql and isinstance(type_, sqltypes.REAL):
+        return param_types.FLOAT32  # `real` is FLOAT32 on PostgreSQL databases
     for cls in type(type_).__mro__:
         found = _SCALAR_PARAM_TYPES.get(cls)
         if found is not None:

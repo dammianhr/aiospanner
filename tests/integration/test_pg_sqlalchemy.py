@@ -13,6 +13,7 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import (
     JSON,
+    REAL,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -118,6 +119,14 @@ events = Table(
 )
 
 
+measures = Table(
+    "measures",
+    Base.metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=False),
+    Column("r", REAL),
+)
+
+
 @pytest_asyncio.fixture(params=["native", "threaded"])
 async def engine(
     request: pytest.FixtureRequest, spanner_pg_database_path
@@ -176,6 +185,15 @@ async def test_orm_round_trip(sessions: async_sessionmaker[AsyncSession]) -> Non
         await session.delete(user)
     async with sessions() as session:
         assert await session.scalar(select(func.count()).select_from(Post)) == 0
+
+
+async def test_real_column_compares_with_its_own_precision(engine: AsyncEngine) -> None:
+    # `real` is a 4-byte float: a FLOAT64 parameter would widen the column and
+    # 0.1 would match no row.
+    async with engine.begin() as conn:
+        await conn.execute(insert(measures), [{"id": 1, "r": 0.1}])
+        found = await conn.execute(select(measures.c.id).where(measures.c.r == 0.1))
+        assert found.scalars().all() == [1]
 
 
 async def test_multi_row_insert_types_every_parameter(engine: AsyncEngine) -> None:
@@ -303,7 +321,7 @@ async def test_reflection_round_trip(engine: AsyncEngine) -> None:
     async with engine.connect() as conn:
         reflected, sequences, names = await conn.run_sync(reflect)
 
-    assert sorted(names) == ["counters", "events", "posts", "tickets", "users"]
+    assert sorted(names) == ["counters", "events", "measures", "posts", "tickets", "users"]
     assert sequences == ["ticket_seq"]
     users = reflected.tables["users"]
     assert [c.name for c in users.primary_key] == ["id"]

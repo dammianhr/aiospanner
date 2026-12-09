@@ -10,6 +10,7 @@ How Python and SQLAlchemy types become Spanner column types, and how values trav
 |---|---|---|
 | `int`, `Integer`, `BigInteger`, `SmallInteger` | `INT64` | `bigint` |
 | `float`, `Float`, `Double` | `FLOAT64` | `double precision` |
+| `REAL` | `FLOAT64` | `real` |
 | `decimal.Decimal`, `Numeric` | `NUMERIC` | `numeric` |
 | `str` with `String(n)` | `STRING(n)` | `character varying(n)` |
 | `str`, `String` without a length | `STRING(MAX)` | `character varying` |
@@ -69,7 +70,7 @@ aiospanner sends every value with the type of its column, so a value that Spanne
 - An `int` for a `Float` or `FLOAT32` column is sent as a float.
 - A `float` for a `Numeric` column is sent as a `Decimal`, rounded half away from zero to 9 decimal places from the float's shortest decimal representation. That can differ from `CAST(x AS NUMERIC)` in the last digit. Pass a `Decimal` to get exact values, or an error instead of rounding.
 
-The same rules apply to the data API when you declare a parameter type: an `int` declared `FLOAT64` or `FLOAT32` is sent as a float, and a `float` declared `NUMERIC` is rounded as above. Arrays convert their elements the same way. See [Data API in depth](../advanced/data-api.md#declare-parameter-types).
+The same rules apply to the data API when you declare a parameter type, and to mutations when you pass `column_types`: an `int` declared `FLOAT64` or `FLOAT32` is sent as a float, and a `float` declared `NUMERIC` is rounded as above. Arrays convert their elements the same way. See [Data API in depth](../advanced/data-api.md#declare-parameter-types).
 
 On PostgreSQL-dialect databases, a `Decimal` is sent as `PG_NUMERIC` and a `dict` as `PG_JSONB`. A `float` bound to a `numeric` parameter keeps all its digits instead of being rounded to scale 9.
 

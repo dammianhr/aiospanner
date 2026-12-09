@@ -155,6 +155,25 @@ await db.apply(
 
 `apply` does not split: the mutations must fit in one commit.
 
+A commit that inserts rows begins its transaction first, at the cost of one more call. A blind-write commit, which every other kind of mutation uses, carries a transaction Spanner does not protect from replays: when the client resends one whose answer was lost, its rows are written again. Updates and upserts write the same values, but an insert would then fail with `IntegrityError` although its rows were stored.
+
+### Declare column types
+
+A mutation sends each value as the client encodes its Python type, and Spanner does not convert it to the column type: an `int` for a `FLOAT64` column and a `float` for a `NUMERIC` column are rejected with `ProgrammingError`. Pass `column_types` with the type of those columns, and the values are converted as [query parameters are](../reference/types.md):
+
+```python
+from google.cloud.spanner_v1 import param_types
+
+await db.insert(
+    "products",
+    ["id", "weight", "price"],
+    [(1, 2, 9.99)],
+    column_types={"weight": param_types.FLOAT64, "price": param_types.NUMERIC},
+)
+```
+
+The `Mutation` class methods take the same keyword.
+
 ### Large writes are split into several commits
 
 Spanner accepts at most 80,000 mutations and 100 MiB per commit, and each column value counts as one mutation; see [Quotas and limits](https://cloud.google.com/spanner/quotas#limits-for-creating-reading-updating-and-deleting-data). `insert`, `update`, `insert_or_update`, `replace` and `delete` split a large write into consecutive commits that stay under those limits:

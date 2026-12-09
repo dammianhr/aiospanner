@@ -614,6 +614,10 @@ class SpannerPGDialect(SpannerDialect):
     execution_ctx_cls = SpannerPGExecutionContext
     colspecs = {  # noqa: RUF012 - SQLAlchemy reads it as a class attribute
         **spanner_types.colspecs,
+        # REAL is a 4-byte float in PostgreSQL (FLOAT64 in GoogleSQL): binding
+        # it as FLOAT64 compares a widened column with a double, so `r = 0.1`
+        # matches no row.
+        sqltypes.REAL: spanner_types._Float32,
         sqltypes.Numeric: _PGNumeric,
         sqltypes.JSON: _PGJSON,
         sqltypes.ARRAY: _PGArray,

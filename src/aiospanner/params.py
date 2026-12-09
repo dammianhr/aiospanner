@@ -334,8 +334,10 @@ def value_normalizer(spanner_type: Type | None) -> Callable[[Any], Any] | None:
 
     Returns:
         A function for ``BYTES`` (base64 to ``bytes``), ``JSON`` (to plain Python
-        objects) and ``ARRAY`` (to ``list``, converting the elements that need
-        it). ``None`` for types the client already returns as plain values.
+        objects), ``ARRAY`` (to ``list``, converting the elements that need it)
+        and ``STRUCT`` (a list of field values, converting the fields that need
+        it, as in ``ARRAY<STRUCT<...>>`` results). ``None`` for types the client
+        already returns as plain values.
     """
     if spanner_type is None:
         return None
@@ -353,6 +355,20 @@ def value_normalizer(spanner_type: Type | None) -> Callable[[Any], Any] | None:
             return None if value is None else [convert(item) for item in value]
 
         return _array_value
+    if code == TypeCode.STRUCT:
+        fields = [value_normalizer(field.type_) for field in spanner_type.struct_type.fields]
+        if not any(fields):
+            return None
+
+        def _struct_value(value: Any) -> Any:
+            if value is None:
+                return None
+            return [
+                item if convert is None else convert(item)
+                for item, convert in zip(value, fields, strict=False)
+            ]
+
+        return _struct_value
     return None
 
 
