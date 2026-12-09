@@ -368,6 +368,8 @@ class TestSQL:
 
     def test_for_update_has_no_options(self) -> None:
         assert sql(select(things.c.id).with_for_update()).endswith("FROM things FOR UPDATE")
+        with pytest.raises(exc.CompileError, match="plain FOR UPDATE"):
+            sql(select(things.c.id).with_for_update(skip_locked=True))
 
     def test_in_list_expands_at_execution(self) -> None:
         assert "things.id IN (__[POSTCOMPILE_id_1])" in sql(

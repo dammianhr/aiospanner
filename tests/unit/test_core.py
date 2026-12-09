@@ -8,6 +8,7 @@ import pytest
 from google.api_core import exceptions as gexc
 from google.auth import exceptions as auth_exc
 from google.cloud.spanner_v1 import JsonObject, RequestOptions, TypeCode, param_types
+from google.rpc.status_pb2 import Status
 
 from aiospanner import (
     ConfigurationError,
@@ -409,6 +410,7 @@ class TestErrors:
                 gexc.FailedPrecondition("does not specify a non-null value for NOT NULL column"),
                 IntegrityError,
             ),
+            (gexc.FailedPrecondition("name must not be NULL in table pets."), IntegrityError),
             (gexc.FailedPrecondition("New value exceeds the maximum size limit"), DataError),
             (gexc.MethodNotImplemented("x"), NotSupportedError),
             (gexc.ServiceUnavailable("x"), OperationalError),
@@ -506,6 +508,64 @@ class TestErrors:
     )
     def test_translate_fallbacks(self, exc: Exception, expected: str) -> None:
         assert type(translate_error(exc)).__name__ == expected
+
+    @pytest.mark.parametrize(
+        ("code", "message", "expected"),
+        [
+            (9, "Duplicate name in schema: ix.", "ProgrammingError"),  # FAILED_PRECONDITION
+            (9, "Unique index violation on index ix", "IntegrityError"),
+            (6, "Index ix already exists", "IntegrityError"),  # ALREADY_EXISTS
+            (5, "Table t not found", "ProgrammingError"),  # NOT_FOUND
+            (3, "Syntax error", "ProgrammingError"),  # INVALID_ARGUMENT
+            (2, "unknown", "DatabaseError"),  # UNKNOWN has no closer class
+            (99, "not a gRPC code", "DatabaseError"),
+        ],
+    )
+    def test_failed_schema_update_is_translated_by_its_status_code(
+        self, code: int, message: str, expected: str
+    ) -> None:
+        # The failed operation of a schema update has no code of its own: the
+        # google.rpc.Status in ``errors`` is the only place that says what failed.
+        status = Status(code=code, message=message)
+        error = gexc.GoogleAPICallError(message, errors=(status,))
+        assert error.code is None
+        assert type(translate_error(error)).__name__ == expected
+
+    @pytest.mark.parametrize("value", ["1.0000000001", "NaN", "Infinity", "-Infinity"])
+    def test_a_decimal_that_numeric_cannot_hold_is_a_data_error(self, value: str) -> None:
+        with pytest.raises(DataError):
+            to_spanner_value(decimal.Decimal(value), param_types.NUMERIC)
+        with pytest.raises(DataError):
+            to_spanner_value([decimal.Decimal(value)], param_types.Array(param_types.NUMERIC))
+        with pytest.raises(DataError):  # an inferred type reaches the same check
+            to_spanner_value(decimal.Decimal(value))
+
+    def test_trailing_zeros_past_the_numeric_scale_are_dropped(self) -> None:
+        assert to_spanner_value(decimal.Decimal("1.5000000000"), param_types.NUMERIC) == (
+            decimal.Decimal("1.5")
+        )
+        assert to_spanner_value(decimal.Decimal("1.123456789"), param_types.NUMERIC) == (
+            decimal.Decimal("1.123456789")
+        )
+
+    @pytest.mark.parametrize(
+        ("value", "text"),
+        [
+            ("100.0000000000", "100.000000000"),
+            ("12345678901234567890123456789.1234567890", "12345678901234567890123456789.123456789"),
+            ("0E-12", "0E-9"),
+        ],
+    )
+    def test_dropping_trailing_zeros_keeps_every_digit_and_positional_notation(
+        self, value: str, text: str
+    ) -> None:
+        result = to_spanner_value(decimal.Decimal(value), param_types.NUMERIC)
+        assert result == decimal.Decimal(value)
+        assert result.as_tuple().exponent == -9
+        assert "E+" not in str(result)
+
+    def test_failed_schema_update_without_a_status_stays_a_database_error(self) -> None:
+        assert type(translate_error(gexc.GoogleAPICallError("boom"))).__name__ == "DatabaseError"
 
     def test_retry_delay_ignores_malformed_metadata(self) -> None:
         def broken() -> list:

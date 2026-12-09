@@ -36,7 +36,7 @@ from aiospanner.backends.base import (
     TransactionOptions,
 )
 from aiospanner.config import DatabaseConfig
-from aiospanner.errors import InterfaceError
+from aiospanner.errors import Error, InterfaceError
 from aiospanner.params import prepare_params, row_normalizer
 
 __all__ = ["NativeBackend"]
@@ -259,16 +259,25 @@ class NativeBackend(Backend):
     ) -> list[BatchWriteResult]:
         """Apply independent mutation groups with ``BatchWrite``."""
         results: list[BatchWriteResult] = []
-        with translating():
-            async with self.database.mutation_groups() as mutation_groups:
-                for group in groups:
-                    _common.apply_mutations(mutation_groups.group(), group)
-                responses = await mutation_groups.batch_write(**_common.batch_write_kwargs(options))
-                if hasattr(responses, "__aiter__"):
-                    async for response in responses:
-                        results.append(_common.batch_write_result(response))
-                else:
-                    results.extend(_common.batch_write_result(response) for response in responses)
+        try:
+            with translating():
+                async with self.database.mutation_groups() as mutation_groups:
+                    for group in groups:
+                        _common.apply_mutations(mutation_groups.group(), group)
+                    responses = await mutation_groups.batch_write(
+                        **_common.batch_write_kwargs(options)
+                    )
+                    if hasattr(responses, "__aiter__"):
+                        async for response in responses:
+                            results.append(_common.batch_write_result(response))
+                    else:
+                        results.extend(
+                            _common.batch_write_result(response) for response in responses
+                        )
+        except Error as error:
+            # Groups answered before the stream failed were committed: keep what is known.
+            error.partial_batch_results = results or None
+            raise
         return results
 
     async def execute_partitioned_dml(

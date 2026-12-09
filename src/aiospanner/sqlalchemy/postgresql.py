@@ -48,7 +48,7 @@ from sqlalchemy.sql import compiler
 from sqlalchemy.sql.elements import BindParameter
 
 from aiospanner.sqlalchemy import types as spanner_types
-from aiospanner.sqlalchemy.compiler import SpannerDDLCompiler, quote_force_index
+from aiospanner.sqlalchemy.compiler import SpannerDDLCompiler, for_update_text, quote_force_index
 from aiospanner.sqlalchemy.dialect import (
     AsyncAdaptSpannerDbapi,
     SpannerDialect,
@@ -308,8 +308,13 @@ class SpannerPGSQLCompiler(PGCompiler):
         return text
 
     def for_update_clause(self, select: Any, **kw: Any) -> str:
-        """Render ``FOR UPDATE``; Spanner has no ``NOWAIT``, ``SKIP LOCKED`` or ``OF``."""
-        return " FOR UPDATE"
+        """Render ``FOR UPDATE``; Spanner has no ``NOWAIT``, ``SKIP LOCKED`` or ``OF``.
+
+        Raises:
+            sqlalchemy.exc.CompileError: If the statement asks for an option Spanner
+                does not have.
+        """
+        return for_update_text(select)
 
     def visit_delete(self, delete_stmt: Any, **kw: Any) -> str:
         """Add ``WHERE true`` to an unfiltered DELETE."""

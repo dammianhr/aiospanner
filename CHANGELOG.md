@@ -28,6 +28,15 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- Integer `//` rounds down as in Python: `-7 // 2` is `-4`. `DIV` truncates toward zero, so the dialect renders `DIV(a, b)` minus one when the division is inexact and the operands have different signs.
+- A `Decimal` that `NUMERIC` cannot hold (more than 9 significant decimals, `NaN` or infinite) raises `DataError`. It reached the caller as a bare `ValueError` or `TypeError` from the client.
+- `with_for_update(nowait=..., skip_locked=..., of=..., read=..., key_share=...)` raises `CompileError`. The options were dropped and a plain `FOR UPDATE` sent, so a query that meant to skip locked rows waited for them.
+- The error of a `BatchWrite` stream that breaks halfway carries `partial_batch_results`, the responses received before the failure. They were lost, so the caller could not tell which groups were committed.
+- `Index(..., unique=True)` and `Column(unique=True, index=True)` are documented as plain `UNIQUE` indexes, where `NULL` counts as a value, against `UniqueConstraint`, which allows several `NULL` rows. `spanner_null_filtered=True` on the `Index` gives the second behavior.
+- `metadata.drop_all()` and `Table.drop()` drop the secondary indexes and unique constraints of a table before its `DROP TABLE`, which Spanner rejects while the table has indexes. The statements run in the same schema batch, with `IF EXISTS`.
+- A schema update that fails on Cloud Spanner is translated by its status code, as it already was on the emulator: a `Duplicate name in schema` error is a `ProgrammingError`, an `ALREADY_EXISTS` one an `IntegrityError`. The operation reports its status without a code of its own, so these errors were a plain `DatabaseError`.
+- A `NOT NULL` violation that Cloud Spanner reports as `... must not be NULL in table ...` raises `IntegrityError`.
+- `select().offset(n)` without a `limit()` renders `LIMIT 4611686018427387904 OFFSET n`: Cloud Spanner adds the two values, so the previous maximum `INT64` limit overflowed.
 - `DropConstraint` of a `UniqueConstraint` drops the index that its `CREATE` made: an unnamed constraint is `uq_<table>_<columns>` in both, where the `DROP` used to fail with a bare `AssertionError`. `DropConstraint(..., if_exists=True)` renders `DROP INDEX IF EXISTS`.
 - `THEN RETURN` (and `RETURNING` on PostgreSQL) inside a string literal, a quoted identifier or a comment no longer makes the DB-API classify a text `INSERT`, `UPDATE` or `DELETE` as returning rows. Before, such a statement skipped partitioned DML in `partitioned_non_atomic` autocommit mode.
 - `bytearray` and `memoryview` parameters are sent typed as `BYTES`. Untyped, they reached Spanner as base64 text.

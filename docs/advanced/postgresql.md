@@ -79,7 +79,8 @@ The dialect builds on SQLAlchemy's PostgreSQL compiler, so `RETURNING`, `ILIKE`,
 - `UPDATE` and `DELETE` without a filter get `WHERE true`, which Spanner requires.
 - An `OFFSET` without a `LIMIT` is rendered into the SQL text, because Spanner rejects a bound `OFFSET` parameter in a query with no `LIMIT`.
 - `func.random()` raises `CompileError`, and `func.char_length()` renders `length()`.
-- `with_for_update()` renders `FOR UPDATE` and nothing more: Spanner has no `NOWAIT`, `SKIP LOCKED` or `OF`.
+- `with_for_update()` renders `FOR UPDATE` and nothing more: Spanner has no `NOWAIT`, `SKIP LOCKED` or `OF`, so asking for one of them raises `CompileError`.
+- `//` between integers renders `/`, which truncates toward zero: `-7 // 2` is `-3`.
 - `force_index(select, table, "name")` renders `FROM t /*@ FORCE_INDEX=name */`, and `statement_hint(select, "HINT=value")` renders `/*@ HINT=value */` before the statement. The Spanner emulator rejects statement hints; the service accepts them.
 
 ## Vector search
