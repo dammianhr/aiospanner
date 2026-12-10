@@ -4,13 +4,13 @@ This tutorial takes you from an empty Spanner emulator to a small music catalog:
 
 Each chapter is one task with one complete script. You can read the chapters in order or jump to the one you need: every page says what it expects and links to what it builds on.
 
-## Who it is for
+## Who it is for { #who-it-is-for }
 
 You write Python services and know the SQLAlchemy 2 ORM: declarative models with `Mapped`, `select()`, sessions. You do not need to know Spanner. The chapters explain each Spanner behavior that changes how you write the code, such as transactions that Spanner aborts and asks you to run again.
 
 If `async` and `await` are new to you, read [Async and Spanner](../learn/async.md) first.
 
-## What you need
+## What you need { #what-you-need }
 
 - Python 3.11 or later.
 - Docker, to run the Spanner emulator. No Google Cloud project or credentials are needed.
@@ -22,7 +22,7 @@ If `async` and `await` are new to you, read [Async and Spanner](../learn/async.m
 
     The `numpy` extra is only for the numpy part of [Vector search](vector-search.md), `testing` for [Test with the emulator](testing.md), and `fastapi` with `httpx` for [Use it in a web app](web-app.md).
 
-## How to run the code
+## How to run the code { #how-to-run-the-code }
 
 Every example is a complete file in the `docs_src/tutorial/` directory of the [repository](https://github.com/dammianhr/aiospanner/tree/main/docs_src/tutorial), and the documentation tests run each one against the emulator on both backends. Copy a file, or run it from a checkout:
 
@@ -32,7 +32,7 @@ python docs_src/tutorial/first_steps.py
 
 The scripts read the database from the `DATABASE_URL` environment variable. [First steps](first-steps.md) starts the emulator, creates the `tutorial` database and sets that variable. Each script creates the tables it needs and clears their rows when it starts, so you can run any chapter alone and run it again with the same output.
 
-## Chapters
+## Chapters { #chapters }
 
 1. [First steps](first-steps.md): start the emulator, create the tutorial database and run a first query.
 2. [Models and tables](models.md): declare models with Spanner types and create the tables.

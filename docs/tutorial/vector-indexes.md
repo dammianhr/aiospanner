@@ -8,7 +8,7 @@ This page creates two vector indexes on the songs from [Vector search](vector-se
 
 An exact KNN search computes the distance to every row it reads. An ANN search reads a vector index instead: it is faster on large tables and can miss some true neighbors. The script needs the emulator and `DATABASE_URL` from [First steps](first-steps.md).
 
-## Run it
+## Run it { #run-it }
 
 ```bash
 python docs_src/tutorial/vector_indexes.py
@@ -32,7 +32,7 @@ Without LIMIT: ProgrammingError
 !!! note "Instance edition"
     On Cloud Spanner, vector indexes and ANN searches need an Enterprise or Enterprise Plus edition instance; see [Find approximate nearest neighbors](https://cloud.google.com/spanner/docs/find-approximate-nearest-neighbors). The emulator accepts them, so you can develop and test locally.
 
-## Declare a vector index
+## Declare a vector index { #declare-a-vector-index }
 
 An `Index` with `spanner_vector=True` renders `CREATE VECTOR INDEX`:
 
@@ -55,7 +55,7 @@ Spanner requires a vector index on a nullable embedding column to leave out `NUL
 
 `spanner_storing` copies columns into the index, so a search that selects only stored columns, here `title`, does not read the table.
 
-### Extra key columns
+### Extra key columns { #extra-key-columns }
 
 Further columns after the embedding become extra key columns, which an ANN search can filter on:
 
@@ -65,11 +65,11 @@ Further columns after the embedding become extra key columns, which an ANN searc
 
 Extra key columns are plain columns without `desc()`, and cannot be arrays, vectors or `JSON`.
 
-### Leave out rows with NULL values
+### Leave out rows with NULL values { #leave-out-rows-with-null-values }
 
 `spanner_null_filtered_columns` adds `AND column IS NOT NULL` after the embedding's own predicate, for each key or `STORING` column it names. The index then holds only rows where those columns have a value, and an ANN search that uses it must filter the same columns with `.where(column.is_not(None))`.
 
-## Create the index after loading the data
+## Create the index after loading the data { #create-the-index-after-loading-the-data }
 
 ```python title="docs_src/tutorial/vector_indexes.py"
 --8<-- "tutorial/vector_indexes.py:60:79"
@@ -81,7 +81,7 @@ Building the `Index` objects inside a function keeps them out of the table until
 
 `create_all`, `Index.create` and `Index.drop` handle vector indexes like any other index.
 
-## Search through the index
+## Search through the index { #search-through-the-index }
 
 The approximate functions read the vector index. Name the index with `force_index`:
 
@@ -107,7 +107,7 @@ To filter on an extra key column, force the index that has it, and filter its nu
 --8<-- "tutorial/vector_indexes.py:95:102"
 ```
 
-### Rules for the query
+### Rules for the query { #rules-for-the-query }
 
 Spanner accepts an ANN query only in this shape:
 
@@ -129,7 +129,7 @@ Passing no search option, or both, or comparing two parameters, fails with `Inva
 
 The emulator enforces these rules too ([ADR-0001](../decisions/0001-architecture.md) records the findings), so a test against it catches a wrong shape.
 
-## List the vector indexes of a table
+## List the vector indexes of a table { #list-the-vector-indexes-of-a-table }
 
 `Inspector.get_indexes()` lists only regular indexes. The dialect's `get_vector_indexes` returns the vector indexes of a table:
 
@@ -141,7 +141,7 @@ The emulator enforces these rules too ([ADR-0001](../decisions/0001-architecture
 --8<-- "tutorial/vector_indexes.py:81:83"
 ```
 
-## When an index is rejected
+## When an index is rejected { #when-an-index-is-rejected }
 
 Compiling an invalid vector index raises `sqlalchemy.exc.CompileError` before anything reaches Spanner. A vector index:
 
@@ -150,11 +150,11 @@ Compiling an invalid vector index raises `sqlalchemy.exc.CompileError` before an
 - Cannot be `unique=True`, `spanner_null_filtered=True` or `spanner_interleave_in`.
 - Needs `spanner_vector=True` for any of `spanner_distance_type`, `spanner_tree_depth`, `spanner_num_leaves`, `spanner_num_branches`, `spanner_disable_search` and `spanner_null_filtered_columns`. On a regular index they raise `CompileError`.
 
-## Tune recall
+## Tune recall { #tune-recall }
 
 How many true neighbors an ANN search returns depends on `spanner_num_leaves` in the index and `num_leaves_to_search` in the query: searching more leaves finds more neighbors and costs more. The emulator does not show real recall. [Measure vector recall](../how-to/vector-recall.md) shows how to measure it on your data in Cloud Spanner.
 
-## Recap
+## Recap { #recap }
 
 - `Index(..., spanner_vector=True, spanner_distance_type=...)` renders `CREATE VECTOR INDEX`; a nullable embedding gets `WHERE ... IS NOT NULL`.
 - Load the data first, then create the index with `Index.create(checkfirst=True)`.

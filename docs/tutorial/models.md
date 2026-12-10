@@ -8,7 +8,7 @@ This page declares two SQLAlchemy models, singers and their albums, and creates 
 
 It needs the emulator and `DATABASE_URL` from [First steps](first-steps.md).
 
-## Run it
+## Run it { #run-it }
 
 ```bash
 python docs_src/tutorial/models.py
@@ -35,7 +35,7 @@ CREATE UNIQUE NULL_FILTERED INDEX uq_albums_singer_id_title ON albums (singer_id
 uq_albums_singer_id_title ['singer_id', 'title'] unique: True
 ```
 
-## Declare the models
+## Declare the models { #declare-the-models }
 
 Models are plain SQLAlchemy 2 declarative classes. Nothing in them is specific to aiospanner except the column types you choose, and the generic SQLAlchemy types work:
 
@@ -45,7 +45,7 @@ Models are plain SQLAlchemy 2 declarative classes. Nothing in them is specific t
 
 `Mapped[str | None]` makes a column nullable; `Mapped[str]` adds `NOT NULL`. Spanner puts the primary key after the column list, as `PRIMARY KEY (id)`, and the dialect renders it that way.
 
-### Python types and Spanner columns
+### Python types and Spanner columns { #python-types-and-spanner-columns }
 
 The models use these types:
 
@@ -64,7 +64,7 @@ Spanner timestamps are absolute. A naive `datetime` is stored as UTC, and a `Dat
 
 Spanner has no time-of-day type: a `Time` column fails with `CompileError` when you create the table. See [Type mapping](../reference/types.md#types-spanner-does-not-have) and [Limits and unsupported features](../advanced/limitations.md).
 
-## Choose the primary key
+## Choose the primary key { #choose-the-primary-key }
 
 Spanner stores rows in primary key order and divides tables into key ranges. Keys that grow in order, such as a timestamp or a counter you increment yourself, send every insert to the same key range and create a hotspot; see [Schema design best practices](https://cloud.google.com/spanner/docs/schema-design). The two models use the two key kinds that avoid it:
 
@@ -75,7 +75,7 @@ Prefer UUID keys for tables you insert into in bulk. With an identity key, SQLAl
 
 A Spanner table needs a primary key. A table without one fails with `CompileError: Spanner table '...' needs a primary key`.
 
-## Relate and constrain tables
+## Relate and constrain tables { #relate-and-constrain-tables }
 
 `Album.singer_id` is a foreign key with `ondelete="CASCADE"`: deleting a singer deletes the singer's albums. The later chapters rely on it to clear the `singers` table without deleting albums first. Spanner supports `ON DELETE CASCADE` and `NO ACTION`, and no `ON UPDATE` action.
 
@@ -83,7 +83,7 @@ Spanner has no unique constraints. The dialect turns a `UniqueConstraint` into a
 
 An `Index(..., unique=True)` is different: it is a plain `UNIQUE` index, where `NULL` counts as a value and a second row with `NULL` is rejected. Add `spanner_null_filtered=True` to get the behavior of a unique constraint.
 
-## Create the tables
+## Create the tables { #create-the-tables }
 
 ```python title="docs_src/tutorial/models.py"
 --8<-- "tutorial/models.py:40:41"
@@ -95,7 +95,7 @@ In Spanner a schema change is a long-running operation, and Spanner cannot apply
 
 `create_all` does not change a table that exists. If you add a column to a model after its table exists, the table keeps its old columns. On the emulator, the fastest way to start over is a new database: restart the emulator and run `create_database.py` again.
 
-### DDL after DML fails
+### DDL after DML fails { #ddl-after-dml-fails }
 
 A transaction can run DDL before DML, never after. Writing a row and then creating an index in the same transaction fails when the transaction commits:
 
@@ -117,7 +117,7 @@ The collected DDL is discarded and the commit fails, so the row is not written e
     - With `isolation_level="AUTOCOMMIT"`, each DDL statement is applied on its own as a separate schema change, which is slower for many statements.
     - Reflection queries such as `inspect(conn).get_indexes()` read `INFORMATION_SCHEMA`, which Spanner does not allow in read-write transactions. The dialect runs them as single reads outside the transaction.
 
-## Recap
+## Recap { #recap }
 
 - Generic SQLAlchemy types map to Spanner types; `aiospanner.sqlalchemy` has explicit ones such as `FLOAT32` and `Vector`.
 - Use UUID keys from Python, or identity keys, which Spanner generates bit-reversed; never keys that grow in order.

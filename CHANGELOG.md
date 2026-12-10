@@ -8,6 +8,10 @@ All notable changes to this project are documented in this file. The format foll
 
 - The documentation site shows Release notes as a tab of its own, next to Reference, instead of a page inside About.
 
+### Added
+
+- The tutorial and guides have explicit heading anchors, a `check` box where the dialect does work for you and tooltips for two terms. `CONTRIBUTING.md` describes the documentation style.
+
 ## [0.2.5] - 2026-12-10
 
 No change to the library: the package has the same code as 0.2.4.

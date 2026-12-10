@@ -2,7 +2,7 @@
 
 The documentation is organized by what you want to do. Find the description that fits you, and read its pages in order. Every path starts with the [quickstart](../index.md#example), which runs on the Spanner emulator in a minute.
 
-## Build an asyncio app with the ORM
+## Build an asyncio app with the ORM { #build-an-asyncio-app-with-the-orm }
 
 You write an application with SQLAlchemy models and `AsyncSession`, on FastAPI, a worker or a script.
 
@@ -13,7 +13,7 @@ You write an application with SQLAlchemy models and `AsyncSession`, on FastAPI, 
 5. [Use it in a web app](../tutorial/web-app.md) and [Test with the emulator](../tutorial/testing.md).
 6. [Connect to Cloud Spanner](../advanced/cloud.md) and [Errors](../advanced/errors.md), before you deploy.
 
-## Learn SQLAlchemy, not Spanner
+## Learn SQLAlchemy, not Spanner { #learn-sqlalchemy-not-spanner }
 
 You know SQLAlchemy and have not used Spanner, so its transactions, keys and limits are the new part.
 
@@ -24,7 +24,7 @@ You know SQLAlchemy and have not used Spanner, so its transactions, keys and lim
 5. [Type mapping](../reference/types.md) and [Schema options](../reference/schema-options.md).
 6. [Apply schema changes](../how-to/schema-changes.md).
 
-## Move from another Spanner library
+## Move from another Spanner library { #move-from-another-spanner-library }
 
 You have an application on `sqlalchemy-spanner` or on the synchronous `google-cloud-spanner` client.
 
@@ -35,7 +35,7 @@ You have an application on `sqlalchemy-spanner` or on the synchronous `google-cl
 5. [Apply schema changes](../how-to/schema-changes.md) and [Migrations with Alembic](../advanced/alembic.md).
 6. [Backends](../advanced/backends.md): the asyncio client and its threaded fallback.
 
-## Use the data API or the DB-API without the ORM
+## Use the data API or the DB-API without the ORM { #use-the-data-api-or-the-db-api-without-the-orm }
 
 You load data in bulk, run partitioned DML, or want a PEP 249 connection for another library. [Choose an API](#choose-an-api) compares the four ways in.
 
@@ -46,7 +46,7 @@ You load data in bulk, run partitioned DML, or want a PEP 249 connection for ano
 5. [Async DB-API](../advanced/dbapi.md).
 6. [Python API reference](../reference/index.md).
 
-## Search by vector similarity
+## Search by vector similarity { #search-by-vector-similarity }
 
 You store embeddings and look up their nearest neighbors.
 
@@ -57,7 +57,7 @@ You store embeddings and look up their nearest neighbors.
 5. [Measure vector recall](../how-to/vector-recall.md).
 6. [Connect to Cloud Spanner](../advanced/cloud.md#run-vector-indexes-and-approximate-searches) and [Vector index options](../reference/schema-options.md#vector-index-options).
 
-## Test and run CI on the emulator
+## Test and run CI on the emulator { #test-and-run-ci-on-the-emulator }
 
 You want tests that run without a Google Cloud project.
 
@@ -66,7 +66,7 @@ You want tests that run without a Google Cloud project.
 3. [Where the emulator differs from Cloud Spanner](../advanced/limitations.md#where-the-emulator-differs-from-cloud-spanner).
 4. [Testing reference](../reference/testing.md).
 
-## Choose an API
+## Choose an API { #choose-an-api }
 
 aiospanner has four ways in. They share one connection configuration and one set of errors.
 
@@ -79,7 +79,7 @@ aiospanner has four ways in. They share one connection configuration and one set
 
 You can use more than one in one application; [Share one client between an engine and a Database](../advanced/backends.md#share-one-client-between-an-engine-and-a-database) shows how they share the Spanner client.
 
-## Go deeper
+## Go deeper { #go-deeper }
 
 - [Advanced User Guide](../advanced/index.md): one page per topic, to read when your application needs it.
 - [How-to recipes](../how-to/index.md): short answers to specific tasks.

@@ -2,7 +2,7 @@
 
 This page explains what async code changes when you talk to Spanner, and the few rules that follow from it. You do not need it to run the tutorial, but it answers most "why does it work this way" questions.
 
-## In a hurry?
+## In a hurry? { #in-a-hurry }
 
 - **Your app runs on asyncio** (FastAPI or Starlette with `async def` routes, Litestar, aiohttp, a queue consumer, an `asyncio.run` script): use aiospanner and `await` every database call.
 - **Create one engine per process, inside the event loop that uses it**, usually at startup, and `await engine.dispose()` at shutdown. Do not use one engine from two event loops.
@@ -13,7 +13,7 @@ This page explains what async code changes when you talk to Spanner, and the few
 
 The rest of the page explains these rules.
 
-## Why async helps with Spanner
+## Why async helps with Spanner { #why-async-helps-with-spanner }
 
 Spanner is a database you reach over the network. Every query, commit and schema change is a round trip that takes milliseconds, and most of that time your code only waits.
 
@@ -28,7 +28,7 @@ async def get_singer(session: AsyncSession, singer_id: uuid.UUID) -> Singer | No
 
 Async helps when your workload waits on I/O: web APIs, workers that read and write rows, fan-out reads. It does not make a single query faster, and it does not help CPU-heavy work such as computing embeddings. Run that in a process pool, or in a separate service.
 
-## Native and threaded backends
+## Native and threaded backends { #native-and-threaded-backends }
 
 aiospanner talks to Spanner through a backend. You choose it with the `backend` URL option, and the rest of your code is the same for both.
 
@@ -40,7 +40,7 @@ engine = create_async_engine(f"spanner+aiospanner:///{path}?backend=threaded")
 
 Use `native` unless you hit a problem in the asyncio client. Then switch to `threaded` with one URL change, and report the problem. [Backends](../advanced/backends.md) has the details, including how to share one backend between an engine and the data API.
 
-## One client per event loop
+## One client per event loop { #one-client-per-event-loop }
 
 An asyncio client belongs to the event loop it was created in: its gRPC channel and its locks cannot move to another loop. aiospanner therefore keeps one backend per event loop and per database settings, and every connection opened in that loop shares it.
 
@@ -61,7 +61,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 [Use it in a web app](../tutorial/web-app.md) builds a full app on this pattern, and [Use aiospanner in other async applications](../how-to/async-workloads.md) shows it for Starlette, Litestar, aiohttp, queue workers and scripts.
 
-## Run queries at the same time
+## Run queries at the same time { #run-queries-at-the-same-time }
 
 `await` runs one query after another. To run independent queries at the same time, start them as tasks, each with its own session:
 
@@ -79,7 +79,7 @@ An `AsyncSession` is not safe to share between tasks that run at the same time; 
 !!! tip
     Reads that only read belong on a read-only engine: they take no locks, so concurrent tasks do not block each other or your writes. See [Read-only and stale reads](../tutorial/reads.md).
 
-## Concurrency and aborted transactions
+## Concurrency and aborted transactions { #concurrency-and-aborted-transactions }
 
 A read-write transaction in Spanner takes locks on what it reads and writes. When two transactions want the same rows, Spanner aborts one of them and expects you to run it again. The more requests your app serves at once, the more often this happens.
 
@@ -96,7 +96,7 @@ await run_transaction(sessions, add_play)
 
 Because the function can run more than once, it must not do anything outside the database, such as sending an email or appending to a list defined outside it. [Transactions and retries](../tutorial/transactions.md) explains the rules.
 
-## Do not block the event loop
+## Do not block the event loop { #do-not-block-the-event-loop }
 
 An async app is only as concurrent as its slowest blocking call. Inside `async def` code:
 
@@ -110,7 +110,7 @@ An async app is only as concurrent as its slowest blocking call. Inside `async d
 ??? info "Technical details: what is shared, and when it closes"
     Connections with equal settings in the same event loop share one backend, which closes with the last connection. [Run in more than one event loop](../advanced/backends.md#run-in-more-than-one-event-loop) lists what counts as equal settings, and [ADR-0001](../decisions/0001-architecture.md) records the design.
 
-## Recap
+## Recap { #recap }
 
 - Async helps when your code waits on Spanner, which is most of the time in web APIs and workers.
 - The `native` backend waits on the event loop; the `threaded` backend uses a bounded thread pool. Switch with `?backend=threaded`.

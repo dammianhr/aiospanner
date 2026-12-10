@@ -8,7 +8,7 @@ This page adds singers and an album, reads them back, changes and deletes rows, 
 
 The models are the ones from [Models and tables](models.md). The script creates their tables if they do not exist, so it needs only the emulator and `DATABASE_URL` from [First steps](first-steps.md).
 
-## Run it
+## Run it { #run-it }
 
 ```bash
 python docs_src/tutorial/crud.py
@@ -23,7 +23,7 @@ All singers: [('Billie Holiday', 'US'), ('Nina Simone', 'US'), ('Zenzile Miriam 
 
 `Édith` sorts after `Zenzile` because Spanner sorts strings by Unicode code point, not by language rules.
 
-## Open sessions
+## Open sessions { #open-sessions }
 
 ```python title="docs_src/tutorial/crud.py"
 --8<-- "tutorial/crud.py:34:35"
@@ -36,7 +36,7 @@ Each `async with sessions() as session, session.begin():` block is one transacti
 !!! note
     Every one of these blocks is a Spanner read-write transaction, even the ones that only read. Spanner can abort a read-write transaction and expect you to run it again. A script that runs alone never sees an abort, but an application with concurrent requests does. [Transactions and retries](transactions.md) shows how to retry, and [Read-only and stale reads](reads.md) how to read without a read-write transaction.
 
-## Create rows
+## Create rows { #create-rows }
 
 ```python title="docs_src/tutorial/crud.py" hl_lines="3 4 11 12"
 --8<-- "tutorial/crud.py:44:55"
@@ -44,9 +44,12 @@ Each `async with sessions() as session, session.begin():` block is one transacti
 
 `session.add()` and `session.add_all()` stage new objects, and `session.flush()` sends their `INSERT` statements without ending the transaction. After the flush, `nina.id` holds the UUID that the `default=uuid.uuid4` of the column generated, and the album can refer to it.
 
-The album has an identity key, so Spanner generates its `id`. The dialect asks for the generated key with `THEN RETURN`, GoogleSQL's form of `RETURNING`, and SQLAlchemy sets it on the object. The value is a large bit-reversed integer that changes on every run, so the script prints only that it exists.
+The album has an identity key, so Spanner generates its `id`. The value is a large bit-reversed integer that changes on every run, so the script prints only that it exists.
 
-## Read rows
+!!! check
+    You did not write a `RETURNING` clause. The dialect asks for the generated key with `THEN RETURN`, GoogleSQL's form of `RETURNING`, and SQLAlchemy sets it on the object.
+
+## Read rows { #read-rows }
 
 ```python title="docs_src/tutorial/crud.py"
 --8<-- "tutorial/crud.py:58:64"
@@ -54,7 +57,7 @@ The album has an identity key, so Spanner generates its `id`. The dialect asks f
 
 Queries are ordinary SQLAlchemy 2 `select()` statements. `session.scalars()` returns the first column of each row, here the `Singer` objects. Every value in a `where()` is sent as a query parameter, never written into the SQL text.
 
-## Update rows
+## Update rows { #update-rows }
 
 Change an attribute of a loaded object and the session writes it at commit:
 
@@ -68,7 +71,7 @@ To update without loading the rows first, use an `update()` statement. `.returni
 --8<-- "tutorial/crud.py:71:78"
 ```
 
-## Delete rows
+## Delete rows { #delete-rows }
 
 ```python title="docs_src/tutorial/crud.py"
 --8<-- "tutorial/crud.py:81:83"
@@ -82,7 +85,7 @@ To update without loading the rows first, use an `update()` statement. `.returni
 
 The foreign key of `albums` has `ON DELETE CASCADE`, so deleting the singers deletes their albums too. For a table too large for one transaction, see partitioned DML in [Bulk writes with the data API](data-api.md#delete-old-rows-with-partitioned-dml).
 
-## Insert or update in one statement
+## Insert or update in one statement { #insert-or-update-in-one-statement }
 
 GoogleSQL has `INSERT OR UPDATE`: it inserts the rows whose keys are new and updates the ones that exist. Add the prefix with `prefix_with()`:
 
@@ -92,7 +95,7 @@ GoogleSQL has `INSERT OR UPDATE`: it inserts the rows whose keys are new and upd
 
 Nina Simone exists, so her `country` changes to `US`; Billie Holiday is new and is inserted.
 
-## Insert many rows
+## Insert many rows { #insert-many-rows }
 
 The key kind decides how many statements a bulk insert takes. This script counts the `INSERT` statements SQLAlchemy sends for three singers, which have UUID keys, and for three albums, which have identity keys:
 
@@ -111,11 +114,11 @@ python docs_src/tutorial/crud_bulk.py
 
 SQLAlchemy knows UUID keys before the insert, so it sends all the rows in one `INSERT`. For identity keys it must match each generated key to its object, so it inserts the rows one at a time. Use UUID keys for tables you load in bulk. For large loads, use the [data API](data-api.md): it writes with mutations and splits the rows into commits that fit Spanner's limits.
 
-## How values are converted
+## How values are converted { #how-values-are-converted }
 
 Every value is sent with the type of its column, whether SQLAlchemy inserts one row, runs `executemany` or sends several rows in one `INSERT`, as `session.add_all()` does. A list of floats fits a `Vector` column, an `int` fits a `Float` column and a `dict` fits a `JSON` column. A `float` for a `Numeric` column is rounded to 9 decimal places; pass a `Decimal` to keep exact values. [Type mapping](../reference/types.md#value-conversion) has the rules.
 
-## When a write fails
+## When a write fails { #when-a-write-fails }
 
 | What you see | Cause |
 |---|---|
@@ -125,7 +128,7 @@ Every value is sent with the type of its column, whether SQLAlchemy inserts one 
 
 The transaction rolls back and nothing from it is written. [Errors](../advanced/errors.md) lists every exception.
 
-## Recap
+## Recap { #recap }
 
 - Build sessions with `async_sessionmaker(engine, expire_on_commit=False)`; each `session.begin()` block is one transaction.
 - `RETURNING` works and is rendered as `THEN RETURN`; identity keys come back through it.
