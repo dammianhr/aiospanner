@@ -21,17 +21,15 @@ Environment:
 
 from __future__ import annotations
 
-import math
 import os
 import uuid
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
-from typing import Annotated, TypeVar
+from typing import Annotated, Literal, TypeVar
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import BigInteger, String, Uuid, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -54,75 +52,36 @@ from aiospanner.sqlalchemy import Vector, cosine_distance, run_transaction
 T = TypeVar("T")
 
 
-def _parse_bool(env: Mapping[str, str], name: str, default: bool) -> bool:
-    value = env.get(name)
-    if value is None:
-        return default
-    if value.lower() in {"1", "true", "yes"}:
-        return True
-    if value.lower() in {"0", "false", "no"}:
-        return False
-    raise ValueError(f"{name} must be true or false, not {value!r}")
-
-
-def _parse_int(env: Mapping[str, str], name: str, default: int, low: int, high: int) -> int:
-    value = env.get(name, str(default))
-    try:
-        number = int(value)
-    except ValueError:
-        raise ValueError(f"{name} must be an integer, not {value!r}") from None
-    if not low <= number <= high:
-        raise ValueError(f"{name} must be between {low} and {high}, not {number}")
-    return number
-
-
-def _parse_float(env: Mapping[str, str], name: str, default: float) -> float:
-    value = env.get(name, str(default))
-    try:
-        number = float(value)
-    except ValueError:
-        raise ValueError(f"{name} must be a number, not {value!r}") from None
-    if not math.isfinite(number) or number <= 0:
-        raise ValueError(f"{name} must be a positive number, not {value!r}")
-    return number
-
-
 # --8<-- [start:settings]
-@dataclass(frozen=True)
-class Settings:
-    """Configuration read from the environment when the app starts."""
+class Settings(BaseModel):
+    """Configuration read from the environment when the app starts.
 
-    database_path: str
-    backend: str = "native"
-    create_schema: bool = True
-    page_size_max: int = 100
-    batch_max_items: int = 1000
-    transaction_timeout: float = 30.0
+    Each field names its environment variable in ``validation_alias``, so the errors
+    name the variable too.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    database_path: str = Field(min_length=1, validation_alias="DATABASE_PATH")
+    backend: Literal["native", "threaded"] = Field("native", validation_alias="AIOSPANNER_BACKEND")
+    create_schema: bool = Field(True, validation_alias="APP_CREATE_SCHEMA")
+    page_size_max: int = Field(100, ge=1, le=10_000, validation_alias="APP_PAGE_SIZE_MAX")
+    # Rows of one commit: the batch route writes them atomically.
+    batch_max_items: int = Field(1000, ge=1, le=20_000, validation_alias="APP_BATCH_MAX_ITEMS")
+    transaction_timeout: float = Field(
+        30.0, gt=0, allow_inf_nan=False, validation_alias="APP_TRANSACTION_TIMEOUT"
+    )
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
         """Read and validate the settings.
 
         Raises:
-            ValueError: If DATABASE_PATH is missing or a value is invalid. The message
-                names the variable, so the app fails at startup instead of on a request.
+            pydantic.ValidationError: A ``ValueError`` if DATABASE_PATH is missing or a
+                value is invalid. The message names the variable, so the app fails at
+                startup instead of on a request.
         """
-        env = os.environ if env is None else env
-        path = env.get("DATABASE_PATH", "")
-        if not path:
-            raise ValueError("DATABASE_PATH is required: projects/<p>/instances/<i>/databases/<d>")
-        backend = env.get("AIOSPANNER_BACKEND", "native")
-        if backend not in {"native", "threaded"}:
-            raise ValueError(f"AIOSPANNER_BACKEND must be native or threaded, not {backend!r}")
-        return cls(
-            database_path=path,
-            backend=backend,
-            create_schema=_parse_bool(env, "APP_CREATE_SCHEMA", True),
-            page_size_max=_parse_int(env, "APP_PAGE_SIZE_MAX", 100, 1, 10_000),
-            # Rows of one commit: the batch route writes them atomically.
-            batch_max_items=_parse_int(env, "APP_BATCH_MAX_ITEMS", 1000, 1, 20_000),
-            transaction_timeout=_parse_float(env, "APP_TRANSACTION_TIMEOUT", 30.0),
-        )
+        return cls.model_validate(os.environ if env is None else env)
         # --8<-- [end:settings]
 
 
