@@ -20,6 +20,7 @@ from sqlalchemy.sql.selectable import TableValuedAlias
 
 from aiospanner.dbapi._statements import find_parameters
 from aiospanner.sqlalchemy.compiler import SpannerIdentifierPreparer
+from aiospanner.sqlalchemy.property_graph import PropertyGraph
 
 __all__ = [
     "GraphEdgeJSON",
@@ -126,7 +127,7 @@ def gql(text_: str, /, **params: Any) -> TextClause:
 
 
 def graph_table(
-    graph: str,
+    graph: str | PropertyGraph,
     body: str | TextClause,
     *columns: ColumnClause[Any],
     name: str = "gt",
@@ -141,7 +142,8 @@ def graph_table(
     with typed ``bindparam()`` objects.
 
     Args:
-        graph: The name of the property graph. It is quoted with backticks.
+        graph: The name of the property graph, or the :class:`PropertyGraph`.
+            The name is quoted with backticks.
         body: The ``MATCH ... RETURN ...`` text, or a :func:`gql` statement.
         *columns: The columns the ``RETURN`` produces, as ``column(name, type)``.
         name: The alias of the table-valued expression.
@@ -156,7 +158,7 @@ def graph_table(
     """
     if not columns:
         raise exc.ArgumentError("graph_table() needs at least one column: column(name, type)")
-    qualified = quote_identifier(graph)
+    qualified = quote_identifier(graph.name if isinstance(graph, PropertyGraph) else graph)
     if schema is not None:
         qualified = f"{quote_identifier(schema)}.{qualified}"
     if isinstance(body, TextClause):

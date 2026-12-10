@@ -115,6 +115,7 @@ plugins:
           - tutorial/vector-search.md
           - tutorial/vector-indexes.md
           - tutorial/graph-queries.md
+          - tutorial/graph-schema.md
           - tutorial/data-api.md
           - tutorial/web-app.md
           - tutorial/testing.md
@@ -144,6 +145,7 @@ nav:
           - Vector search: tutorial/vector-search.md
           - Vector indexes: tutorial/vector-indexes.md
           - Graph queries: tutorial/graph-queries.md
+          - Graph schema: tutorial/graph-schema.md
           - Bulk writes with the data API: tutorial/data-api.md
           - Use it in a web app: tutorial/web-app.md
           - Test with the emulator: tutorial/testing.md
