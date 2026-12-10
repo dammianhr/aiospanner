@@ -6,7 +6,8 @@ name: Publish
 # heading in CHANGELOG.md and no tag yet (.github/scripts/release.py decides). The
 # package is published once a maintainer approves the `pypi` environment, and then
 # the workflow creates the tag vX.Y.Z and a GitHub release with the changelog
-# section. Any other push to main publishes nothing.
+# section, and last publishes the documentation site (docs.yml). Any other push to
+# main publishes nothing.
 # Both branches run the CI jobs of ci.yml first and publish only when they pass.
 on:
   push:
@@ -131,3 +132,12 @@ jobs:
           python3 .github/scripts/release.py notes "${VERSION}" > notes.md
           gh release create "v${VERSION}" --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" \
             --title "aiospanner ${VERSION}" --notes-file notes.md
+
+  docs:
+    name: Docs
+    needs: release
+    uses: ./.github/workflows/docs.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
