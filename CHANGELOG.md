@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- The documentation site is built with Zensical instead of Material for MkDocs, which reaches end of life on May 5, 2027. The look, the pages, the search and the `llms.txt` files stay as they were.
 - The emulator tests of PostgreSQL-dialect databases cover the whole data API (`update`, `insert_or_update`, `replace`, `delete`, `delete_all`, `apply`, `batch_write`, batched writes, `column_types`, streaming and snapshots, transactions, constraint and size errors, tags and timeouts) and the DB-API (commit and rollback, buffered DDL, read-only and autocommit modes, `executemany`), on both backends. They found no bug in the library.
 
 ## [0.2.1] - 2026-12-10
