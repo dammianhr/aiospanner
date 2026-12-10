@@ -6,6 +6,6 @@ In short: be respectful and constructive, assume good faith, and accept that peo
 
 ## Reporting
 
-To report a violation, contact the maintainer, [@dammianhr](https://github.com/dammianhr), privately through the contact options on their GitHub profile. Do not post it in a public issue. Reports are handled in confidence, and the maintainers decide on a response in line with the enforcement guidelines of the Contributor Covenant.
+To report a violation, write privately to the maintainer, [@dammianhr](https://github.com/dammianhr), at <damm.hr13@gmail.com>. Do not post it in a public issue. Reports are handled in confidence, and the maintainers decide on a response in line with the enforcement guidelines of the Contributor Covenant.
 
 This code of conduct is adapted from the Contributor Covenant, which is available under the [CC BY 4.0 license](https://creativecommons.org/licenses/by/4.0/).
