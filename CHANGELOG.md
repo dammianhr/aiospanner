@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-10
+
+No change to the library: the package has the same code as 0.2.2.
+
+### Changed
+
+- The documentation site is published after a release, together with the upload to PyPI and the GitHub Release, and no longer on every push to `main`. It documents the latest release.
+- The cloud test of ORM bulk inserts with identity keys on PostgreSQL-dialect databases runs in `run_transaction`, so a transaction Spanner aborts is retried. The cloud tests say that running the whole directory in one session needs an instance of at least 200 processing units.
+
 ## [0.2.2] - 2026-12-10
 
 ### Added
@@ -218,7 +227,8 @@ All notable changes to this project are documented in this file. The format foll
 - Opening a database now raises `ConfigurationError` when `SPANNER_EMULATOR_HOST` would override the configuration: when the variable is set, even to an empty value, and the configuration has no emulator host, or when it is non-empty and differs from the configured `emulator_host`. google-cloud-spanner reads the variable itself and ignores any other host, so `emulator_host=None` still reached the emulator, a different `emulator_host` was silently ignored, and an empty value failed with "Failed to create channel to ''". `DatabaseConfig` treats an empty variable as unset.
 - Change stream queries raise `NotSupportedError`, with the original `OverflowError` as `__cause__`, instead of an `OverflowError` outside the PEP 249 hierarchy: google-cloud-spanner cannot decode their result metadata ([googleapis/google-cloud-python#19127](https://github.com/googleapis/google-cloud-python/issues/19127)).
 
-[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/dammianhr/aiospanner/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/dammianhr/aiospanner/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/dammianhr/aiospanner/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/dammianhr/aiospanner/compare/v0.1.0...v0.2.0
