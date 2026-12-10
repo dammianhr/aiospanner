@@ -8,7 +8,7 @@ Spanner lets each request carry a priority, and lets you label requests and tran
 
 A tag is at most 50 characters of printable ASCII; Spanner truncates longer tags. A `key=value` form such as `app=checkout` makes them simpler to filter.
 
-## Tag and prioritize SQLAlchemy work
+## Tag and prioritize SQLAlchemy work { #tag-and-prioritize-sqlalchemy-work }
 
 | Option | Where | Applies to |
 |---|---|---|
@@ -41,7 +41,7 @@ async with low_priority_sessions() as session:
 
 Partitioned DML and DDL carry neither a priority nor a tag.
 
-## Tag and prioritize data API calls
+## Tag and prioritize data API calls { #tag-and-prioritize-data-api-calls }
 
 Reads take `ReadOptions`; writes and transactions take `TransactionOptions`.
 
@@ -96,7 +96,7 @@ async def rename(txn: ReadWriteTransaction) -> int:
 await db.run_in_transaction(rename, options=TransactionOptions(transaction_tag="app=admin"))
 ```
 
-## Limit how long a data API call takes
+## Limit how long a data API call takes { #limit-how-long-a-data-api-call-takes }
 
 `ReadOptions(timeout=...)` and `TransactionOptions(timeout=...)` set, in seconds, the deadline of each request a query or statement sends to Spanner. A request that misses it fails with `OperationalError`. Without them the client's defaults apply: an hour for a streamed query and 30 seconds for a DML statement.
 
@@ -118,7 +118,7 @@ await db.update_ddl(["CREATE INDEX bookings_by_holder ON bookings (holder)"], ti
 
 The DB-API passes on the timeout of the `ReadOptions` given as its `staleness`, so it applies to read-only queries. It sets no timeout on read-write statements, and neither does the SQLAlchemy dialect.
 
-## Find tags in Spanner statistics
+## Find tags in Spanner statistics { #find-tags-in-spanner-statistics }
 
 Spanner aggregates statistics in `SPANNER_SYS` tables, which you query like any other table from the Google Cloud console or a client:
 
@@ -130,7 +130,7 @@ Spanner aggregates statistics in `SPANNER_SYS` tables, which you query like any 
 
 Read-only transactions have no transaction tag; tag their statements with request tags. See [Troubleshoot with request tags and transaction tags](https://cloud.google.com/spanner/docs/introspection/troubleshooting-with-tags). The emulator accepts tags and priorities but has no `SPANNER_SYS` statistics.
 
-## Related
+## Related { #related }
 
 - [Engine and pool options](engine-options.md)
 - [Data API in depth](data-api.md)

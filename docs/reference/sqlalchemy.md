@@ -6,7 +6,7 @@ The `spanner+aiospanner` dialect, its types, retries and query hints. Learn it i
 from aiospanner.sqlalchemy import run_transaction, is_aborted, force_index, statement_hint
 ```
 
-## URL and execution options
+## URL and execution options { #url-and-execution-options }
 
 ::: aiospanner.sqlalchemy.dialect
     options:
@@ -14,7 +14,7 @@ from aiospanner.sqlalchemy import run_transaction, is_aborted, force_index, stat
       show_root_heading: false
       show_root_toc_entry: false
 
-## Dialect classes
+## Dialect classes { #dialect-classes }
 
 ::: aiospanner.sqlalchemy.dialect.SpannerDialect
     options:
@@ -24,25 +24,25 @@ from aiospanner.sqlalchemy import run_transaction, is_aborted, force_index, stat
     options:
       members: false
 
-## Retries
+## Retries { #retries }
 
 ::: aiospanner.sqlalchemy.retry.run_transaction
 
 ::: aiospanner.sqlalchemy.retry.is_aborted
 
-## Query hints
+## Query hints { #query-hints }
 
 ::: aiospanner.sqlalchemy.hints.force_index
 
 ::: aiospanner.sqlalchemy.hints.statement_hint
 
-## Reflection
+## Reflection { #reflection }
 
 On GoogleSQL databases, reflection finds tables, views and indexes whatever the case of the name you ask for, as GoogleSQL does: `Table("singers", metadata, autoload_with=conn)` reflects a table created as `Singers`, and `has_table()` and `has_index()` agree. Reflected foreign keys keep `NOT ENFORCED` as `spanner_not_enforced=True`, so `create_all()` on reflected metadata recreates them as informational keys. PostgreSQL-dialect databases compare names exactly.
 
 ::: aiospanner.sqlalchemy.reflection.SpannerReflectionMixin.get_vector_indexes
 
-## Types
+## Types { #types }
 
 SQLAlchemy's generic types (`String`, `Integer`, `Uuid`, `JSON`...) map to Spanner types on their own. Import these when you want the Spanner type name in your model. `Vector` is on the [Vector search](vector.md) page.
 

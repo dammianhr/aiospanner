@@ -7,7 +7,7 @@ Before you start:
 - aiospanner is asyncio only: the code that uses the database has to run in an event loop. If your application is synchronous and will stay so, sqlalchemy-spanner remains the right dialect.
 - aiospanner needs Python 3.11 or later and SQLAlchemy 2.1.
 
-## What changes
+## What changes { #what-changes }
 
 The sqlalchemy-spanner column follows its [README](https://github.com/googleapis/google-cloud-python/tree/main/packages/sqlalchemy-spanner) and version 1.20.1, the version aiospanner was compared with in [ADR-0001](../decisions/0001-architecture.md). Check the README of the version you run.
 
@@ -26,7 +26,7 @@ The sqlalchemy-spanner column follows its [README](https://github.com/googleapis
 | Vector search | No vector column type (1.20.1) | `Vector`, distance functions and vector index DDL |
 | Alembic | Required at install time (1.20.1) | Optional: `pip install "aiospanner[alembic]"`; see [Migrations with Alembic](../advanced/alembic.md), which also says what to do with an `alembic_version` table that already exists |
 
-## Change the URL and the engine
+## Change the URL and the engine { #change-the-url-and-the-engine }
 
 Before:
 
@@ -55,7 +55,7 @@ Create the engine inside the running event loop, at startup, and dispose it at s
 
 The rest of the asyncio conversion is SQLAlchemy's, not Spanner's: `await` every `execute`, `scalars`, `commit` and `flush`, and load relationships eagerly, with `selectinload()` for example, because lazy loading cannot run inside `await`. See [Asynchronous I/O](https://docs.sqlalchemy.org/en/21/orm/extensions/asyncio.html) in the SQLAlchemy documentation.
 
-## Wrap units of work in run_transaction
+## Wrap units of work in run_transaction { #wrap-units-of-work-in-run_transaction }
 
 sqlalchemy-spanner retries an aborted transaction inside its DB-API: it runs the statements of the transaction again and compares checksums of their results with the first run, and fails the retry when they differ. aiospanner does not replay statements. An abort reaches your code as `sqlalchemy.exc.OperationalError` wrapping `aiospanner.TransactionAbortedError`, and `run_transaction` runs your whole function again, in a new session, with a higher lock priority:
 
@@ -85,13 +85,13 @@ await run_transaction(sessions, rename)
 
 The function can run more than once: move effects outside the database, such as sending an email, after `run_transaction` returns. [ADR-0001](../decisions/0001-architecture.md) records why aiospanner retries the unit of work instead of replaying statements.
 
-## Map execution options
+## Map execution options { #map-execution-options }
 
 - **Read-only and stale reads** keep their names. Where your code combines `read_only=True` with `max_staleness` or `min_read_timestamp`, switch to `isolation_level="AUTOCOMMIT"`: aiospanner raises `ProgrammingError` for those two in a read-only transaction, because Spanner allows them only in single reads. `exact_staleness` and `read_timestamp` work with either.
 - **Request priority** takes a string instead of the `RequestOptions.Priority` enum: `"low"`, `"medium"` or `"high"`.
 - **Tags** are available as `transaction_tag` and `request_tag` execution options; see [Request priority and tags](../advanced/request-options.md).
 
-## Replace a custom client
+## Replace a custom client { #replace-a-custom-client }
 
 aiospanner builds its own client and does not accept one. Pass what you configured on the client instead:
 
@@ -104,11 +104,11 @@ engine = create_async_engine(
 
 The `client_options` mapping holds extra keyword arguments for the constructor of `google.cloud.spanner_v1.Client`, here `route_to_leader_enabled`. See [Engine and pool options](../advanced/engine-options.md#pass-credentials-and-client-options).
 
-## Check schema changes
+## Check schema changes { #check-schema-changes }
 
 In aiospanner, DDL in a transaction is collected and applied in one schema change when the transaction commits, or before the next statement that is not DDL. Code that mixed DDL and DML in one transaction fails with `ProgrammingError` when the DDL would run after DML: commit the DML first. `metadata.create_all` inside `engine.begin()` creates every table in one schema change.
 
-## Install both packages in one environment
+## Install both packages in one environment { #install-both-packages-in-one-environment }
 
 During a migration you can keep both packages installed, for example to move services one at a time. Each one has its own URL scheme, and they do not take over each other's:
 
@@ -124,13 +124,13 @@ aiospanner also registers the bare name `spanner`, which SQLAlchemy uses to chec
 
 Do not use the bare `spanner://` URL: with aiospanner installed it selects the aiospanner dialect, which needs `create_async_engine`.
 
-## Use what aiospanner adds
+## Use what aiospanner adds { #use-what-aiospanner-adds }
 
 - The [data API](../advanced/data-api.md) for bulk loads with mutations, `BatchWrite`, partitioned DML and schema changes without an ORM, on the same client as the engine.
 - [Vector search](../tutorial/vector-search.md): `Vector` columns, distance functions and vector indexes.
 - A [threaded backend](../advanced/backends.md) that runs the stable synchronous client in a thread pool, if the asyncio client of `google-cloud-spanner` gives you trouble.
 
-## Related
+## Related { #related }
 
 - [Alternatives and comparisons](../about/alternatives.md)
 - [Transactions and retries](../tutorial/transactions.md)

@@ -22,7 +22,7 @@ class Singer(Base):
     __table_args__ = (Index("singers_by_name", "name"),)
 ```
 
-## Force an index
+## Force an index { #force-an-index }
 
 `force_index(statement, table, index)` makes Spanner read `table` through `index`:
 
@@ -63,7 +63,7 @@ WHERE singers.name >= @name_1
 
 Approximate nearest neighbor searches need `force_index` to name the vector index; see the tutorial's [vector index chapter](../tutorial/vector-indexes.md).
 
-## Add a statement hint
+## Add a statement hint { #add-a-statement-hint }
 
 `statement_hint(statement, hint)` puts `@{hint}` in front of the statement. Call it again to add more; they are joined with commas:
 
@@ -90,7 +90,7 @@ The emulator implements only some of them. It accepts `USE_ADDITIONAL_PARALLELIS
 
 A statement hint is rendered only on the outermost `SELECT`. On a subquery it is dropped without an error, so add it to the statement you execute.
 
-## Related
+## Related { #related }
 
 - [SQLAlchemy dialect reference](../reference/sqlalchemy.md)
 - [Values and identifiers](../security.md#values-and-identifiers)

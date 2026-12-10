@@ -73,7 +73,7 @@ The tutorial and the guides follow one style, taken from the structure of the Fa
 
 - **Voice.** Write to "you", in the present tense, in short sentences. Show the result first and explain it after. Headings name an action in the imperative (`Create rows`), not a topic.
 - **Terms.** Where a term first appears, give its meaning in place with `<dfn title="...">term</dfn>`; the [glossary](docs/reference/glossary.md) holds the rest.
-- **Anchors.** Every heading of `docs/learn/` and `docs/tutorial/` has an explicit anchor, `## Create rows { #create-rows }`. Keep the anchor when you reword the heading, so links to it do not break. `tests/docs/test_docs_style.py` checks it.
+- **Anchors.** Every heading of `docs/learn/`, `docs/tutorial/`, `docs/advanced/`, `docs/how-to/` and `docs/reference/` has an explicit anchor, `## Create rows { #create-rows }`. Keep the anchor when you reword the heading, so links to it do not break. `tests/docs/test_docs_style.py` checks it.
 - **Tutorial pages.** One sentence says what the page does, then the complete script from `docs_src/`, then `Run it`, the sections, a `Recap` list and a `Next:` link.
 - **Boxes.** Use the `!!!` syntax, and at most two to a page. `note` is a fact worth knowing, `tip` a shortcut, `check` what the library did for you, `warning` what loses data or fails. `??? info`, collapsed, holds technical detail that only some readers need.
 

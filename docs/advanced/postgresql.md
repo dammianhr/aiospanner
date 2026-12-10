@@ -2,7 +2,7 @@
 
 Cloud Spanner can create a database with the PostgreSQL interface instead of GoogleSQL. aiospanner supports both, in every layer: the SQLAlchemy dialect, the DB-API and the data API. The two dialects differ in SQL syntax, types and parameters, so you tell aiospanner which one the database uses.
 
-## Choose the dialect
+## Choose the dialect { #choose-the-dialect }
 
 Add `dialect=postgresql` to the URL:
 
@@ -25,7 +25,7 @@ connection = await dbapi.connect(path="projects/p/instances/i/databases/d", dial
 
 The default is `googlesql`. On the first connection the dialect reads `information_schema.database_options` and raises `ArgumentError` if the database speaks the other dialect, so a wrong URL fails with a message that names the fix instead of a syntax error on the first statement. A role that cannot read that table skips the check.
 
-## Query parameters
+## Query parameters { #query-parameters }
 
 Spanner's PostgreSQL interface names parameters `$1`, `$2`, and so on, and the client takes their values under the keys `p1`, `p2`. SQLAlchemy handles this for you. At the DB-API and data API you write it yourself:
 
@@ -40,13 +40,13 @@ The DB-API cursor accepts a sequence (position 1 becomes `p1`) or a mapping keye
 
 aiospanner infers the Spanner type of each value, and for the types that PostgreSQL names differently it adds the annotation Spanner requires: a `Decimal` is sent as `PG_NUMERIC` and a `dict` as `PG_JSONB`. A `float` bound to a `numeric` parameter keeps all its digits instead of being rounded to scale 9. `numeric` in Spanner PostgreSQL holds 38 digits with scale 9 at most; pass a larger value as a `str`.
 
-## Types
+## Types { #types }
 
 [Type mapping](../reference/types.md#column-types) lists the PostgreSQL-dialect type of every SQLAlchemy type, such as `bigint` for every integer, `timestamptz` for `DateTime` and `jsonb` for `JSON`.
 
 `Time` raises `CompileError`: Spanner has no time-of-day type. `REAL` is `real`, a 4-byte float, and its parameters are sent as `FLOAT32` so that `r = 0.1` compares at the column's precision.
 
-## Schema
+## Schema { #schema }
 
 `metadata.create_all()` renders PostgreSQL DDL. The Spanner options keep their names:
 
@@ -71,7 +71,7 @@ This renders `INTERLEAVE IN PARENT users ON DELETE CASCADE` and `TTL INTERVAL '3
 
 A PostgreSQL-dialect database takes no schema when it is created. `aiospanner.testing.create_database(ddl, dialect="postgresql")` creates it and then applies the statements with `update_ddl`, and you do the same when you create one by hand.
 
-## SQL
+## SQL { #sql }
 
 The dialect builds on SQLAlchemy's PostgreSQL compiler, so `RETURNING`, `ILIKE`, `%`, regular expressions and `ON CONFLICT` work as in PostgreSQL. Spanner's own limits apply:
 
@@ -83,7 +83,7 @@ The dialect builds on SQLAlchemy's PostgreSQL compiler, so `RETURNING`, `ILIKE`,
 - `//` between integers renders `/`, which truncates toward zero: `-7 // 2` is `-3`.
 - `force_index(select, table, "name")` renders `FROM t /*@ FORCE_INDEX=name */`, and `statement_hint(select, "HINT=value")` renders `/*@ HINT=value */` before the statement. The Spanner emulator implements only some statement hints, as it does on GoogleSQL databases; see [Add a statement hint](hints.md#add-a-statement-hint).
 
-## Vector search
+## Vector search { #vector-search }
 
 `Vector`, the distance functions and the vector index options work as in [Vector search](../tutorial/vector-search.md), and compile to the PostgreSQL forms:
 
@@ -96,7 +96,7 @@ The dialect builds on SQLAlchemy's PostgreSQL compiler, so `RETURNING`, `ILIKE`,
 !!! note "On the emulator"
     The emulator accepts `USING scann` and the `spanner.approx_*` functions since version 1.5.60, and the integration tests create a vector index, reflect it and run approximate searches. It does not enforce the rules of an approximate search: it answers one with an exact search, even on a table with no vector index, without a `LIMIT` or with a second sort key. Recall and the `IS NOT NULL` filter that a null-filtered index needs are checked against an Enterprise edition instance in `tests/cloud/test_cloud_postgresql.py`. Emulator 1.5.59 and older reject both.
 
-## Reflection
+## Reflection { #reflection }
 
 `MetaData.reflect()` and the `Inspector` read `information_schema` with the same queries as for GoogleSQL, so columns, primary keys, foreign keys, check constraints, indexes, interleaving, row deletion policies, sequences and generated columns come back. PostgreSQL Spanner reports less in three places:
 
@@ -106,7 +106,7 @@ The dialect builds on SQLAlchemy's PostgreSQL compiler, so `RETURNING`, `ILIKE`,
 
 `get_vector_indexes()` looks for indexes of type `ScaNN`, the type name Cloud Spanner and the emulator report. Emulator 1.5.59 and older cannot create a vector index.
 
-## Related
+## Related { #related }
 
 - [Type mapping](../reference/types.md)
 - [Schema options](../reference/schema-options.md)

@@ -2,7 +2,7 @@
 
 A backend is the part of aiospanner that calls `google-cloud-spanner`. The SQLAlchemy dialect, the DB-API and the data API all run on one, and both backends give them the same results and the same exceptions. This page shows how to pick a backend, how to share one between an engine and a `Database`, and what happens when your program runs more than one event loop.
 
-## Choose a backend
+## Choose a backend { #choose-a-backend }
 
 | | `NativeBackend` (`"native"`, the default) | `ThreadedBackend` (`"threaded"`) |
 |---|---|---|
@@ -31,7 +31,7 @@ conn = await dbapi.connect(path=path, backend="threaded", max_workers=16)
 
 Cancelling a task frees the task, not the worker: the statement it was running finishes in its thread. A rollback of the same transaction returns at once and runs in the thread pool after that statement, so it ends the transaction the statement began; the session goes back to the pool after both. A commit waits for the statement, because it reports the outcome. Closing the backend fails the calls still waiting for a worker with `InterfaceError`.
 
-## Share one client between an engine and a Database
+## Share one client between an engine and a Database { #share-one-client-between-an-engine-and-a-database }
 
 An engine and a `Database` can run on the same backend, and so on the same client, gRPC channel and session. Open the `Database` first and pass its backend in `connect_args`:
 
@@ -47,7 +47,7 @@ When the backend comes from `connect_args`, the URL still has to name a valid da
 
 To build a backend yourself, use `aiospanner.backends.create_backend(config)` with a [`DatabaseConfig`](../reference/options.md), open it, and wrap it with `Database(backend, owns_backend=False)` so that closing the `Database` leaves the backend open for its other users.
 
-## Run in more than one event loop
+## Run in more than one event loop { #run-in-more-than-one-event-loop }
 
 An asyncio client belongs to the event loop that created it, so aiospanner keeps one backend per event loop:
 
@@ -62,7 +62,7 @@ Create each engine or `Database` inside the loop that uses it and dispose it bef
 ??? info "Technical details"
     The threaded backend reads a streamed query from a worker thread in chunks of 500 rows, so a stream holds no worker thread while your code processes a chunk. Both backends use the client's multiplexed session, so aiospanner has no session pool to size. [ADR-0001](../decisions/0001-architecture.md) records why both backends exist.
 
-## Related
+## Related { #related }
 
 - [Engine and pool options](engine-options.md)
 - [Async and Spanner](../learn/async.md)

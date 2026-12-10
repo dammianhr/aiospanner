@@ -6,7 +6,7 @@ Helpers for the Spanner emulator and the pytest plugin. Learn them in [Test with
 from aiospanner.testing import create_database, drop_database, emulator_host
 ```
 
-## Emulator helpers
+## Emulator helpers { #emulator-helpers }
 
 ::: aiospanner.testing.emulator.create_database
 
@@ -14,7 +14,7 @@ from aiospanner.testing import create_database, drop_database, emulator_host
 
 ::: aiospanner.testing.emulator.emulator_host
 
-## pytest plugin
+## pytest plugin { #pytest-plugin }
 
 ::: aiospanner.testing.pytest_plugin
     options:

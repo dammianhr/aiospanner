@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- The headings of the advanced guide, the how-to recipes and the reference pages have explicit anchors, as the tutorial has, so a reworded heading keeps the links to it.
+
 ## [0.2.6] - 2026-12-10
 
 No change to the library: the package has the same code as 0.2.5.

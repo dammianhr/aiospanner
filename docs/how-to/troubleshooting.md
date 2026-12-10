@@ -2,7 +2,7 @@
 
 Find the error you see, then follow the link to the page that explains the cause and what to do. This page only points; each explanation lives in one place. For how the exception classes fit together, see [Errors](../advanced/errors.md).
 
-## Connecting and configuring
+## Connecting and configuring { #connecting-and-configuring }
 
 | What you see | Where it is explained |
 |---|---|
@@ -15,7 +15,7 @@ Find the error you see, then follow the link to the page that explains the cause
 | `ProgrammingError` with `PERMISSION_DENIED` | [Errors: ProgrammingError](../advanced/errors.md#programmingerror) and [Connect to Cloud Spanner](../advanced/cloud.md#authenticate) |
 | `InterfaceError: invalid connection option` | [Engine and pool options](../advanced/engine-options.md#pass-credentials-and-client-options) |
 
-## Transactions and writes
+## Transactions and writes { #transactions-and-writes }
 
 | What you see | Where it is explained |
 |---|---|
@@ -29,7 +29,7 @@ Find the error you see, then follow the link to the page that explains the cause
 | A commit that fails for too many mutations | [Limits and unsupported features](../advanced/limitations.md#spanner-behaviors-that-surprise) |
 | `InterfaceError` for a closed connection or a transaction that already ended | [Errors: InterfaceError](../advanced/errors.md#interfaceerror) |
 
-## Queries, models and the event loop
+## Queries, models and the event loop { #queries-models-and-the-event-loop }
 
 | What you see | Where it is explained |
 |---|---|
@@ -42,7 +42,7 @@ Find the error you see, then follow the link to the page that explains the cause
 | A statement with `OFFSET` and no `LIMIT`, or `UPDATE` or `DELETE` with no `WHERE`, fails in text SQL | [Limits and unsupported features](../advanced/limitations.md#spanner-behaviors-that-surprise) |
 | An attribute of a model fails to load after a commit | [CRUD: open sessions](../tutorial/crud.md#open-sessions) |
 
-## Tests
+## Tests { #tests }
 
 | What you see | Where it is explained |
 |---|---|

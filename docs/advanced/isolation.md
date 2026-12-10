@@ -2,7 +2,7 @@
 
 The `isolation_level` execution option decides how a connection runs its statements: in a serializable read-write transaction (the default), in a repeatable-read one, or in `AUTOCOMMIT` mode, where every statement stands alone. This page explains each mode and how to update or delete a whole table with partitioned DML.
 
-## Pick an isolation level
+## Pick an isolation level { #pick-an-isolation-level }
 
 | Level | What Spanner does | Use it for |
 |---|---|---|
@@ -38,7 +38,7 @@ await db.run_in_transaction(
 
 `TransactionOptions(isolation_level=...)` takes `"serializable"` or `"repeatable_read"`, lowercase with an underscore. `None`, the default, leaves the choice to Spanner, which uses serializable.
 
-## Run statements without a transaction
+## Run statements without a transaction { #run-statements-without-a-transaction }
 
 ```python
 auto = engine.execution_options(isolation_level="AUTOCOMMIT")
@@ -65,7 +65,7 @@ async with engine.begin() as conn:
     await conn.run_sync(Base.metadata.create_all)
 ```
 
-## Update or delete a whole table
+## Update or delete a whole table { #update-or-delete-a-whole-table }
 
 A commit can hold at most 80,000 mutations, so an `UPDATE` or `DELETE` over a large table can fail in a regular transaction. Partitioned DML has no such limit: Spanner applies the statement partition by partition. Turn it on for `AUTOCOMMIT` connections with `autocommit_dml_mode`:
 
@@ -91,7 +91,7 @@ Rules:
 
 The data API runs the same operation with [`execute_partitioned_dml`](data-api.md#update-or-delete-a-whole-table).
 
-## Related
+## Related { #related }
 
 - [Transactions and retries](../tutorial/transactions.md)
 - [Read-only and stale reads](../tutorial/reads.md)

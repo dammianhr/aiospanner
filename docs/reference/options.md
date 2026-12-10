@@ -8,25 +8,25 @@ from aiospanner import (
 )
 ```
 
-## Configuration
+## Configuration { #configuration }
 
 ::: aiospanner.config.DatabaseConfig
 
 ::: aiospanner.config.DatabasePath
 
-## Request options
+## Request options { #request-options }
 
 ::: aiospanner.backends.base.ReadOptions
 
 ::: aiospanner.backends.base.TransactionOptions
 
-## Writes
+## Writes { #writes }
 
 ::: aiospanner.backends.base.Mutation
 
 ::: aiospanner.limits.BatchLimits
 
-## Results
+## Results { #results }
 
 ::: aiospanner.backends.base.ResultSet
 
@@ -38,7 +38,7 @@ from aiospanner import (
 
 ::: aiospanner.backends.base.Statement
 
-## Transactions
+## Transactions { #transactions }
 
 ::: aiospanner.backends.base.ReadWriteTransaction
 
