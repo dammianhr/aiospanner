@@ -2,13 +2,15 @@ name: Publish
 
 # develop -> TestPyPI: every push builds a unique development version
 # (X.Y.Z.dev<timestamp>) and uploads it.
-# main -> PyPI: a tag vX.Y.Z on a commit of main publishes the release once a
-# maintainer approves the `pypi` environment.
-# Both run the CI jobs of ci.yml first and publish only when they pass.
+# main -> PyPI: a push is a release when `version` in pyproject.toml has a dated
+# heading in CHANGELOG.md and no tag yet (.github/scripts/release.py decides). The
+# package is published once a maintainer approves the `pypi` environment, and then
+# the workflow creates the tag vX.Y.Z and a GitHub release with the changelog
+# section. Any other push to main publishes nothing.
+# Both branches run the CI jobs of ci.yml first and publish only when they pass.
 on:
   push:
-    branches: [develop]
-    tags: ["v*"]
+    branches: [develop, main]
 
 permissions:
   contents: read
@@ -18,6 +20,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      release: ${{ steps.plan.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the tags tell whether the version is released
+      - id: plan
+        run: |
+          python3 .github/scripts/release.py plan | tee -a "${GITHUB_OUTPUT}"
+          {
+            echo "### Release plan"
+            python3 .github/scripts/release.py plan | sed 's/^/- /'
+          } >> "${GITHUB_STEP_SUMMARY}"
+
   ci:
     name: CI
     uses: ./.github/workflows/ci.yml
@@ -26,35 +48,17 @@ jobs:
 
   build:
     name: Build
-    needs: ci
+    needs: [plan, ci]
+    if: github.ref_name == 'develop' || needs.plan.outputs.release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # the tag checks need the history of main
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: Check that the tagged commit is on main
-        if: github.ref_type == 'tag'
-        run: |
-          if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
-            echo "Tag ${GITHUB_REF_NAME} points to a commit that is not on main" >&2
-            exit 1
-          fi
-      - name: Check that the tag is the package version of a release
-        if: github.ref_type == 'tag'
-        run: |
-          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
-          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
-            echo "Tag ${GITHUB_REF_NAME} does not match version ${version} in pyproject.toml" >&2
-            exit 1
-          fi
-          case "${version}" in
-            *dev*) echo "Version ${version} is a development version; develop publishes those" >&2; exit 1 ;;
-          esac
       - name: Set a unique development version
-        if: github.ref_type == 'branch'
+        if: github.ref_name == 'develop'
         run: |
           stamp=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y%m%d%H%M%S "${GITHUB_SHA}")
           python3 .github/scripts/dev_version.py pyproject.toml "${stamp}"
@@ -69,7 +73,7 @@ jobs:
   testpypi:
     name: Publish to TestPyPI
     needs: build
-    if: github.ref_type == 'branch'
+    if: github.ref_name == 'develop'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
@@ -90,7 +94,7 @@ jobs:
   pypi:
     name: Publish to PyPI
     needs: build
-    if: github.ref_type == 'tag'
+    if: github.ref_name == 'main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
@@ -104,3 +108,26 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          skip-existing: true # a re-run after a failed tag step finds the files uploaded
+
+  release:
+    name: Tag and release
+    needs: [plan, pypi]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # creates the tag and the release; a tag pushed with the
+      # workflow token does not start other workflows
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create the tag and the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          python3 .github/scripts/release.py notes "${VERSION}" > notes.md
+          gh release create "v${VERSION}" --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" \
+            --title "aiospanner ${VERSION}" --notes-file notes.md

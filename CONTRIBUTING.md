@@ -72,16 +72,14 @@ Test files need unique names across `tests/unit` and `tests/integration`: pytest
 This section is for maintainers. Two branches live for good, and neither takes direct pushes: changes arrive in pull requests whose checks pass.
 
 - `develop` is where work is integrated. Pull requests target it: check the base branch when you open one, since GitHub may offer `main`. Every push to it runs the CI jobs, and when they pass builds a development version, `X.Y.Z.dev<timestamp>` (`X.Y.Z` comes from `version` in `pyproject.toml`), and uploads it to TestPyPI.
-- `main` is released code. Only `develop` merges into it (the `Branch flow` check fails for any other branch), with a merge commit, never a squash, so that both branches keep the same history. A push to `main` publishes the documentation site, and a tag on `main` publishes to PyPI.
+- `main` is released code. Only `develop` merges into it (the `Branch flow` check fails for any other branch), with a merge commit, never a squash, so that both branches keep the same history. A push to `main` publishes the documentation site. It also publishes to PyPI when it is a release: `version` in `pyproject.toml` has a dated heading in `CHANGELOG.md` (`## [X.Y.Z] - YYYY-MM-DD`) and the tag `vX.Y.Z` does not exist. A push that is not a release, such as a documentation change or a `version` bumped while its entries are still under `Unreleased`, publishes nothing.
 
 To release:
 
-1. In a pull request into `develop`, check that `version` is the final `X.Y.Z` (between releases it already holds the next one), move the `Unreleased` entries of `CHANGELOG.md` under a `[X.Y.Z]` heading with the date, and update the compare links at the end of the file: `[Unreleased]` compares `vX.Y.Z...HEAD` and `[X.Y.Z]` compares the previous tag with `vX.Y.Z`.
-2. Open a pull request from `develop` into `main` with the release template (add `?template=release.md` to the URL of the new pull request) and merge it with a merge commit.
-3. Tag the merge commit and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-4. The `Publish` workflow runs the CI jobs, checks that the commit is on `main` and that the tag matches `version` and is not a development version. It builds the package and waits for you to approve the `pypi` environment, then uploads it with trusted publishing.
-
-5. In a pull request into `develop`, set `version` to the next release, for example `X.Y+1.0`, and run `uv lock`. Development builds take the release part of `version`, so until this step they would be numbered below the release just published.
+1. In a pull request into `develop`, check that `version` is the final `X.Y.Z` (between releases it already holds the next one), move the `Unreleased` entries of `CHANGELOG.md` under a `[X.Y.Z] - date` heading, and update the compare links at the end of the file: `[Unreleased]` compares `vX.Y.Z...HEAD` and `[X.Y.Z]` compares the previous tag with `vX.Y.Z`.
+2. Open a pull request from `develop` into `main` with the release template (add `?template=release.md` to the URL of the new pull request) and merge it with a merge commit. This is the release: do not merge it until you want the version published.
+3. The `Publish` workflow runs the CI jobs and builds the package, then waits for you to approve the `pypi` environment in the run. After the upload to PyPI it creates the tag `vX.Y.Z` on the merge commit and a GitHub release with the changelog section as its notes. If the tag step fails, re-run the failed job: the upload is not repeated.
+4. In a pull request into `develop`, set `version` to the next release, for example `X.Y+1.0`, and run `uv lock`. Development builds take the release part of `version`, so until this step they would be numbered below the release just published. The next push to `main` does not release it, because its changelog section does not exist yet.
 
 A fix for a released version goes through `develop` like any change.
 
