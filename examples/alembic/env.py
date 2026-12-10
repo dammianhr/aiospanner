@@ -5,6 +5,7 @@ import os
 from logging.config import fileConfig
 
 from alembic import context
+from config import Settings
 from models import metadata
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
@@ -14,7 +15,7 @@ config = context.config
 if config.config_file_name is not None:
     # Keep the loggers of the application: the default disables them.
     fileConfig(config.config_file_name, disable_existing_loggers=False)
-if url := os.environ.get("DATABASE_URL"):
+if url := Settings.model_validate(os.environ).database_url:
     config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
 
 # Compare types and defaults too, so autogenerate notices a widened column.

@@ -37,7 +37,14 @@ def load_app() -> ModuleType:
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    # app.py imports ``config`` from its own directory, and the Alembic example has one too.
+    sys.path.insert(0, str(APP.parent))
+    sys.modules.pop("config", None)
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(APP.parent))
+        sys.modules.pop("config", None)
     return module
 
 
@@ -46,8 +53,7 @@ def load_app() -> ModuleType:
 async def test_fastapi_example(backend: str, monkeypatch: pytest.MonkeyPatch) -> None:
     module = load_app()
     database = await create_database()
-    monkeypatch.setenv("DATABASE_PATH", str(database))
-    monkeypatch.setenv("AIOSPANNER_BACKEND", backend)
+    monkeypatch.setenv("DATABASE_URL", f"spanner+aiospanner:///{database}?backend={backend}")
     monkeypatch.setenv("APP_PAGE_SIZE_MAX", "3")
     monkeypatch.setenv("APP_BATCH_MAX_ITEMS", "4")
     try:
@@ -205,7 +211,7 @@ def app_db(module: ModuleType) -> Any:
 async def test_read_only_sessions_do_not_write(monkeypatch: pytest.MonkeyPatch) -> None:
     module = load_app()
     database = await create_database()
-    monkeypatch.setenv("DATABASE_PATH", str(database))
+    monkeypatch.setenv("DATABASE_URL", f"spanner+aiospanner:///{database}")
     try:
         async with module.app.router.lifespan_context(module.app):
             readers, sessions = module.app.state.spanner.readers, module.app.state.spanner.sessions
@@ -231,7 +237,7 @@ async def test_lifespan_closes_the_database_when_startup_fails(
 ) -> None:
     module = load_app()
     database = await create_database()
-    monkeypatch.setenv("DATABASE_PATH", str(database))
+    monkeypatch.setenv("DATABASE_URL", f"spanner+aiospanner:///{database}")
     closed: list[bool] = []
     real_close = aiospanner.Database.close
 
@@ -335,29 +341,44 @@ async def test_error_handler_retry_after_follows_the_abort_delay() -> None:
     ] == "1"
 
 
+URL = "spanner+aiospanner:///projects/p/instances/i/databases/d"
+
+
 def test_settings_from_env() -> None:
     settings = load_app().Settings
-    default = settings.from_env({"DATABASE_PATH": "projects/p/instances/i/databases/d"})
-    assert (default.backend, default.create_schema, default.page_size_max) == ("native", True, 100)
+    default = settings.from_env({"DATABASE_URL": URL})
+    assert (default.database_path, default.backend) == (
+        "projects/p/instances/i/databases/d",
+        "native",
+    )
+    assert (default.create_schema, default.page_size_max) == (True, 100)
     assert (default.batch_max_items, default.transaction_timeout) == (1000, 30.0)
     custom = settings.from_env(
         {
-            "DATABASE_PATH": "projects/p/instances/i/databases/d",
-            "AIOSPANNER_BACKEND": "threaded",
+            "DATABASE_URL": f"{URL}?backend=threaded",
             "APP_CREATE_SCHEMA": "false",
             "APP_PAGE_SIZE_MAX": "10",
             "APP_BATCH_MAX_ITEMS": "20",
             "APP_TRANSACTION_TIMEOUT": "5",
         }
     )
-    assert (custom.backend, custom.create_schema, custom.page_size_max) == ("threaded", False, 10)
+    assert (custom.database_path, custom.backend) == (
+        "projects/p/instances/i/databases/d",
+        "threaded",
+    )
+    assert (custom.create_schema, custom.page_size_max) == (False, 10)
     assert (custom.batch_max_items, custom.transaction_timeout) == (20, 5.0)
 
 
 @pytest.mark.parametrize(
     ("variable", "value"),
     [
-        ("AIOSPANNER_BACKEND", "async"),
+        ("DATABASE_URL", ""),
+        ("DATABASE_URL", "not a url"),
+        ("DATABASE_URL", "postgresql://u@h/db"),
+        ("DATABASE_URL", "spanner+aiospanner://"),
+        ("DATABASE_URL", f"{URL}?backend=async"),
+        ("DATABASE_URL", f"{URL}?dialect=postgresql"),
         ("APP_CREATE_SCHEMA", "flase"),
         ("APP_PAGE_SIZE_MAX", "0"),
         ("APP_PAGE_SIZE_MAX", "many"),
@@ -368,11 +389,11 @@ def test_settings_from_env() -> None:
     ],
 )
 def test_settings_reject_invalid_values_and_name_the_variable(variable: str, value: str) -> None:
-    env = {"DATABASE_PATH": "projects/p/instances/i/databases/d", variable: value}
+    env = {"DATABASE_URL": URL, variable: value}
     with pytest.raises(ValueError, match=variable):
         load_app().Settings.from_env(env)
 
 
-def test_settings_require_the_database_path() -> None:
-    with pytest.raises(ValueError, match="DATABASE_PATH"):
+def test_settings_require_the_database_url() -> None:
+    with pytest.raises(ValueError, match="DATABASE_URL"):
         load_app().Settings.from_env({})

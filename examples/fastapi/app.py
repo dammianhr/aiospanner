@@ -5,30 +5,18 @@ Spanner client, gives each request an ``AsyncSession`` and maps database errors 
 status codes. The app adds its settings, its tables and its routes: it pages a list with
 keyset pagination, and loads rows in bulk with the data API.
 
-Environment:
-    DATABASE_PATH: ``projects/<p>/instances/<i>/databases/<d>``, an existing database.
-        Required.
-    AIOSPANNER_BACKEND: ``native`` (default) or ``threaded``.
-    SPANNER_EMULATOR_HOST: set it to use the emulator instead of Cloud Spanner.
-    APP_CREATE_SCHEMA: ``true`` (default) creates the tables at startup; ``false``
-        leaves the schema to a migration.
-    APP_PAGE_SIZE_MAX: largest page ``GET /items`` returns. Default 100.
-    APP_BATCH_MAX_ITEMS: most items ``POST /items/batch`` accepts, at most 20000
-        (the rows of one commit). Default 1000.
-    APP_TRANSACTION_TIMEOUT: seconds a write may take, including the retries of
-        ``run_transaction``, before the route answers 503. Default 30.
+The settings are in ``config.py``, next to this file; its docstring lists the environment
+variables.
 """
 
 from __future__ import annotations
 
-import math
-import os
 import uuid
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from typing import Annotated, TypeVar
 
+from config import Settings
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
@@ -52,78 +40,6 @@ from aiospanner.fastapi import (
 from aiospanner.sqlalchemy import Vector, cosine_distance, run_transaction
 
 T = TypeVar("T")
-
-
-def _parse_bool(env: Mapping[str, str], name: str, default: bool) -> bool:
-    value = env.get(name)
-    if value is None:
-        return default
-    if value.lower() in {"1", "true", "yes"}:
-        return True
-    if value.lower() in {"0", "false", "no"}:
-        return False
-    raise ValueError(f"{name} must be true or false, not {value!r}")
-
-
-def _parse_int(env: Mapping[str, str], name: str, default: int, low: int, high: int) -> int:
-    value = env.get(name, str(default))
-    try:
-        number = int(value)
-    except ValueError:
-        raise ValueError(f"{name} must be an integer, not {value!r}") from None
-    if not low <= number <= high:
-        raise ValueError(f"{name} must be between {low} and {high}, not {number}")
-    return number
-
-
-def _parse_float(env: Mapping[str, str], name: str, default: float) -> float:
-    value = env.get(name, str(default))
-    try:
-        number = float(value)
-    except ValueError:
-        raise ValueError(f"{name} must be a number, not {value!r}") from None
-    if not math.isfinite(number) or number <= 0:
-        raise ValueError(f"{name} must be a positive number, not {value!r}")
-    return number
-
-
-# --8<-- [start:settings]
-@dataclass(frozen=True)
-class Settings:
-    """Configuration read from the environment when the app starts."""
-
-    database_path: str
-    backend: str = "native"
-    create_schema: bool = True
-    page_size_max: int = 100
-    batch_max_items: int = 1000
-    transaction_timeout: float = 30.0
-
-    @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
-        """Read and validate the settings.
-
-        Raises:
-            ValueError: If DATABASE_PATH is missing or a value is invalid. The message
-                names the variable, so the app fails at startup instead of on a request.
-        """
-        env = os.environ if env is None else env
-        path = env.get("DATABASE_PATH", "")
-        if not path:
-            raise ValueError("DATABASE_PATH is required: projects/<p>/instances/<i>/databases/<d>")
-        backend = env.get("AIOSPANNER_BACKEND", "native")
-        if backend not in {"native", "threaded"}:
-            raise ValueError(f"AIOSPANNER_BACKEND must be native or threaded, not {backend!r}")
-        return cls(
-            database_path=path,
-            backend=backend,
-            create_schema=_parse_bool(env, "APP_CREATE_SCHEMA", True),
-            page_size_max=_parse_int(env, "APP_PAGE_SIZE_MAX", 100, 1, 10_000),
-            # Rows of one commit: the batch route writes them atomically.
-            batch_max_items=_parse_int(env, "APP_BATCH_MAX_ITEMS", 1000, 1, 20_000),
-            transaction_timeout=_parse_float(env, "APP_TRANSACTION_TIMEOUT", 30.0),
-        )
-        # --8<-- [end:settings]
 
 
 class Base(DeclarativeBase):
