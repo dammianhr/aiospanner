@@ -184,6 +184,7 @@ nav:
           - Testing: reference/testing.md
       - Versions and compatibility: reference/compatibility.md
       - Glossary: reference/glossary.md
+  - Release notes: changelog.md
   - About:
       - Alternatives and comparisons: about/alternatives.md
       - Brand: about/brand.md
@@ -194,5 +195,4 @@ nav:
       - "ADR-0003: PostgreSQL dialect": decisions/0003-postgresql-dialect.md
       - "ADR-0004: Alembic": decisions/0004-alembic.md
       - "ADR-0005: FastAPI": decisions/0005-fastapi.md
-      - Release notes: changelog.md
       - Security: security.md
