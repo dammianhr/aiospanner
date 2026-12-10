@@ -14,8 +14,10 @@ validation:
 theme:
   name: material
   variant: classic
-  logo: assets/brand/isotype-white.svg
+  logo: assets/brand/isotype.svg
   favicon: assets/brand/favicon.svg
+  icon:
+    repo: fontawesome/brands/github
   font:
     text: IBM Plex Sans
     code: JetBrains Mono

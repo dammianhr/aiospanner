@@ -6,7 +6,7 @@ aiospanner is an independent, unofficial project. It is not affiliated with, end
 
 ## Isotype
 
-A hexagonal nut with three arms at 120 degrees. Each arm ends in a node: three tasks that start from one place and run at the same time.
+A hexagonal nut with three arms at 120 degrees, inside a thin ring. Each arm ends in a node: three tasks that start from one place and run at the same time.
 
 ![The aiospanner isotype in petrol](../assets/brand/isotype.svg#only-light){ width="96" }
 ![The aiospanner isotype in light petrol](../assets/brand/isotype-dark.svg#only-dark){ width="96" }
@@ -15,14 +15,14 @@ A hexagonal nut with three arms at 120 degrees. Each arm ends in a node: three t
 |---|---|---|
 | [`isotype.svg`](../assets/brand/isotype.svg) | Light backgrounds | Petrol 700 |
 | [`isotype-dark.svg`](../assets/brand/isotype-dark.svg) | Dark backgrounds | Petrol 400 |
-| [`isotype-white.svg`](../assets/brand/isotype-white.svg) | Petrol or other dark colored bars, such as the site header | White |
+| [`isotype-white.svg`](../assets/brand/isotype-white.svg) | Petrol or other dark colored bars | White |
 | [`favicon.svg`](../assets/brand/favicon.svg) | Browser tabs and app icons at 16 px | Petrol 700 in a light browser, petrol 400 in a dark one |
 
 Rules:
 
-- **One color.** Use the file that matches the background. Do not add outlines, gradients or shadows.
+- **One color.** Use the file that matches the background. The ring is part of the isotype; do not add other outlines, gradients or shadows.
 - **Clear space.** Keep a margin of at least a quarter of the isotype's width on every side.
-- **Smallest size.** Use `isotype*.svg` at 24 px or larger and `favicon.svg` below that. The hole in the nut closes up at 16 px, so the favicon has none.
+- **Smallest size.** Use `isotype*.svg` at 24 px or larger and `favicon.svg` below that. The hole in the nut and the ring close up at 16 px, so the favicon has neither.
 - **Name.** Write the name in lowercase, `aiospanner`, with no space. Set it next to the isotype in the page's own text font. There is no logotype.
 
 ## Colors
@@ -51,7 +51,8 @@ The site stylesheet, `stylesheets/brand.css`, declares each step as `--asp-petro
 |---|---|---|
 | Page background | White | Neutral 900 |
 | Code background | Material's light gray | Neutral 800 |
-| Header and tabs | Petrol 700 | Petrol 900 |
+| Header and tabs | Page background | Page background |
+| Isotype in the header | Petrol 700 | Petrol 400 |
 | Link | Petrol 700 | Petrol 400 |
 | Link on hover, focus | Petrol 800 | Petrol 300 |
 
@@ -61,15 +62,13 @@ WCAG 2 contrast ratios, measured on the two colors of each pair. Text needs 4.5:
 
 | Pair | Ratio | Use |
 |---|---|---|
-| White on petrol 700 | 6.36:1 | Header text |
-| Petrol 700 on white | 6.36:1 | Links, light theme |
+| Petrol 700 on white | 6.36:1 | Links and the isotype in the header, light theme |
 | Petrol 700 on `#F5F5F5` | 5.83:1 | Links inside code and admonitions, light theme |
 | Petrol 800 on white | 9.06:1 | Hover and focus, light theme |
 | White on petrol 600 | 4.52:1 | The lightest fill that carries white text |
 | Petrol 500 on white | 3.14:1 | Icons and borders only, never text |
 | Petrol 300 on white | 1.63:1 | Fills only, never text, icons or borders |
-| White on petrol 900 | 12.53:1 | Header text, dark theme |
-| Petrol 400 on neutral 900 | 7.92:1 | Links, dark theme |
+| Petrol 400 on neutral 900 | 7.92:1 | Links and the isotype in the header, dark theme |
 | Petrol 400 on neutral 800 | 6.70:1 | Links inside code, dark theme |
 | Petrol 300 on neutral 900 | 10.85:1 | Hover and focus, dark theme |
 

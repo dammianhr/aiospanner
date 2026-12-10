@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- The documentation header and tabs use the color of the page instead of a petrol fill, as the FastAPI documentation does, and the header shows the GitHub icon with the latest version, the stars and the forks of the repository.
+- The isotype has a thin ring around it, in `isotype.svg`, `isotype-dark.svg` and `isotype-white.svg`; the favicon does not change. The header shows it in petrol at 29 px.
 - The documentation site shows Release notes as a tab of its own, next to Reference, instead of a page inside About.
 
 ### Added
