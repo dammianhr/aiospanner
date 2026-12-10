@@ -4,27 +4,23 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
-### Added
-
-- `aiospanner.fastapi`, behind the `fastapi` extra: `spanner_lifespan` and `spanner_resources` open a `Database` and an `AsyncEngine` over one Spanner client and close them in order; `Session`, `Reader`, `Spanner` and `Resources` are dependencies for routes; `register_error_handlers` maps `IntegrityError` to 409, `DataError` to 422, `OperationalError` and a pool timeout to 503 with `Retry-After`, a mutation of a missing row to 404 and the other database errors to 500, or 400 for a `ProgrammingError` with `programming_error_status=400`, without Spanner's message. `map_database_error` is the same mapping as a function, and `spanner_dependencies` serves apps with several databases. It works with both backends and both dialects. See the FastAPI integration page of the documentation and ADR-0005. The `fastapi` keyword and the `Framework :: FastAPI` classifier are back.
-
-### Changed
-
-- The documentation site shows the version of the library in its header and in the title of each page. A MkDocs hook reads it from `pyproject.toml` when the site is built, and the site is built from `main`, so it is the latest release.
-- `examples/fastapi` uses `aiospanner.fastapi` for its lifespan, dependencies and error handlers, and keeps its settings, tables and routes. The logger of the unexpected database errors is `aiospanner.fastapi`.
-
-### Fixed
-
-- Three tests of the FastAPI example that need the emulator are marked `integration`, so `pytest tests/unit tests/docs` passes without it.
-
 ## [0.2.0] - 2026-12-09
 
 ### Added
 
+- `aiospanner.fastapi`, behind the `fastapi` extra: `spanner_lifespan` and `spanner_resources` open a `Database` and an `AsyncEngine` over one Spanner client and close them in order; `Session`, `Reader`, `Spanner` and `Resources` are dependencies for routes; `register_error_handlers` maps `IntegrityError` to 409, `DataError` to 422, `OperationalError` and a pool timeout to 503 with `Retry-After`, a mutation of a missing row to 404 and the other database errors to 500, or 400 for a `ProgrammingError` with `programming_error_status=400`, without Spanner's message. `map_database_error` is the same mapping as a function, and `spanner_dependencies` serves apps with several databases. It works with both backends and both dialects. See the FastAPI integration page of the documentation and ADR-0005. The `fastapi` keyword and the `Framework :: FastAPI` classifier are back.
 - Alembic migrations on GoogleSQL and PostgreSQL-dialect databases, with the native and the threaded backend: `pip install "aiospanner[alembic]"`, Alembic's async `env.py` template and `alembic upgrade`, `downgrade`, `revision --autogenerate` and `--sql`. The dialect registers `aiospanner.alembic.SpannerImpl` when Alembic is installed. The implementation keeps the version in a table with a generated key, because Spanner cannot update a primary key column, renders `alter_column` in Spanner's syntax, raises `CommandError` before sending DDL for what Spanner cannot do (renaming a column, changing a primary key, comments) and drops a table's indexes before the table. Autogenerate reports no false differences on either dialect and compares the options that change an index, and proposes missing vector indexes. See the Migrations with Alembic page and ADR-0004.
 - Alembic sets the default of a column again after a change of type, because Spanner drops it, and `op.drop_table(if_exists=True)` of a table that does not exist is a no-op. The vector index compiler accepts an untyped first column, which is how `op.create_index` names it. `aiospanner.alembic` is imported when the URL is resolved and Alembic is installed; an Alembic too old to import it gives a warning instead of an error. The `alembic` keyword is back in the package metadata.
 - `examples/alembic`, a project with an async `env.py`, a data migration that uses an autocommit block and a script that runs it on both backends and dialects, and cloud tests that run it and `examples/fastapi` on a real database.
-- `examples/fastapi` maps database errors to HTTP status codes in exception handlers (`IntegrityError` to 409, a missing row to 404, `OperationalError` and a pool timeout to 503 with `Retry-After`, `DataError` to 422, `ProgrammingError` to 400), pages `GET /items` with a keyset instead of `OFFSET`, loads rows in bulk with `Database.insert_or_update` over the client of the engine, reads its settings from environment variables and has tests for every route and status code. The web app chapter of the tutorial covers them.
+- `examples/fastapi` uses `aiospanner.fastapi` for its lifespan, session dependencies and error handlers, and adds its own settings, tables and routes: it pages `GET /items` with a keyset instead of `OFFSET`, loads rows in bulk with `Database.insert_or_update` over the client of the engine, reads its settings from environment variables and has tests for every route and status code. The web app chapter of the tutorial covers them. A mutation of a missing row is a 404 and a `ProgrammingError` a 400 there; the package answers 500 for a `ProgrammingError` unless `programming_error_status=400` is given. The logger of the unexpected database errors is `aiospanner.fastapi`.
+
+### Changed
+
+- The documentation site shows the version of the library in its header and in the title of each page. A MkDocs hook reads it from `pyproject.toml` when the site is built, and the site is built from `main`, so it is the latest release.
+
+### Fixed
+
+- Three tests of the FastAPI example that need the emulator are marked `integration`, so `pytest tests/unit tests/docs` passes without it.
 
 ## [0.1.0] - 2026-12-09
 
