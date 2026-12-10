@@ -61,6 +61,6 @@ Execution options change how a connection or a statement runs. Set connection op
 | `request_tag` | Statement | A string | Tag of one statement |
 | `single_use_read` | Statement | `True` | Run a query as a single read, even inside a read-write transaction |
 
-Connection options are reset when the connection returns to the pool. Changing any connection option while a transaction is open raises an error.
+Connection options are reset when the connection returns to the pool. Changing `read_only`, `staleness` or `isolation_level` while a transaction is open raises an error.
 
 `read_only=True` is not access control: the same credentials can still write through another connection. See [Security](../security.md#access-control).
