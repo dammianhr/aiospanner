@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- The documentation site shows Release notes as a tab of its own, next to Reference, instead of a page inside About.
+
 ## [0.2.5] - 2026-12-10
 
 No change to the library: the package has the same code as 0.2.4.
