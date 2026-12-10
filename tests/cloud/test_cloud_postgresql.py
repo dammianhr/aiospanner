@@ -30,7 +30,7 @@ from sqlalchemy import (
     select,
     text,
 )
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from aiospanner import (
@@ -46,6 +46,7 @@ from aiospanner.sqlalchemy import (
     approx_cosine_distance,
     cosine_distance,
     force_index,
+    run_transaction,
 )
 
 pytestmark = pytest.mark.cloud
@@ -218,6 +219,11 @@ async def test_returning_order_matches_values_order_across_batches(engine: Async
 
 
 async def test_orm_bulk_identity_keys_belong_to_their_objects(engine: AsyncEngine) -> None:
+    """Identity keys read back from a flush belong to the object that got them.
+
+    Spanner may abort any read-write transaction, so the unit of work runs in
+    ``run_transaction`` as the docs advise; a plain ``engine.begin()`` does not retry.
+    """
     tag = f"{_backend(engine)}-orm-"
 
     def work(sync_conn: Any) -> None:
@@ -233,8 +239,10 @@ async def test_orm_bulk_identity_keys_belong_to_their_objects(engine: AsyncEngin
             )
             assert assigned == stored
 
-    async with engine.begin() as conn:
+    async def unit(conn: AsyncConnection) -> None:
         await conn.run_sync(work)
+
+    await run_transaction(engine, unit)
 
 
 async def test_real_column_round_trips(engine: AsyncEngine) -> None:

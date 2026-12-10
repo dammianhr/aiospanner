@@ -1,16 +1,16 @@
 name: Docs
 
-# Builds the documentation site and publishes it to GitHub Pages on every push
-# to main. Only releases reach main, so the public site documents the latest
-# release and a push to develop does not change it. Pull requests are checked
-# by the "Docs build" job in ci.yml.
+# Builds the documentation site and publishes it to GitHub Pages. publish.yml
+# calls it after a release, once the package is on PyPI, so the public site
+# documents the latest release and nothing else changes it: a push to main that
+# is not a release, or to develop, does not. A manual run from main publishes the
+# site again; from another branch it only builds it. Pull requests are checked by
+# the "Docs build" job in ci.yml.
 #
-# A manual run from another branch builds the site and publishes nothing.
 # Publishing also needs the repository variable PAGES_DEPLOY to be "true"
 # (this repository), so a fork with Pages disabled does not fail.
 on:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
