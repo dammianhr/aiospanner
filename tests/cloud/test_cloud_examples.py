@@ -58,8 +58,7 @@ async def test_fastapi_example_on_cloud_spanner(
 ) -> None:
     path = await cloud_database_factory(())
     module = load_module("cloud_examples_fastapi_app", EXAMPLES / "fastapi" / "app.py")
-    monkeypatch.setenv("DATABASE_PATH", str(path))
-    monkeypatch.setenv("AIOSPANNER_BACKEND", backend)
+    monkeypatch.setenv("DATABASE_URL", f"spanner+aiospanner:///{path}?backend={backend}")
     async with module.app.router.lifespan_context(module.app):
         transport = httpx.ASGITransport(app=module.app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:

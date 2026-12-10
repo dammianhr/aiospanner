@@ -59,7 +59,7 @@ all examples ok
 
 `run.py` makes its own throwaway database, so it does not need `DATABASE_URL` or the tutorial database.
 
-To serve the app with an ASGI server instead, set `DATABASE_PATH` to the path of an existing database, such as `projects/aiospanner-test/instances/aiospanner-test/databases/tutorial`, and start the server on `examples/fastapi/app.py`.
+To serve the app with an ASGI server instead, set `DATABASE_URL` to the URL of an existing database, such as `spanner+aiospanner:///projects/aiospanner-test/instances/aiospanner-test/databases/tutorial`, and start the server on `examples/fastapi/app.py`.
 
 ## Read the settings from the environment
 
@@ -67,7 +67,7 @@ To serve the app with an ASGI server instead, set `DATABASE_PATH` to the path of
 --8<-- "examples/fastapi/app.py:settings"
 ```
 
-`Settings.from_env()` reads the environment once, when the app starts, and raises pydantic's `ValidationError`, a `ValueError`, for a missing `DATABASE_PATH` or an invalid value, so a mistake stops the deploy instead of failing the first request. Each field names its variable in `validation_alias`, which is why the error names it too. The [example's README](https://github.com/dammianhr/aiospanner/tree/main/examples/fastapi) lists every variable.
+`Settings.from_env()` reads the environment once, when the app starts, and raises pydantic's `ValidationError`, a `ValueError`, for a missing `DATABASE_URL` or an invalid value, so a mistake stops the deploy instead of failing the first request. Each field names its variable in `validation_alias`, which is why the error names it too. The [example's README](https://github.com/dammianhr/aiospanner/tree/main/examples/fastapi) lists every variable.
 
 ## Create the engine in the lifespan
 

@@ -49,8 +49,7 @@ The app reads its settings from environment variables when it starts, and refuse
 
 | Variable | Meaning |
 |---|---|
-| `DATABASE_PATH` | Required. Path of an existing database, `projects/<project>/instances/<instance>/databases/<database>`. |
-| `AIOSPANNER_BACKEND` | `native` (default) or `threaded`. |
+| `DATABASE_URL` | Required. The URL of an existing GoogleSQL database, `spanner+aiospanner:///projects/<project>/instances/<instance>/databases/<database>`, the same variable as the [Alembic example](../alembic/README.md). The app reads the path and `?backend=native` (default) or `?backend=threaded` from it. |
 | `SPANNER_EMULATOR_HOST` | Set it to use the emulator; leave it unset to use Cloud Spanner with Application Default Credentials. |
 | `APP_CREATE_SCHEMA` | `true` (default) creates the tables at startup. Use `false` when a migration owns the schema. |
 | `APP_PAGE_SIZE_MAX` | Largest page `GET /items` returns, whatever `limit` asks for. Default `100`. |
@@ -64,11 +63,11 @@ The app is a regular ASGI app. `run.py` creates a database for you; to serve the
 ```bash
 pip install "aiospanner[fastapi]" uvicorn
 export SPANNER_EMULATOR_HOST=localhost:9010
-export DATABASE_PATH=$(python -c 'import asyncio; from aiospanner.testing import create_database; print(asyncio.run(create_database()))')
+export DATABASE_URL=spanner+aiospanner:///$(python -c 'import asyncio; from aiospanner.testing import create_database; print(asyncio.run(create_database()))')
 uvicorn app:app --app-dir examples/fastapi --port 8000
 curl localhost:8000/health
 ```
 
-The server was run this way against the emulator on both backends (`AIOSPANNER_BACKEND=threaded` selects the second): the routes answered and a `SIGTERM` shut the lifespan down cleanly.
+The server was run this way against the emulator on both backends (`DATABASE_URL="...?backend=threaded"` selects the second): the routes answered and a `SIGTERM` shut the lifespan down cleanly.
 
 `run.py` and `tests/docs/test_fastapi_example.py` are the paths the tests cover: the test calls every route and every error code on both backends.

@@ -6,9 +6,9 @@ status codes. The app adds its settings, its tables and its routes: it pages a l
 keyset pagination, and loads rows in bulk with the data API.
 
 Environment:
-    DATABASE_PATH: ``projects/<p>/instances/<i>/databases/<d>``, an existing database.
-        Required.
-    AIOSPANNER_BACKEND: ``native`` (default) or ``threaded``.
+    DATABASE_URL: ``spanner+aiospanner:///projects/<p>/instances/<i>/databases/<d>``, an
+        existing GoogleSQL database. Required. ``?backend=threaded`` selects the thread-pool
+        backend; the default is ``native``.
     SPANNER_EMULATOR_HOST: set it to use the emulator instead of Cloud Spanner.
     APP_CREATE_SCHEMA: ``true`` (default) creates the tables at startup; ``false``
         leaves the schema to a migration.
@@ -29,8 +29,10 @@ from typing import Annotated, Literal, TypeVar
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import BigInteger, String, Uuid, delete, select, update
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -62,8 +64,7 @@ class Settings(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
-    database_path: str = Field(min_length=1, validation_alias="DATABASE_PATH")
-    backend: Literal["native", "threaded"] = Field("native", validation_alias="AIOSPANNER_BACKEND")
+    database_url: str = Field(validation_alias="DATABASE_URL")
     create_schema: bool = Field(True, validation_alias="APP_CREATE_SCHEMA")
     page_size_max: int = Field(100, ge=1, le=10_000, validation_alias="APP_PAGE_SIZE_MAX")
     # Rows of one commit: the batch route writes them atomically.
@@ -72,12 +73,42 @@ class Settings(BaseModel):
         30.0, gt=0, allow_inf_nan=False, validation_alias="APP_TRANSACTION_TIMEOUT"
     )
 
+    @field_validator("database_url")
+    @classmethod
+    def _check_url(cls, value: str) -> str:
+        """Accept a Spanner URL with a database, a known backend and the GoogleSQL dialect."""
+        try:
+            url = make_url(value)
+        except ArgumentError:
+            raise ValueError("must be a database URL: spanner+aiospanner:///projects/...") from None
+        if url.get_backend_name() != "spanner" or not url.database:
+            raise ValueError(f"must be a spanner+aiospanner URL with a database, not {value!r}")
+        if url.query.get("backend", "native") not in {"native", "threaded"}:
+            raise ValueError("backend must be native or threaded")
+        if url.query.get("dialect", "googlesql") != "googlesql":
+            raise ValueError("this example is written for GoogleSQL databases")
+        return value
+
+    @property
+    def database_path(self) -> str:
+        """``projects/<p>/instances/<i>/databases/<d>``, from the URL."""
+        return str(make_url(self.database_url).database)
+
+    @property
+    def backend(self) -> Literal["native", "threaded"]:
+        """``native`` unless the URL says ``?backend=threaded``."""
+        return (
+            "threaded"
+            if make_url(self.database_url).query.get("backend") == "threaded"
+            else "native"
+        )
+
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
         """Read and validate the settings.
 
         Raises:
-            pydantic.ValidationError: A ``ValueError`` if DATABASE_PATH is missing or a
+            pydantic.ValidationError: A ``ValueError`` if DATABASE_URL is missing or a
                 value is invalid. The message names the variable, so the app fails at
                 startup instead of on a request.
         """
