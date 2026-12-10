@@ -21,7 +21,7 @@ def headings_without_anchor(text: str) -> list[str]:
     for line in text.splitlines():
         if line.lstrip().startswith(("```", "~~~")):
             in_fence = not in_fence
-        elif not in_fence and HEADING.match(line) and not re.search(r"\{ #[a-z0-9-]+ \}$", line):
+        elif not in_fence and HEADING.match(line) and not re.search(r"\{ #[a-z0-9_-]+ \}$", line):
             missing.append(line)
     return missing
 
