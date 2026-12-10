@@ -4,6 +4,22 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-10
+
+No change to the library: the package has the same code as 0.2.3.
+
+### Changed
+
+- `CODE_OF_CONDUCT.md` names the email address to report a violation to, and no longer sends reports to the GitHub profile.
+- Documentation fixes found by an audit against the code:
+  - The DB-API page says that `partitioned_non_atomic` runs a DML statement as partitioned DML only when it has no `THEN RETURN`.
+  - The migration recipe for `google-cloud-spanner` says how a transaction tag is passed to `run_in_transaction`.
+  - The schema changes recipe says what `create_all` does for a table that already exists, and that a column or index added later needs its own DDL.
+  - The configuration reference says that `Database.from_path` takes only the name of a backend and that `client_options` goes to `AsyncClient` on the native backend.
+  - The foreign key reference says that any `ON UPDATE` other than `NO ACTION` raises `CompileError` on both dialects.
+  - The troubleshooting table lists only the `SPANNER_EMULATOR_HOST` error that a connection raises.
+- The tests run the pytest suite of the testing tutorial (`docs_src/tutorial/testing`), which the documentation scripts test left out.
+
 ## [0.2.3] - 2026-12-10
 
 No change to the library: the package has the same code as 0.2.2.
@@ -227,7 +243,8 @@ No change to the library: the package has the same code as 0.2.2.
 - Opening a database now raises `ConfigurationError` when `SPANNER_EMULATOR_HOST` would override the configuration: when the variable is set, even to an empty value, and the configuration has no emulator host, or when it is non-empty and differs from the configured `emulator_host`. google-cloud-spanner reads the variable itself and ignores any other host, so `emulator_host=None` still reached the emulator, a different `emulator_host` was silently ignored, and an empty value failed with "Failed to create channel to ''". `DatabaseConfig` treats an empty variable as unset.
 - Change stream queries raise `NotSupportedError`, with the original `OverflowError` as `__cause__`, instead of an `OverflowError` outside the PEP 249 hierarchy: google-cloud-spanner cannot decode their result metadata ([googleapis/google-cloud-python#19127](https://github.com/googleapis/google-cloud-python/issues/19127)).
 
-[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/dammianhr/aiospanner/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/dammianhr/aiospanner/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/dammianhr/aiospanner/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/dammianhr/aiospanner/compare/v0.2.0...v0.2.1
