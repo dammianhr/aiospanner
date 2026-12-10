@@ -30,6 +30,7 @@ def example_on_path() -> Iterator[None]:
     """``env.py`` imports ``models`` from the example directory."""
     sys.path.insert(0, str(EXAMPLE))
     sys.modules.pop("models", None)
+    sys.modules.pop("config", None)
     # env.py configures logging from alembic.ini: put the root logger back afterwards.
     root = logging.getLogger()
     handlers, level = root.handlers[:], root.level
@@ -39,6 +40,7 @@ def example_on_path() -> Iterator[None]:
     finally:
         sys.path.remove(str(EXAMPLE))
         sys.modules.pop("models", None)
+        sys.modules.pop("config", None)
         root.handlers[:] = handlers
         root.setLevel(level)
         logging.getLogger("alembic").setLevel(alembic_level)

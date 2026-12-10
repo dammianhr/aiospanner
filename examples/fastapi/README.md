@@ -45,7 +45,7 @@ SPANNER_EMULATOR_HOST=localhost:9010 python examples/fastapi/run.py
 
 ## Configuration
 
-The app reads its settings from environment variables when it starts, and refuses to start when one is invalid.
+The app reads its settings from environment variables when it starts, and refuses to start when one is invalid. `config.py` holds them: a pydantic `Settings` with one field per variable, which `app.py` imports. It needs no package besides the ones FastAPI installs.
 
 | Variable | Meaning |
 |---|---|

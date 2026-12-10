@@ -37,7 +37,14 @@ def load_app() -> ModuleType:
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    # app.py imports ``config`` from its own directory, and the Alembic example has one too.
+    sys.path.insert(0, str(APP.parent))
+    sys.modules.pop("config", None)
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(APP.parent))
+        sys.modules.pop("config", None)
     return module
 
 

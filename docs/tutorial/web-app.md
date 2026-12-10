@@ -63,11 +63,11 @@ To serve the app with an ASGI server instead, set `DATABASE_URL` to the URL of a
 
 ## Read the settings from the environment
 
-```python title="examples/fastapi/app.py"
---8<-- "examples/fastapi/app.py:settings"
+```python title="examples/fastapi/config.py"
+--8<-- "examples/fastapi/config.py"
 ```
 
-`Settings.from_env()` reads the environment once, when the app starts, and raises pydantic's `ValidationError`, a `ValueError`, for a missing `DATABASE_URL` or an invalid value, so a mistake stops the deploy instead of failing the first request. Each field names its variable in `validation_alias`, which is why the error names it too. The [example's README](https://github.com/dammianhr/aiospanner/tree/main/examples/fastapi) lists every variable.
+`app.py` imports `Settings` from `config.py`. `Settings.from_env()` reads the environment once, when the app starts, and raises pydantic's `ValidationError`, a `ValueError`, for a missing `DATABASE_URL` or an invalid value, so a mistake stops the deploy instead of failing the first request. Each field names its variable in `validation_alias`, which is why the error names it too. The [example's README](https://github.com/dammianhr/aiospanner/tree/main/examples/fastapi) lists every variable.
 
 ## Create the engine in the lifespan
 
