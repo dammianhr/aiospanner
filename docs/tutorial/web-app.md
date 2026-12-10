@@ -8,7 +8,7 @@ This page walks through a small FastAPI app on the aiospanner SQLAlchemy dialect
 
 The app uses [`aiospanner.fastapi`](../advanced/fastapi.md) for the parts every FastAPI app needs: the lifespan, the session dependencies and the error handlers. It adds its own settings, tables and routes. For Starlette, Litestar or another ASGI framework, [Use aiospanner in other async applications](../how-to/async-workloads.md) shows the same pattern without the package. The `fastapi` extra installs FastAPI, which `aiospanner.fastapi` needs.
 
-## Run it
+## Run it { #run-it }
 
 `examples/fastapi/run.py` creates a database on the emulator, calls every route in process with `httpx`, and does it once for each backend. It also calls the error paths and includes 20 concurrent increments of one counter, which must end at exactly 20. From a checkout, with the emulator running as in [First steps](first-steps.md):
 
@@ -61,7 +61,7 @@ all examples ok
 
 To serve the app with an ASGI server instead, set `DATABASE_URL` to the URL of an existing database, such as `spanner+aiospanner:///projects/aiospanner-test/instances/aiospanner-test/databases/tutorial`, and start the server on `examples/fastapi/app.py`.
 
-## Read the settings from the environment
+## Read the settings from the environment { #read-the-settings-from-the-environment }
 
 ```python title="examples/fastapi/config.py"
 --8<-- "examples/fastapi/config.py"
@@ -69,7 +69,7 @@ To serve the app with an ASGI server instead, set `DATABASE_URL` to the URL of a
 
 `app.py` imports `Settings` from `config.py`. `Settings.from_env()` reads the environment once, when the app starts, and raises pydantic's `ValidationError`, a `ValueError`, for a missing `DATABASE_URL` or an invalid value, so a mistake stops the deploy instead of failing the first request. Each field names its variable in `validation_alias`, which is why the error names it too. The [example's README](https://github.com/dammianhr/aiospanner/tree/main/examples/fastapi) lists every variable.
 
-## Create the engine in the lifespan
+## Create the engine in the lifespan { #create-the-engine-in-the-lifespan }
 
 ```python title="examples/fastapi/app.py" hl_lines="5-7 8-10"
 --8<-- "examples/fastapi/app.py:lifespan"
@@ -85,7 +85,7 @@ The app's part is what the package leaves out: it reads its settings, and it cre
 
 Creating the engine in the lifespan keeps its whole life on the server's event loop. aiospanner keeps one Spanner client per event loop, and an asyncio client cannot move between loops.
 
-## Give each request a session
+## Give each request a session { #give-each-request-a-session }
 
 ```python title="examples/fastapi/app.py"
 --8<-- "examples/fastapi/app.py:imports"
@@ -97,7 +97,7 @@ Creating the engine in the lifespan keeps its whole life on the server's event l
 
 `Session`, `Reader`, `Spanner` and `Resources` come from `aiospanner.fastapi`. They are `Annotated` aliases of dependencies, so a route declares `session: Session` to receive a session that the dependency opens for the request and closes when the request is done. `Reader` is a read-only session, `Spanner` the `Database` of the data API and `Resources` everything the lifespan opened. Each `Session` opens a read-write transaction, even in the routes that only read, which is why `GET /items` and `GET /search` take a `Reader`. The app adds only its own dependency, `Config`, for its settings.
 
-## Write the routes
+## Write the routes { #write-the-routes }
 
 ```python title="examples/fastapi/app.py"
 --8<-- "examples/fastapi/app.py:routes"
@@ -105,7 +105,7 @@ Creating the engine in the lifespan keeps its whole life on the server's event l
 
 The routes use the session as in [Insert and query](crud.md): `session.add()` and `session.commit()` to create an item with a UUID key. The client may send its own `id`, so retrying a `POST` that timed out cannot create a second item: the repeat is a conflict.
 
-## Map database errors to status codes
+## Map database errors to status codes { #map-database-errors-to-status-codes }
 
 ```python title="examples/fastapi/app.py"
 --8<-- "examples/fastapi/app.py:errors"
@@ -132,7 +132,7 @@ The limits of the schema are enforced by the database, so the handlers are the o
 
 Only the counter route retries aborts, inside `run_transaction`. A route that commits once answers 503 on the first abort, and the client tries again. That is safe here because the routes are built for it: a `POST /items` with a client `id` repeats as a 409 instead of a second row, and the batch route upserts.
 
-## Page with a keyset
+## Page with a keyset { #page-with-a-keyset }
 
 ```python title="examples/fastapi/app.py" hl_lines="13-19"
 --8<-- "examples/fastapi/app.py:keyset"
@@ -142,7 +142,7 @@ Only the counter route retries aborts, inside `run_transaction`. A route that co
 
 Keyset order is the order of the column you page by. A UUID key gives a stable order that is not meaningful; to list by another column, page by that column and the key together, and back the query with an index on them.
 
-## Load rows in bulk with the data API
+## Load rows in bulk with the data API { #load-rows-in-bulk-with-the-data-api }
 
 ```python title="examples/fastapi/app.py"
 --8<-- "examples/fastapi/app.py:batch"
@@ -158,7 +158,7 @@ The route is built so that a client can repeat it:
 
 The route answers 413 above `APP_BATCH_MAX_ITEMS`. Limit the size of the body in the server or the proxy as well, because the app parses a body before it counts the items.
 
-## Retry read-modify-write work
+## Retry read-modify-write work { #retry-read-modify-write-work }
 
 ```python title="examples/fastapi/app.py" hl_lines="5-12 14"
 --8<-- "examples/fastapi/app.py:counter"
@@ -166,7 +166,7 @@ The route answers 413 above `APP_BATCH_MAX_ITEMS`. Limit the size of the body in
 
 The counter reads its value and writes it back. When requests increment the same counter concurrently, Spanner aborts some of their transactions, so the route does not use the request session: it passes a unit of work to `run_transaction` with the session factory, which runs it again on each abort, until it commits or `APP_TRANSACTION_TIMEOUT` passes. Twenty concurrent increments end at exactly 20. [Transactions and retries](transactions.md) explains the rules for the unit of work.
 
-## Search by vector
+## Search by vector { #search-by-vector }
 
 ```python title="examples/fastapi/app.py" hl_lines="4-5 7-8"
 --8<-- "examples/fastapi/app.py:search"
@@ -174,7 +174,7 @@ The counter reads its value and writes it back. When requests increment the same
 
 `/search` takes the query vector as three repeated `q` parameters, such as `/search?q=1&q=0&q=0&k=2`. `Query(min_length=3, max_length=3)` makes FastAPI reject a vector of another length with a 422 response before it reaches the database, and `Query(ge=1, le=100)` does the same for a `k` outside 1 to 100. The query is the KNN search from [Vector search](vector-search.md); `embedding` is not nullable here, so there is no `NULL` filter.
 
-## Recap
+## Recap { #recap }
 
 - `aiospanner.fastapi` opens the engine and a `Database` over one client in the lifespan, and closes both on shutdown.
 - Give each request its own session through `Session`, and a read-only one through `Reader`, to routes that only read.

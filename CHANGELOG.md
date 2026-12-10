@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-10
+
+No change to the library: the package has the same code as 0.2.5.
+
+### Added
+
+- The tutorial and guides have explicit heading anchors, a `check` box where the dialect does work for you and tooltips for two terms. `CONTRIBUTING.md` describes the documentation style.
+
+### Changed
+
+- The documentation header and tabs use the color of the page instead of a petrol fill, as the FastAPI documentation does, and the header shows the GitHub icon with the latest version, the stars and the forks of the repository.
+- The isotype has a thin ring around it, in `isotype.svg`, `isotype-dark.svg` and `isotype-white.svg`; the favicon does not change. The header shows it in petrol at 29 px.
+- The documentation site shows Release notes as a tab of its own, next to Reference, instead of a page inside About.
+
 ## [0.2.5] - 2026-12-10
 
 No change to the library: the package has the same code as 0.2.4.
@@ -252,7 +266,8 @@ No change to the library: the package has the same code as 0.2.2.
 - Opening a database now raises `ConfigurationError` when `SPANNER_EMULATOR_HOST` would override the configuration: when the variable is set, even to an empty value, and the configuration has no emulator host, or when it is non-empty and differs from the configured `emulator_host`. google-cloud-spanner reads the variable itself and ignores any other host, so `emulator_host=None` still reached the emulator, a different `emulator_host` was silently ignored, and an empty value failed with "Failed to create channel to ''". `DatabaseConfig` treats an empty variable as unset.
 - Change stream queries raise `NotSupportedError`, with the original `OverflowError` as `__cause__`, instead of an `OverflowError` outside the PEP 249 hierarchy: google-cloud-spanner cannot decode their result metadata ([googleapis/google-cloud-python#19127](https://github.com/googleapis/google-cloud-python/issues/19127)).
 
-[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.2.6...HEAD
+[0.2.6]: https://github.com/dammianhr/aiospanner/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/dammianhr/aiospanner/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/dammianhr/aiospanner/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/dammianhr/aiospanner/compare/v0.2.2...v0.2.3
