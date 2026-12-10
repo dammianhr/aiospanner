@@ -8,7 +8,7 @@ aiospanner runs [Alembic](https://alembic.sqlalchemy.org/) migrations on GoogleS
 pip install "aiospanner[alembic]"
 ```
 
-The extra installs `alembic>=1.18,<2`. Nothing else changes: when Alembic is installed, the dialect registers its Alembic implementation (`aiospanner.alembic.SpannerImpl`) as soon as SQLAlchemy resolves the URL. `env.py` needs no import of `aiospanner.alembic`. Import it yourself only to use Alembic's Python API with no engine.
+The extra installs `alembic>=1.18,<2`. The example's `env.py` also imports pydantic (`pip install pydantic`) to check `DATABASE_URL`; the library does not need it. Nothing else changes: when Alembic is installed, the dialect registers its Alembic implementation (`aiospanner.alembic.SpannerImpl`) as soon as SQLAlchemy resolves the URL. `env.py` needs no import of `aiospanner.alembic`. Import it yourself only to use Alembic's Python API with no engine.
 
 ## Set up a project
 

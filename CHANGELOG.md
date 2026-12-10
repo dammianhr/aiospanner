@@ -10,7 +10,7 @@ No change to the library: the package has the same code as 0.2.4.
 
 ### Changed
 
-- The Alembic example checks `DATABASE_URL` with a pydantic `Settings` in `env.py`: a value that is not a Spanner URL stops the command with an error that names the variable. An empty value counts as unset, as before.
+- The Alembic example checks `DATABASE_URL` with a pydantic `Settings` in `env.py`: a value that is not a Spanner URL stops the command with an error that names the variable. An empty value counts as unset, as before. The example now needs pydantic next to Alembic; the `alembic` extra is the same.
 - The FastAPI example reads its settings with a pydantic model (`Settings`, one `validation_alias` per environment variable) instead of three hand-written parsers. It needs no new dependency, since FastAPI already installs pydantic, and a wrong value raises `ValidationError`, a `ValueError` that names the variable. The tutorial describes it. No change to `aiospanner.fastapi`.
 
 ## [0.2.4] - 2026-12-10

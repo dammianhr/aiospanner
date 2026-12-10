@@ -17,7 +17,7 @@ An Alembic project for a Cloud Spanner database, on the aiospanner dialect. It u
 `run.py` creates a database on the emulator for each backend and dialect and drops it at the end.
 
 ```bash
-pip install "aiospanner[alembic]"
+pip install "aiospanner[alembic]" pydantic
 docker compose -f docker/compose.yml up -d
 SPANNER_EMULATOR_HOST=localhost:9010 python examples/alembic/run.py
 ```
