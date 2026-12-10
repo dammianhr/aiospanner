@@ -78,6 +78,10 @@ dev = [
 
 [tool.uv]
 default-groups = ["dev"]
+# Lock the development environment for Python 3.11.5 and later. The releases of soupsieve
+# (docs build) that fix its published advisories need 3.11.5, and the library itself still
+# supports 3.11 through requires-python.
+environments = ["python_full_version >= '3.11.5'"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/aiospanner"]
