@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- The `bindparam()` types of a `text()` statement reach Spanner. SQLAlchemy does not call `setinputsizes` for plain text, so `bindparam("doc", type_=JSON)` was sent as `STRING` and `bindparam("v", type_=Vector(n))` as `ARRAY<FLOAT64>`, and `JSON_TYPE`, `COSINE_DISTANCE` and an `INSERT` into a `FLOAT32` column rejected them. The execution context now declares the typed binds, on both dialects and both backends. A bind with no type, and everything sent through `exec_driver_sql()`, is still inferred from the value.
+
 ## [0.2.7] - 2026-12-10
 
 No change to the library: the package has the same code as 0.2.6.
