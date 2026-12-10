@@ -6,6 +6,7 @@ body:
     attributes:
       value: |
         Test against the Spanner emulator when you can, and never paste credentials or real data.
+        Search the open and closed issues first, and try the latest release: `pip install -U aiospanner`.
         For a security problem, use the private report described in SECURITY.md instead.
   - type: textarea
     id: what
@@ -25,7 +26,23 @@ body:
     id: versions
     attributes:
       label: Versions
-      description: aiospanner, Python, SQLAlchemy and google-cloud-spanner.
+      description: aiospanner, Python, SQLAlchemy and google-cloud-spanner, and Alembic or FastAPI if the problem involves them. `pip list | grep -iE "aiospanner|sqlalchemy|spanner|alembic|fastapi"` prints them.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - SQLAlchemy dialect (Core, ORM, DDL, reflection)
+        - Async DB-API (aiospanner.dbapi)
+        - Data API (Database, mutations, partitioned DML)
+        - Vector search
+        - Alembic migrations
+        - FastAPI integration
+        - pytest plugin and emulator helpers
+        - Documentation
+        - Other
     validations:
       required: true
   - type: dropdown
