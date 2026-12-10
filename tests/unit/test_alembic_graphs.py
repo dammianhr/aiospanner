@@ -1,0 +1,452 @@
+"""Property graphs in Alembic: signatures, operations, rendering and what a graph uses.
+
+The graphs are the grammar forms of ``test_graph_contract.py`` declared with the schema
+objects (``tests/graph_models.py``); ``tests/fixtures/property_graphs.json`` holds what the
+emulator reported for each. Autogenerate itself runs against the emulator in
+``test_alembic_graphs_integration.py``.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import pathlib
+from collections.abc import Callable
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+import sqlalchemy as sa
+
+pytest.importorskip("alembic")
+
+from alembic.autogenerate.render import render_op_text
+from alembic.operations import Operations
+from alembic.runtime.migration import MigrationContext
+from alembic.util import CommandError
+
+from aiospanner.alembic.graphs import (
+    GraphSignatureError,
+    columns_used,
+    declared_signature,
+    explicit_graph,
+    previous_graph,
+    reflected_signature,
+    uses_of,
+)
+from aiospanner.alembic.ops import CreatePropertyGraphOp, DropPropertyGraphOp
+from aiospanner.sqlalchemy import (
+    CreatePropertyGraph,
+    EdgeTable,
+    GraphLabel,
+    NodeReference,
+    NodeTable,
+    Properties,
+    PropertyGraph,
+    SpannerDialect,
+    parse_property_graph,
+)
+from graph_models import declare, define
+
+FIXTURES: dict[str, Any] = json.loads(
+    (pathlib.Path(__file__).parent.parent / "fixtures" / "property_graphs.json").read_text()
+)
+GOOGLESQL = "spanner+aiospanner:///projects/p/instances/i/databases/d"
+POSTGRESQL = GOOGLESQL + "?dialect=postgresql"
+NAMES = sorted(FIXTURES)
+
+
+def reflect(name: str) -> Any:
+    return parse_property_graph(name, FIXTURES[name])
+
+
+def models() -> dict[str, PropertyGraph]:
+    return define(sa.MetaData())
+
+
+def ddl(graph: PropertyGraph, **kw: Any) -> str:
+    return str(CreatePropertyGraph(graph, **kw).compile(dialect=SpannerDialect()))
+
+
+def offline(url: str, run: Callable[[Operations], None]) -> str:
+    buffer = io.StringIO()
+    dialect = sa.engine.url.make_url(url).get_dialect()()
+    context = MigrationContext.configure(
+        dialect=dialect, opts={"as_sql": True, "output_buffer": buffer}
+    )
+    run(Operations(context))
+    return buffer.getvalue()
+
+
+def render(op: Any) -> tuple[str, set[str]]:
+    """What autogenerate writes for an operation, and the imports it asks for."""
+    autogen = SimpleNamespace(imports=set())
+    return render_op_text(autogen, op), set(autogen.imports)  # type: ignore[arg-type]
+
+
+# --- signatures ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_a_declared_graph_has_the_signature_spanner_reports_for_it(name: str) -> None:
+    """Expanded ALL COLUMNS, default keys and default labels are what the emulator returned."""
+    assert declared_signature(models()[name]) == reflected_signature(reflect(name))
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_a_graph_rebuilt_from_reflection_has_the_same_signature(name: str) -> None:
+    metadata = sa.MetaData()
+    declare(metadata)
+    rebuilt = PropertyGraph.from_reflected(reflect(name), metadata)
+    assert declared_signature(rebuilt) == reflected_signature(reflect(name))
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_explicit_graph_means_what_the_declaration_means(name: str) -> None:
+    graph = models()[name]
+    explicit = explicit_graph(graph)
+    assert explicit.name == graph.name
+    assert "ALL COLUMNS" not in ddl(explicit)
+    # Tables by name: rebind them to the tables of a metadata to compare the signatures.
+    metadata = sa.MetaData()
+    declare(metadata)
+    again = PropertyGraph(
+        graph.name,
+        metadata,
+        [_bound(e, metadata) for e in explicit.node_tables],
+        [_bound(e, metadata) for e in explicit.edge_tables],
+    )
+    assert declared_signature(again) == declared_signature(graph)
+
+
+def _bound(element: Any, metadata: sa.MetaData) -> Any:
+    return element._replace_table(metadata.tables[element.table_name])
+
+
+def test_the_explicit_graph_spells_everything_out_and_keeps_aliases_and_options() -> None:
+    graph = models()["g_alias"]
+    text = ddl(explicit_graph(graph))
+    assert "Person AS P KEY (id) LABEL Human PROPERTIES (name, age)" in text
+    assert "Account AS A KEY (id) LABEL A PROPERTIES (id, nick, blocked)" in text
+    assert (
+        "SOURCE KEY (id) REFERENCES P (id) DESTINATION KEY (account_id) REFERENCES A (id)" in text
+    )
+    options = ddl(explicit_graph(models()["g_opts"]))
+    assert options.endswith(
+        "OPTIONS (validate_element_key_uniqueness = true, allow_view_with_volatile_column = false)"
+    )
+
+
+def test_a_node_reference_without_node_columns_gets_the_key_of_the_node() -> None:
+    text = ddl(explicit_graph(models()["g_nonodecols"]))
+    assert "SOURCE KEY (id) REFERENCES Person (id)" in text
+    assert "DESTINATION KEY (account_id) REFERENCES Account (id)" in text
+
+
+def test_the_signature_ignores_case_spelling_and_order() -> None:
+    metadata = sa.MetaData()
+    tables = declare(metadata)
+    person = tables["Person"]
+    one = PropertyGraph("one", metadata, [NodeTable(person, labels=[GraphLabel("Person")])])
+    two = PropertyGraph(
+        "TWO",
+        metadata,
+        [
+            NodeTable(
+                person,
+                labels=[
+                    GraphLabel("PERSON", Properties("props", "kind", "age", "name", "id")),
+                ],
+            )
+        ],
+    )
+    assert declared_signature(one) == declared_signature(two)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "a column added to an ALL COLUMNS table",
+        "another label",
+        "another key",
+        "another property expression",
+        "a dropped property",
+        "another dynamic label",
+        "another node an edge connects",
+    ],
+)
+def test_a_changed_graph_has_another_signature(change: str) -> None:
+    metadata = sa.MetaData()
+    tables = declare(metadata)
+    person, account, owns = tables["Person"], tables["Account"], tables["PersonOwnAccount"]
+    base = reflected_signature(reflect("g_min"))
+    edge = EdgeTable(
+        owns,
+        key=["id", "account_id"],
+        source=NodeReference("Person", ["id"], ["id"]),
+        destination=NodeReference("Account", ["account_id"], ["id"]),
+    )
+    nodes = [NodeTable(person), NodeTable(account)]
+    if change == "a column added to an ALL COLUMNS table":
+        person.append_column(sa.Column("extra", sa.String(10)))
+    elif change == "another label":
+        nodes[0] = NodeTable(person, labels=[GraphLabel("Human")])
+    elif change == "another key":
+        nodes[0] = NodeTable(person, key=["name"])
+    elif change == "another property expression":
+        nodes[0] = NodeTable(person, properties=Properties("id", name=person.c.age + 1))
+    elif change == "a dropped property":
+        nodes[0] = NodeTable(person, properties=Properties("id"))
+    elif change == "another dynamic label":
+        nodes[0] = NodeTable(person, dynamic_label="kind")
+    elif change == "another node an edge connects":
+        edge = EdgeTable(
+            owns,
+            key=["id", "account_id"],
+            source=NodeReference("Account", ["id"], ["id"]),
+            destination=NodeReference("Account", ["account_id"], ["id"]),
+        )
+    graph = PropertyGraph("g_min", metadata, nodes, [edge])
+    assert declared_signature(graph) != base
+
+
+def test_a_graph_over_a_table_that_is_not_in_the_metadata_cannot_be_compared() -> None:
+    metadata = sa.MetaData()
+    graph = PropertyGraph("g", metadata, [NodeTable("Missing")])
+    with pytest.raises(GraphSignatureError, match="Missing"):
+        declared_signature(graph)
+
+
+# --- what a graph uses ----------------------------------------------------------------------
+
+
+def test_the_columns_a_graph_uses() -> None:
+    g_min = reflect("g_min")
+    assert columns_used(g_min, "person") == {"id", "name", "age", "kind", "props"}
+    assert columns_used(g_min, "PersonOwnAccount") == {"id", "account_id", "since"}
+    assert columns_used(g_min, "Transfer") is None
+
+
+def test_a_column_left_out_is_not_used_and_an_alias_still_finds_its_node() -> None:
+    used = columns_used(reflect("g_alias"), "Account")
+    assert used == {"id", "nick", "blocked"}  # create_time was left out; edges refer to "A"
+
+
+def test_the_columns_of_an_expression_and_of_dynamic_columns_are_used() -> None:
+    # Function names count too: the search is by name and errs on the side of "used".
+    assert columns_used(reflect("g_expr"), "Person") >= {"id", "name", "age"}  # type: ignore[operator]
+    assert columns_used(reflect("g_dyn"), "Person") >= {"id", "kind", "props"}  # type: ignore[operator]
+
+
+def test_no_properties_still_uses_the_key() -> None:
+    assert columns_used(reflect("g_noprops"), "Person") == {"id"}
+
+
+def test_uses_of_lists_the_graphs_in_order() -> None:
+    graphs = [reflect(name) for name in ("g_min", "g_alias", "g_noprops")]
+    assert uses_of(graphs, "Person") == ["g_min", "g_alias", "g_noprops"]
+    assert uses_of(graphs, "Person", "age") == ["g_min", "g_alias"]
+    assert uses_of(graphs, "Account", "create_time") == ["g_min"]
+    assert uses_of(graphs, "Transfer") == []
+
+
+# --- operations -----------------------------------------------------------------------------
+
+
+def create_in_a_migration(op: Operations, **kw: Any) -> None:
+    op.create_property_graph(  # type: ignore[attr-defined]
+        "FinGraph",
+        node_tables=[
+            NodeTable("Person", key=["id"], labels=[GraphLabel("Person", Properties("id"))]),
+            NodeTable("Account", key=["id"], labels=[GraphLabel("Account", Properties("id"))]),
+        ],
+        edge_tables=[
+            EdgeTable(
+                "PersonOwnAccount",
+                key=["id", "account_id"],
+                source=NodeReference("Person", ["id"], ["id"]),
+                destination=NodeReference("Account", ["account_id"], ["id"]),
+                labels=[GraphLabel("Owns", Properties("since"))],
+            )
+        ],
+        **kw,
+    )
+
+
+def test_create_property_graph_writes_the_ddl() -> None:
+    sql = offline(GOOGLESQL, create_in_a_migration)
+    assert sql.startswith(
+        "CREATE PROPERTY GRAPH FinGraph NODE TABLES (Person KEY (id) LABEL Person"
+    )
+    assert "EDGE TABLES (PersonOwnAccount KEY (id, account_id) SOURCE KEY (id)" in sql
+    assert sql.rstrip().endswith(";")
+
+
+def test_create_or_replace_and_if_not_exists() -> None:
+    replaced = offline(GOOGLESQL, lambda op: create_in_a_migration(op, or_replace=True))
+    assert replaced.startswith("CREATE OR REPLACE PROPERTY GRAPH FinGraph")
+    guarded = offline(GOOGLESQL, lambda op: create_in_a_migration(op, if_not_exists=True))
+    assert guarded.startswith("CREATE PROPERTY GRAPH IF NOT EXISTS FinGraph")
+    with pytest.raises(CommandError, match="cannot be used together"):
+        offline(
+            GOOGLESQL, lambda op: create_in_a_migration(op, or_replace=True, if_not_exists=True)
+        )
+
+
+def test_graph_options_are_passed_on() -> None:
+    sql = offline(
+        GOOGLESQL, lambda op: create_in_a_migration(op, validate_element_key_uniqueness=False)
+    )
+    assert "OPTIONS (validate_element_key_uniqueness = false)" in sql
+
+
+def test_drop_property_graph() -> None:
+    assert offline(GOOGLESQL, lambda op: op.drop_property_graph("FinGraph")).startswith(  # type: ignore[attr-defined]
+        "DROP PROPERTY GRAPH FinGraph"
+    )
+    guarded = offline(GOOGLESQL, lambda op: op.drop_property_graph("g", if_exists=True))  # type: ignore[attr-defined]
+    assert guarded.startswith("DROP PROPERTY GRAPH IF EXISTS g")
+
+
+def test_the_operations_refuse_a_postgresql_database() -> None:
+    with pytest.raises(CommandError, match="not available in PostgreSQL"):
+        offline(POSTGRESQL, create_in_a_migration)
+    with pytest.raises(CommandError, match="not available in PostgreSQL"):
+        offline(POSTGRESQL, lambda op: op.drop_property_graph("g"))  # type: ignore[attr-defined]
+
+
+def test_the_reverse_of_a_create_is_a_drop_and_of_a_drop_a_create() -> None:
+    graph = explicit_graph(models()["g_min"])
+    created = CreatePropertyGraphOp(graph)
+    dropped = created.reverse()
+    assert isinstance(dropped, DropPropertyGraphOp)
+    assert dropped.name == "g_min"
+    assert isinstance(dropped.reverse(), CreatePropertyGraphOp)
+    assert dropped.reverse().graph is graph  # type: ignore[attr-defined]
+
+
+def test_the_reverse_of_a_replace_replaces_with_the_previous_graph() -> None:
+    new, old = explicit_graph(models()["g_min"]), explicit_graph(models()["g_alias"])
+    replace = CreatePropertyGraphOp(new, or_replace=True, previous=old)
+    back = replace.reverse()
+    assert isinstance(back, CreatePropertyGraphOp)
+    assert back.or_replace
+    assert back.graph is old
+    assert back.previous is new
+
+
+def test_what_cannot_be_reversed_says_so() -> None:
+    with pytest.raises(ValueError, match="definition it replaces"):
+        CreatePropertyGraphOp(explicit_graph(models()["g_min"]), or_replace=True).reverse()
+    with pytest.raises(ValueError, match="write the downgrade by hand"):
+        DropPropertyGraphOp("g").reverse()
+
+
+def test_the_diff_tuples_of_compare_metadata() -> None:
+    graph = explicit_graph(models()["g_min"])
+    assert CreatePropertyGraphOp(graph).to_diff_tuple() == ("add_property_graph", graph)
+    assert CreatePropertyGraphOp(graph, or_replace=True).to_diff_tuple()[0] == (
+        "replace_property_graph"
+    )
+    assert DropPropertyGraphOp("g").to_diff_tuple() == ("remove_property_graph", "g")
+
+
+def test_a_graph_that_cannot_be_rebuilt_has_no_previous_definition() -> None:
+    reflected = reflect("g_alias")
+    for node in reflected["node_tables"]:
+        node["labels"] = ["Z" + node["table"]]
+    for edge in reflected["edge_tables"]:
+        edge["source"]["node"], edge["destination"]["node"] = "X", "Y"
+    assert previous_graph(reflected) is None
+    assert previous_graph(reflect("g_alias")) is not None
+
+
+# --- rendering ------------------------------------------------------------------------------
+
+
+def run_rendered(text: str, imports: set[str]) -> PropertyGraph:
+    """Run rendered code with a recording ``op``: what a migration file would do."""
+    recorded: list[PropertyGraph] = []
+
+    class Op:
+        def create_property_graph(self, name: str, **kw: Any) -> None:
+            recorded.append(PropertyGraph(name, sa.MetaData(), **_split(kw)))
+
+    scope: dict[str, Any] = {"op": Op(), "sa": sa}
+    for line in sorted(imports):
+        exec(line, scope)
+    exec(text, scope)
+    return recorded[0]
+
+
+def _split(kw: dict[str, Any]) -> dict[str, Any]:
+    kw = dict(kw)
+    return {
+        "node_tables": kw.pop("node_tables"),
+        "edge_tables": kw.pop("edge_tables", []),
+        **{k: v for k, v in kw.items() if k not in {"or_replace", "if_not_exists"}},
+    }
+
+
+@pytest.mark.parametrize("name", [*NAMES, "g_opts"])
+def test_a_rendered_create_is_the_graph_again(name: str) -> None:
+    graph = explicit_graph(models()[name])
+    text, imports = render(CreatePropertyGraphOp(graph))
+    assert text.startswith(f"op.create_property_graph(\n    {graph.name!r},")
+    assert all(line.startswith("from aiospanner.sqlalchemy import ") for line in imports)
+    again = run_rendered(text, imports)
+    assert ddl(again) == ddl(graph)
+
+
+def test_a_rendered_replace_says_so() -> None:
+    graph = explicit_graph(models()["g_min"])
+    text, _ = render(CreatePropertyGraphOp(graph, or_replace=True, previous=graph))
+    assert "    or_replace=True," in text
+    guarded, _ = render(CreatePropertyGraphOp(graph, if_not_exists=True))
+    assert "    if_not_exists=True," in guarded
+
+
+def test_a_rendered_drop() -> None:
+    assert render(DropPropertyGraphOp("FinGraph"))[0] == "op.drop_property_graph('FinGraph')"
+    assert (
+        render(DropPropertyGraphOp("g", if_exists=True))[0]
+        == "op.drop_property_graph('g', if_exists=True)"
+    )
+
+
+def test_the_rendered_code_names_what_it_imports_and_writes_expressions_as_columns() -> None:
+    text, imports = render(CreatePropertyGraphOp(explicit_graph(models()["g_expr"])))
+    assert "sa.literal_column(" in text
+    assert "next_age=sa.literal_column('age + 1')" in text
+    assert "from aiospanner.sqlalchemy import Properties" in imports
+    edges, edge_imports = render(CreatePropertyGraphOp(explicit_graph(models()["g_min"])))
+    assert {
+        "from aiospanner.sqlalchemy import EdgeTable",
+        "from aiospanner.sqlalchemy import NodeReference",
+    } <= edge_imports
+    assert "edge_tables=[" in edges
+
+
+def test_a_property_named_like_no_python_identifier_is_rendered_in_a_dict() -> None:
+    metadata = sa.MetaData()
+    person = declare(metadata)["Person"]
+    graph = PropertyGraph(
+        "g",
+        metadata,
+        [NodeTable(person, properties=Properties("id", **{"my prop": person.c.age + 1}))],
+    )
+    text, _ = render(CreatePropertyGraphOp(explicit_graph(graph)))
+    assert "**{'my prop': sa.literal_column('age + 1')}" in text
+    again = run_rendered(
+        text, {"from aiospanner.sqlalchemy import NodeTable, GraphLabel, Properties"}
+    )
+    assert "age + 1 AS `my prop`" in ddl(again)
+
+
+def test_a_graph_that_leaves_properties_implicit_is_not_rendered() -> None:
+    graph = PropertyGraph("g", sa.MetaData(), [NodeTable("Person", labels=[GraphLabel("Person")])])
+    with pytest.raises(CommandError, match="must name its properties"):
+        render(CreatePropertyGraphOp(graph))
+    bare = PropertyGraph("g", sa.MetaData(), [NodeTable("Person", properties=Properties("id"))])
+    with pytest.raises(CommandError, match="records labels"):
+        render(CreatePropertyGraphOp(bare))

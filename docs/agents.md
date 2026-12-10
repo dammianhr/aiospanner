@@ -64,7 +64,7 @@ Both are generated from these pages when the site is built.
 13. **`batch_write` can apply a group twice.** Use `insert_or_update` or `replace` in it, never `insert`.
 14. **Partitioned DML must be idempotent.** It can apply the statement to a row more than once.
 15. **Write GQL with `gql()`, never with `text()`.** SQLAlchemy reads the colons of `(:Person)` and `-[:Owns]->` as bind parameters. `gql()` takes `@name` parameters and escapes the rest; `graph_table()` puts a graph query in a `FROM` clause; `quote_identifier()` quotes a label or graph name chosen at run time. Return nodes and edges with `SAFE_TO_JSON`. [Graph queries](tutorial/graph-queries.md)
-16. **Declare graphs with `PropertyGraph`, and drop them before their tables.** `metadata.drop_all()` does; a lone `table.drop()`, `RENAME` or `DROP COLUMN` of something a graph uses is rejected by Cloud Spanner and aborts the emulator. [Graph schema](tutorial/graph-schema.md)
+16. **Declare graphs with `PropertyGraph`, and drop them before their tables.** `metadata.drop_all()` does; a lone `table.drop()`, `RENAME` or `DROP COLUMN` of something a graph uses is rejected by Cloud Spanner and aborts the emulator. [Graph schema](tutorial/graph-schema.md); in a migration `op.drop_property_graph()` goes before the table operation, and the guards of `op.drop_table`, `op.drop_column` and `op.alter_column` refuse the rest. [Alembic](advanced/alembic.md#property-graphs)
 
 ## Errors and what they mean
 

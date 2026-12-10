@@ -86,3 +86,11 @@ The dialect methods are on `SpannerDialect` and are called inside `run_sync`: `s
 ::: aiospanner.sqlalchemy.graph_reflection.ReflectedProperty
 
 ::: aiospanner.sqlalchemy.graph_reflection.NoSuchPropertyGraphError
+
+## Alembic { #alembic }
+
+The operations are registered when `aiospanner.alembic` is imported; the dialect does it. See [Property graphs](../advanced/alembic.md#property-graphs).
+
+::: aiospanner.alembic.ops.CreatePropertyGraphOp
+
+::: aiospanner.alembic.ops.DropPropertyGraphOp

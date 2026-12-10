@@ -35,6 +35,7 @@ from sqlalchemy.schema import DefaultClause, PrimaryKeyConstraint
 from sqlalchemy.sql.compiler import DDLCompiler
 
 from aiospanner.alembic.autogenerate import is_vector_index
+from aiospanner.alembic.graphs import uses_of
 from aiospanner.sqlalchemy.postgresql import SpannerPGDialect
 
 __all__ = ["SpannerImpl"]
@@ -254,8 +255,11 @@ class SpannerImpl(DefaultImpl):
             alembic.util.CommandError: To rename a column, set a comment or touch a computed or
                 identity definition, which Spanner cannot do. Also when a change of type lacks
                 ``existing_nullable``, and on GoogleSQL when a change of nullability lacks
-                ``existing_type``: the statement restates them.
+                ``existing_type``: the statement restates them. And when a property graph
+                uses the column and its type changes.
         """
+        if type_ is not None:
+            self._refuse_if_a_graph_uses(table_name, column_name, "change the type of")
         if name is not None:
             raise CommandError(
                 f"Spanner cannot rename column {table_name}.{column_name}: add a column, copy "
@@ -322,6 +326,45 @@ class SpannerImpl(DefaultImpl):
             self._exec(
                 base.ColumnDefault(table_name, column_name, server_default, **default_common)
             )
+
+    def _refuse_if_a_graph_uses(
+        self, table_name: str, column_name: str | None, action: str
+    ) -> None:
+        """Raise before any DDL when a property graph uses the table or column.
+
+        Spanner rejects the statement, and the emulator aborts. The graphs are read from the
+        database, so offline mode (``--sql``) cannot check, and a PostgreSQL-dialect database
+        has none.
+        """
+        if self.as_sql or self._is_postgresql:
+            return
+        graphs = cast(Any, self.dialect).get_property_graphs(self.connection)
+        names = uses_of(graphs, table_name, column_name)
+        if names:
+            what = table_name if column_name is None else f"{table_name}.{column_name}"
+            listed = ", ".join(repr(name) for name in names)
+            drops = "; ".join(f"op.drop_property_graph({name!r})" for name in names)
+            raise CommandError(
+                f"cannot {action} {what}: the property graph {listed} uses it. Drop the graph "
+                f"first ({drops}) and create it again afterwards; autogenerate does both"
+            )
+
+    def drop_column(
+        self, table_name: str, column: Any, *, schema: str | None = None, **kw: Any
+    ) -> None:
+        """Drop a column, unless a property graph uses it.
+
+        Args:
+            table_name: The table.
+            column: The column to drop.
+            schema: The schema of the table.
+            **kw: Options Alembic passes.
+
+        Raises:
+            alembic.util.CommandError: If a property graph uses the column.
+        """
+        self._refuse_if_a_graph_uses(table_name, column.name, "drop")
+        super().drop_column(table_name, column, schema=schema, **kw)
 
     def _restore_default(
         self, table_name: str, column_name: str, default: Any, common: dict[str, Any]
@@ -503,7 +546,11 @@ class SpannerImpl(DefaultImpl):
         Args:
             table: The table to drop.
             **kw: Options of the drop, such as ``if_exists``.
+
+        Raises:
+            alembic.util.CommandError: If a property graph uses the table.
         """
+        self._refuse_if_a_graph_uses(table.name, None, "drop the table")
         if not self.as_sql:
             try:
                 inspector = inspect(self.connection)

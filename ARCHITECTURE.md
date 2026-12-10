@@ -58,7 +58,9 @@ Where to look for what:
 | Reflection over `INFORMATION_SCHEMA` | `src/aiospanner/sqlalchemy/reflection.py` |
 | Retrying a SQLAlchemy unit of work | `src/aiospanner/sqlalchemy/retry.py` |
 | Alembic: the `spanner` DDL implementation, version table and column alterations | `src/aiospanner/alembic/impl.py` |
-| Alembic autogenerate: vector index comparison | `src/aiospanner/alembic/autogenerate.py` |
+| Alembic autogenerate: vector index comparison and the property graph comparator | `src/aiospanner/alembic/autogenerate.py` |
+| Alembic `create_property_graph` and `drop_property_graph`, and how autogenerate renders them | `src/aiospanner/alembic/ops.py` |
+| Graph signatures (declared and reflected graphs reduced to what Spanner reports), the explicit snapshot a migration records, and what a graph uses | `src/aiospanner/alembic/graphs.py` |
 | FastAPI: the lifespan that opens the `Database` and the engine over one client | `src/aiospanner/fastapi/lifespan.py` |
 | FastAPI: session, reader and data API dependencies | `src/aiospanner/fastapi/dependencies.py` |
 | FastAPI: the error to HTTP status mapping and its handlers | `src/aiospanner/fastapi/errors.py` |

@@ -1,0 +1,511 @@
+"""Comparing the property graphs of the metadata with the database's, for Alembic.
+
+Spanner reports a graph in a different shape than it is declared: ``ALL COLUMNS`` is
+expanded, a default key is the primary key, an alias is gone (ADR-0006). Both sides
+are therefore reduced to one *signature*: for every element its table, key, labels,
+properties with their expressions, dynamic columns and the nodes an edge connects,
+in a stable order and with the case of names ignored. Two graphs with the same
+signature mean the same thing to Spanner, whatever they were written like.
+
+The signature of a declared graph also feeds :func:`explicit_graph`, the snapshot a
+migration records: every label and property spelled out, so a column added to a
+table later does not change what the migration did.
+
+This module imports nothing of Alembic, so the guards of
+:class:`~aiospanner.alembic.impl.SpannerImpl` can use it.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import keyword
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
+
+from sqlalchemy import MetaData, Table, exc
+from sqlalchemy.sql import literal_column
+
+from aiospanner.sqlalchemy.graph_reflection import ReflectedElement, ReflectedPropertyGraph
+from aiospanner.sqlalchemy.property_graph import (
+    AllColumns,
+    DefaultLabel,
+    EdgeTable,
+    GraphLabel,
+    NodeReference,
+    NodeTable,
+    NoProperties,
+    Properties,
+    PropertyGraph,
+)
+
+__all__ = [
+    "GraphSignatureError",
+    "columns_used",
+    "declared_signature",
+    "explicit_graph",
+    "previous_graph",
+    "python_name",
+    "reflected_signature",
+    "tables_used",
+    "uses_of",
+]
+
+_LITERAL = re.compile(r"'(?:[^'\\]|\\.|'')*'")
+_TOKEN = re.compile(r"`([^`]+)`|([A-Za-z_][A-Za-z0-9_]*)")
+
+
+class GraphSignatureError(Exception):
+    """A declared graph cannot be compared: a table it reads is not in its metadata."""
+
+
+@dataclasses.dataclass(frozen=True)
+class ElementSignature:
+    """One node or edge table, in the form Spanner reports.
+
+    ``labels`` are ``(label, ((property, expression), ...))`` pairs; the properties of a
+    label are those of this element. ``name`` is the element name (its alias or table);
+    Spanner does not report it, so it is meaningful only for a declared graph.
+    """
+
+    kind: str
+    table: str
+    name: str
+    key: tuple[str, ...]
+    labels: tuple[tuple[str, tuple[tuple[str, str], ...]], ...]
+    dynamic_label: str | None
+    dynamic_properties: str | None
+    source: tuple[str, tuple[str, ...], tuple[str, ...]] | None
+    destination: tuple[str, tuple[str, ...], tuple[str, ...]] | None
+
+    @property
+    def properties(self) -> dict[str, str]:
+        """Every property of the element and its expression."""
+        return {name: expression for _, props in self.labels for name, expression in props}
+
+    def comparable(self) -> tuple[Any, ...]:
+        """The element reduced to what two descriptions must agree on."""
+        return (
+            self.kind,
+            self.table.lower(),
+            tuple(k.lower() for k in self.key),
+            tuple(sorted(label.lower() for label, _ in self.labels)),
+            tuple(sorted((n.lower(), _expression(e)) for n, e in self.properties.items())),
+            _lower(self.dynamic_label),
+            _lower(self.dynamic_properties),
+            _reference(self.source),
+            _reference(self.destination),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class GraphSignature:
+    """A graph: its elements and, per label, the properties the label exposes."""
+
+    name: str
+    elements: tuple[ElementSignature, ...]
+
+    @property
+    def labels(self) -> dict[str, tuple[str, ...]]:
+        """Label to the sorted names of its properties, over every element."""
+        found: dict[str, set[str]] = {}
+        for element in self.elements:
+            for label, props in element.labels:
+                found.setdefault(label.lower(), set()).update(n.lower() for n, _ in props)
+        return {label: tuple(sorted(names)) for label, names in sorted(found.items())}
+
+    def comparable(self) -> tuple[Any, ...]:
+        """The graph reduced to what two descriptions must agree on."""
+        return (
+            tuple(sorted(e.comparable() for e in self.elements)),
+            tuple(self.labels.items()),
+        )
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, GraphSignature) and self.comparable() == other.comparable()
+
+    def __hash__(self) -> int:
+        return hash(self.comparable())
+
+
+def _lower(value: str | None) -> str | None:
+    return None if value is None else value.lower()
+
+
+def _reference(
+    value: tuple[str, tuple[str, ...], tuple[str, ...]] | None,
+) -> tuple[Any, ...] | None:
+    if value is None:
+        return None
+    node, edge_columns, node_columns = value
+    return (
+        node.lower(),
+        tuple(c.lower() for c in edge_columns),
+        tuple(c.lower() for c in node_columns),
+    )
+
+
+def _expression(text: str) -> str:
+    """An expression reduced for comparison.
+
+    Spanner returns an expression as written: only the case of keywords and functions
+    and the spacing can differ from what SQLAlchemy renders. String literals are kept
+    as they are, the rest is lower-cased and loses its spaces and backticks.
+    """
+    parts: list[str] = []
+    position = 0
+    for literal in _LITERAL.finditer(text):
+        parts.append(_squeeze(text[position : literal.start()]))
+        parts.append(literal.group())
+        position = literal.end()
+    parts.append(_squeeze(text[position:]))
+    value = "".join(parts)
+    while value.startswith("(") and value.endswith(")") and _encloses(value):
+        value = value[1:-1]
+    return value
+
+
+def _squeeze(text: str) -> str:
+    return re.sub(r"\s+", "", text.replace("`", "")).lower()
+
+
+def _encloses(value: str) -> bool:
+    """Whether the first parenthesis closes at the end: ``(a + b)`` and not ``(a) + (b)``."""
+    depth = 0
+    for index, char in enumerate(value):
+        depth += (char == "(") - (char == ")")
+        if depth == 0 and index < len(value) - 1:
+            return False
+    return True
+
+
+# --- the signature of a graph as Spanner reports it ------------------------------------
+
+
+def reflected_signature(reflected: ReflectedPropertyGraph) -> GraphSignature:
+    """The signature of a graph as ``get_property_graph()`` reflected it.
+
+    Args:
+        reflected: A reflected graph.
+
+    Returns:
+        Its signature.
+    """
+    by_label = {label["name"]: label["properties"] for label in reflected["labels"]}
+    return GraphSignature(
+        reflected["name"],
+        tuple(
+            _reflected_element(element, by_label)
+            for element in (*reflected["node_tables"], *reflected["edge_tables"])
+        ),
+    )
+
+
+def _reflected_element(
+    element: ReflectedElement, by_label: Mapping[str, Sequence[str]]
+) -> ElementSignature:
+    expressions = {p["name"]: p["expression"] for p in element["properties"]}
+    labels = tuple(
+        (
+            label,
+            tuple(
+                (name, expressions.get(name, name))
+                for name in by_label.get(label, ())
+                if name in expressions
+            ),
+        )
+        for label in element["labels"]
+    )
+    source = element.get("source")
+    destination = element.get("destination")
+    return ElementSignature(
+        kind=element["kind"],
+        table=element["table"],
+        name=element["table"],
+        key=tuple(element["key"]),
+        labels=labels,
+        dynamic_label=element["dynamic_label"],
+        dynamic_properties=element["dynamic_properties"],
+        source=None
+        if source is None
+        else (source["node"], tuple(source["edge_columns"]), tuple(source["node_columns"])),
+        destination=None
+        if destination is None
+        else (
+            destination["node"],
+            tuple(destination["edge_columns"]),
+            tuple(destination["node_columns"]),
+        ),
+    )
+
+
+# --- the signature of a declared graph -------------------------------------------------
+
+
+def declared_signature(graph: PropertyGraph) -> GraphSignature:
+    """The signature a declared graph will have once Spanner has created it.
+
+    Args:
+        graph: A graph of the metadata.
+
+    Returns:
+        Its signature, with ``ALL COLUMNS`` expanded and the keys filled in.
+
+    Raises:
+        GraphSignatureError: If a table of the graph is not in its metadata, so its
+            columns and key cannot be known.
+    """
+    tables = {element.name: _table(graph, element) for element in graph.elements}
+    keys = {
+        element.name: tuple(element.key or (c.name for c in tables[element.name].primary_key))
+        for element in graph.elements
+    }
+
+    def reference(value: NodeReference) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
+        node_columns = value.node_columns if value.node_columns is not None else keys[value.node]
+        return value.node, value.edge_columns, tuple(node_columns)
+
+    elements = []
+    for element in graph.elements:
+        table = tables[element.name]
+        source = destination = None
+        if isinstance(element, EdgeTable):
+            source, destination = reference(element.source), reference(element.destination)
+        elements.append(
+            ElementSignature(
+                kind=element.kind,
+                table=element.table_name,
+                name=element.name,
+                key=keys[element.name],
+                labels=tuple(_declared_labels(element, table)),
+                dynamic_label=element.dynamic_label,
+                dynamic_properties=element.dynamic_properties,
+                source=source,
+                destination=destination,
+            )
+        )
+    return GraphSignature(graph.name, tuple(elements))
+
+
+def _table(graph: PropertyGraph, element: NodeTable | EdgeTable) -> Table:
+    table = element.table
+    if table is None:
+        table = graph.metadata.tables.get(element.table_name)
+    if table is None:
+        raise GraphSignatureError(
+            f"the property graph {graph.name!r} reads the table {element.table_name!r}, "
+            "which is not in its MetaData: its columns cannot be compared"
+        )
+    return table
+
+
+def _declared_labels(
+    element: NodeTable | EdgeTable, table: Table
+) -> list[tuple[str, tuple[tuple[str, str], ...]]]:
+    labels = list(element.labels)
+    if not labels:
+        labels = [
+            DefaultLabel(element.properties if element.properties is not None else AllColumns())
+        ]
+    found = []
+    for label in labels:
+        name = label.name if isinstance(label, GraphLabel) else element.name
+        found.append((name, tuple(_declared_properties(label.properties, table))))
+    return found
+
+
+def _declared_properties(
+    clause: AllColumns | NoProperties | Properties, table: Table
+) -> list[tuple[str, str]]:
+    if isinstance(clause, NoProperties):
+        return []
+    if isinstance(clause, AllColumns):
+        left_out = {name.lower() for name in clause.except_}
+        return [(c.name, c.name) for c in table.columns if c.name.lower() not in left_out]
+    properties = [(name, name) for name in clause.columns]
+    for name, expression in clause.expressions:
+        properties.append((name, _render(expression)))
+    return properties
+
+
+def _render(expression: Any) -> str:
+    from aiospanner.sqlalchemy import SpannerDialect
+
+    return str(
+        expression.compile(
+            dialect=SpannerDialect(), compile_kwargs={"literal_binds": True, "include_table": False}
+        )
+    )
+
+
+# --- what a migration records ---------------------------------------------------------------
+
+
+def explicit_graph(graph: PropertyGraph) -> PropertyGraph:
+    """A copy of a declared graph with nothing implicit, in a ``MetaData`` of its own.
+
+    Keys, node columns, labels and properties are spelled out and tables are named, so
+    the copy means what the declaration means *now*, whatever the tables gain later.
+    Aliases and options are kept.
+
+    Args:
+        graph: A graph of the metadata.
+
+    Returns:
+        The explicit copy.
+
+    Raises:
+        GraphSignatureError: If a table of the graph is not in its metadata.
+    """
+    signature = declared_signature(graph)
+    nodes: list[NodeTable] = []
+    edges: list[EdgeTable] = []
+    for element in signature.elements:
+        common: dict[str, Any] = {
+            "key": list(element.key),
+            "alias": None if element.name == element.table else element.name,
+            "labels": [_explicit_label(label, props) for label, props in element.labels],
+            "dynamic_label": element.dynamic_label,
+            "dynamic_properties": element.dynamic_properties,
+        }
+        if element.kind == "NODE":
+            nodes.append(NodeTable(element.table, **common))
+        else:
+            if element.source is None or element.destination is None:  # pragma: no cover
+                raise GraphSignatureError(f"the edge {element.name!r} has no source or destination")
+            edges.append(
+                EdgeTable(
+                    element.table,
+                    source=NodeReference(*element.source),
+                    destination=NodeReference(*element.destination),
+                    **common,
+                )
+            )
+    return PropertyGraph(
+        graph.name,
+        MetaData(),
+        nodes,
+        edges,
+        validate_element_key_uniqueness=graph.validate_element_key_uniqueness,
+        allow_view_with_volatile_column=graph.allow_view_with_volatile_column,
+    )
+
+
+def _explicit_label(label: str, properties: Iterable[tuple[str, str]]) -> GraphLabel:
+    columns: list[str] = []
+    derived: dict[str, Any] = {}
+    for name, expression in properties:
+        if _squeeze(expression) == _squeeze(name):
+            columns.append(name)
+        else:
+            derived[name] = literal_column(expression)
+    if not columns and not derived:
+        return GraphLabel(label, NoProperties())
+    return GraphLabel(label, Properties(*columns, **derived))
+
+
+def previous_graph(reflected: ReflectedPropertyGraph) -> PropertyGraph | None:
+    """Rebuild a reflected graph for the downgrade of a migration, or ``None``.
+
+    Args:
+        reflected: A reflected graph.
+
+    Returns:
+        The graph, in a ``MetaData`` of its own; ``None`` when the references of its edges
+        cannot be matched to its node tables (see ``PropertyGraph.from_reflected``).
+    """
+    try:
+        return PropertyGraph.from_reflected(reflected, MetaData())
+    except exc.ArgumentError:
+        return None
+
+
+# --- what a graph uses ----------------------------------------------------------------------
+
+
+def tables_used(reflected: ReflectedPropertyGraph) -> set[str]:
+    """The tables a reflected graph reads, lower-cased."""
+    return {
+        element["table"].lower()
+        for element in (*reflected["node_tables"], *reflected["edge_tables"])
+    }
+
+
+def columns_used(reflected: ReflectedPropertyGraph, table: str) -> set[str] | None:
+    """The columns of ``table`` that a reflected graph depends on.
+
+    A column is used when it is a key column, a column of a reference, a dynamic column or
+    appears in a property expression. ``ALL COLUMNS`` was expanded, so it counts here.
+    The search over expressions is by name and errs on the side of "used".
+
+    Args:
+        reflected: A reflected graph.
+        table: The table; its case does not matter.
+
+    Returns:
+        The lower-cased column names, or ``None`` when the graph does not read the table.
+    """
+    wanted = table.lower()
+    nodes = reflected["node_tables"]
+    on_table = [e for e in (*nodes, *reflected["edge_tables"]) if e["table"].lower() == wanted]
+    if not on_table:
+        return None
+    used: set[str] = set()
+    for element in on_table:
+        used.update(c.lower() for c in element["key"])
+        for dynamic in (element["dynamic_label"], element["dynamic_properties"]):
+            if dynamic:
+                used.update(_names_in(dynamic))
+        for prop in element["properties"]:
+            used.update(_names_in(prop["expression"]))
+        for end in (element.get("source"), element.get("destination")):
+            if end is not None:
+                used.update(c.lower() for c in end["edge_columns"])
+    node_tables = {n["table"].lower() for n in nodes}
+    node_labels = {label.lower() for n in nodes for label in n["labels"]}
+    labels_here = {
+        label.lower() for n in nodes if n["table"].lower() == wanted for label in n["labels"]
+    }
+    for edge in reflected["edge_tables"]:
+        for end in (edge.get("source"), edge.get("destination")):
+            if end is None:
+                continue
+            node = end["node"].lower()
+            # An alias is not reported: a reference that matches no table and no label may be
+            # the node of this table.
+            unresolved = node not in node_tables and node not in node_labels
+            if node == wanted or node in labels_here or unresolved:
+                used.update(c.lower() for c in end["node_columns"])
+    return used
+
+
+def _names_in(expression: str) -> set[str]:
+    return {(quoted or bare).lower() for quoted, bare in _TOKEN.findall(expression)}
+
+
+def uses_of(
+    graphs: Iterable[ReflectedPropertyGraph], table: str, column: str | None = None
+) -> list[str]:
+    """The names of the graphs that use a table, or one column of it.
+
+    Args:
+        graphs: Reflected graphs.
+        table: The table; its case does not matter.
+        column: A column of the table, or ``None`` for the table as a whole.
+
+    Returns:
+        The graph names, in the order given.
+    """
+    found = []
+    for graph in graphs:
+        used = columns_used(graph, table)
+        if used is None:
+            continue
+        if column is None or column.lower() in used:
+            found.append(graph["name"])
+    return found
+
+
+def python_name(name: str) -> bool:
+    """Whether ``name`` can be a keyword argument in rendered code."""
+    return name.isidentifier() and not keyword.iskeyword(name)

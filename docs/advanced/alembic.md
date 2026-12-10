@@ -69,6 +69,7 @@ await asyncio.to_thread(command.upgrade, config, "head")
 | `create_primary_key`, `drop_constraint(type_="primary")` | `CommandError` | `CommandError` |
 | comments on tables and columns | `CommandError` from `create_table_comment`, `alter_column(comment=...)` and the like; a `comment=` in `create_table` or `add_column` is ignored | The same |
 | `batch_alter_table` that recreates a table | Not supported | Not supported |
+| `create_property_graph`, `drop_property_graph`; `drop_table`, `drop_column` or a type change of something a [property graph](#property-graphs) uses | Yes; the last three raise `CommandError` while the graph exists | `CommandError` for the two operations |
 
 The `CommandError` names the reason, and it is raised before any DDL is sent, so a refused migration changes nothing. Spanner can change only some column types in place, and the service says which when it rejects one: see [Make schema updates](https://cloud.google.com/spanner/docs/schema-updates).
 
@@ -137,6 +138,7 @@ An `alembic_version` table that another tool created with `version_num` as its p
 
 - Tables, columns, types, nullability, defaults, unique and foreign key constraints, and indexes. Alembic does not compare check constraints: a changed or dropped `CheckConstraint` needs a hand-written `op.create_check_constraint` or `op.drop_constraint`.
 - The options of an index that change it: `spanner_storing`, `spanner_interleave_in` and, on GoogleSQL, `spanner_null_filtered`. A PostgreSQL database does not report whether an index is null-filtered, so that option is not compared there. A change is a drop and a create, and Spanner builds the new index in the background.
+- Property graphs, as Spanner would report them: see [Property graphs](#property-graphs).
 - Vector indexes by name. Autogenerate proposes a vector index that the metadata declares and the database lacks. Spanner does not report the options of a vector index, so a change of `spanner_distance_type` or the tree shape is not detected, and an index that the metadata no longer declares is not reported: drop it with `op.drop_index`.
 
 It writes the table options, `spanner_interleave_in` and the row deletion policy, in a generated `create_table`, but does not compare them: Spanner cannot change the parent of an interleaved table in place.
@@ -147,10 +149,61 @@ A generated migration that uses a type of this package, such as `Vector` or `JSO
 
 Spanner refuses to drop a table that still has indexes, and a unique constraint is an index. `op.drop_table` reads the indexes the table has and drops them first, so the downgrade that autogenerate writes works. In offline mode (`--sql`) there is no database to read: the migration drops its indexes before the table, and a unique constraint needs its own `op.drop_constraint` there.
 
+## Property graphs { #property-graphs }
+
+Importing `aiospanner.alembic` (the dialect does it for you) adds two operations, which take the objects of the [graph schema](../tutorial/graph-schema.md) with the tables given by name:
+
+```python
+op.create_property_graph(
+    "FinGraph",
+    node_tables=[NodeTable("Person", key=["id"], labels=[GraphLabel("Person", Properties("id", "name"))])],
+    or_replace=True,
+)
+op.drop_property_graph("FinGraph", if_exists=True)
+```
+
+Spanner has no `ALTER PROPERTY GRAPH`: a change is `CREATE OR REPLACE`, which `or_replace=True` writes. `if_not_exists` and `or_replace` cannot be combined. On a PostgreSQL-dialect database both operations raise `CommandError`.
+
+**Autogenerate** compares the `PropertyGraph` objects of `target_metadata` (a list of `MetaData` works too) with `INFORMATION_SCHEMA.PROPERTY_GRAPHS`. Both sides are reduced to what Spanner reports before they are compared: `ALL COLUMNS` is expanded, a missing key is the primary key, a missing label is the element's default label, and elements are matched by kind, table and labels, in no particular order. The aliases and the graph options are not reported, so they cannot differ.
+
+| The graph is | Autogenerate writes |
+|---|---|
+| in the metadata and not in the database | `op.create_property_graph(...)`, after the table operations |
+| in the database and not in the metadata | `op.drop_property_graph(...)`, before the table operations, unless `include_name` or `include_object` (`type_="property_graph"`) leave it out |
+| in both and different, or an `ALL COLUMNS` table gained a column | `op.create_property_graph(..., or_replace=True)`, after the table operations; the downgrade replaces it with the previous definition |
+| used by a table or column this upgrade drops, or whose type it changes | a drop before the table operations and a create after them (none when the metadata no longer has the graph), whatever the filters say |
+
+A migration records a graph as it is *now*: every label lists its properties and every key and node column is written out, so a column added to a table later does not change what the migration does. A downgrade that has to recreate a graph rebuilds it from what Spanner reported ([`PropertyGraph.from_reflected()`](../tutorial/graph-schema.md#reflect-a-graph)); when the references of its edges cannot be matched to node tables, generating the downgrade fails with a message and the downgrade has to be written by hand.
+
+```python
+op.create_property_graph(
+    'FinGraph',
+    node_tables=[
+        NodeTable(
+            'Person',
+            key=['id'],
+            labels=[GraphLabel('Person', Properties('id', 'name', shout=sa.literal_column("concat(name, '!')")))],
+        ),
+    ],
+    or_replace=True,
+)
+```
+
+A derived property is written as `sa.literal_column()` with the SQL Spanner reports. Spanner returns an expression as it was written, so the comparison ignores case and spaces outside string literals and the brackets around the whole expression, and nothing more: a rewritten expression that means the same still shows as a change.
+
+**What the guards do.** Cloud Spanner rejects `DROP TABLE`, `DROP COLUMN` and a type change of something a graph uses, and the emulator aborts and loses every database. `op.drop_table`, `op.drop_column` and `op.alter_column(type_=...)` read the graphs of the database first and raise `CommandError` before any DDL, naming the graphs and the `op.drop_property_graph` that fixes it. A column that no graph exposes can be dropped. Offline mode (`--sql`) cannot read the database, so it cannot check: put `op.drop_property_graph` before the table operation yourself.
+
+**Limits.**
+
+- Only the default schema and GoogleSQL databases.
+- `PROPERTY_GRAPHS` is filtered by the database role: under a role that cannot see a graph, autogenerate proposes to create it and `CREATE` fails because it exists. Run autogenerate with a role that can read the schema.
+- Reflection and autogenerate of graphs read the emulator's description of a graph. Cloud Spanner's may differ in details, such as how an expression is written, until a run on Cloud confirms it, so a proposed `or_replace` that changes nothing is possible. Check the generated migration.
+
 ## Related { #related }
 
 - [Apply schema changes](../how-to/schema-changes.md)
 - [Schema options](../reference/schema-options.md)
 - [PostgreSQL-dialect databases](postgresql.md)
+- [Graph schema](../tutorial/graph-schema.md)
 - [Limits and unsupported features](limitations.md)
 - [ADR-0004: Alembic](../decisions/0004-alembic.md)
