@@ -80,7 +80,7 @@ op.alter_column(
 
 Spanner also drops the default of a column when its type changes. Pass `existing_server_default` and the implementation sets the default again; autogenerate passes it. Without it the default is gone after the migration.
 
-A default is a SQL expression: write `server_default=sa.text("0")`. A plain string such as `server_default="0"` renders as the string literal `'0'`, which Spanner rejects for an integer column.
+A plain string default is read as a value of the column's type, because Spanner does not convert a string literal in a default: `server_default="0"` on an integer column is `DEFAULT (0)`, and `"true"` on a `Boolean` is `DEFAULT (TRUE)`. This applies to integer, float, numeric and boolean columns, in `create_table`, `add_column` and `alter_column` (the default follows the type the column ends with, so pass `existing_type` or `type_` to `alter_column`: without a type the string stays a string literal). A string that is not a value of that type, such as `"abc"` on an integer column, raises `CompileError`. For any other column type a string stays a string literal, and a SQL expression is written with `sa.text`: `server_default=sa.text("1 + 1")`. Autogenerate compares a string default as the DDL renders it, so it reports no difference for it.
 
 ### Rename a column
 

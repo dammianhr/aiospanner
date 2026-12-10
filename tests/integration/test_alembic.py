@@ -705,3 +705,42 @@ async def test_a_type_change_keeps_the_default_and_drop_table_if_exists_is_repea
         }
     assert columns["c"]["type"].length == 30
     assert "x" in str(columns["c"]["default"])
+
+
+async def test_alter_column_reads_a_string_default_as_the_column_type(
+    project: tuple[Project, AsyncEngine],
+) -> None:
+    proj, engine = project
+    proj.revision(
+        "0001",
+        None,
+        """
+        op.create_table(
+            "t",
+            sa.Column("id", sa.BigInteger, primary_key=True, autoincrement=False),
+            sa.Column("n", sa.BigInteger),
+            sa.Column("d", sa.String(10)),
+        )
+        """,
+        'op.drop_table("t")',
+    )
+    proj.revision(
+        "0002",
+        "0001",
+        """
+        op.alter_column(
+            "t", "n", existing_type=sa.BigInteger, existing_nullable=True, server_default="5"
+        )
+        # A new type and a new default in one operation: the default is set after the type
+        # change, which would drop it.
+        op.alter_column(
+            "t", "d", existing_type=sa.String(10), existing_nullable=True,
+            type_=sa.String(30), server_default="y",
+        )
+        """,
+    )
+    await proj.upgrade()
+    async with engine.begin() as conn:
+        await conn.execute(sa.text("INSERT INTO t (id) VALUES (1)"))
+        row = (await conn.execute(sa.text("SELECT n, d FROM t WHERE id = 1"))).one()
+    assert tuple(row) == (5, "y")
