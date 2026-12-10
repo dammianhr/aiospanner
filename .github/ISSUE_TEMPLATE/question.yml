@@ -1,0 +1,28 @@
+name: Question
+description: Ask how to do something with aiospanner.
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read the [documentation](https://dammianhr.github.io/aiospanner/) first: the tutorial, the how-to guides and the limitations page cover most questions.
+        Never paste credentials or real data.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you tried?
+      description: Code, the error message and what you read in the documentation.
+      render: python
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: aiospanner, Python and SQLAlchemy.
+    validations:
+      required: true

@@ -6,7 +6,7 @@ By submitting a contribution you license it under the Apache License 2.0 of this
 
 ## Report an issue
 
-Search the open and closed issues first. Use the bug report form for something that does not work as the documentation says: it asks for the versions, the backend, the dialect of the database and the smallest code that shows the problem. Use the feature request form for a new capability, and describe the job you want to do before the API you imagine. Test against the Spanner emulator when you can, and never paste credentials or real data.
+Search the open and closed issues first. Use the bug report form for something that does not work as the documentation says: it asks for the versions, the backend, the dialect of the database and the smallest code that shows the problem. Use the feature request form for a new capability, and describe the job you want to do before the API you imagine. Use the question form when you do not know how to do something, after you have read the documentation. Test against the Spanner emulator when you can, and never paste credentials or real data.
 
 ## Open a pull request
 
@@ -35,8 +35,8 @@ That creates `.venv` with every extra and the development tools. `uv.lock` is re
 | Unit tests | `uv run pytest tests/unit` |
 | Start the Spanner emulator | `docker compose -f docker/compose.yml up -d` |
 | All tests | `SPANNER_EMULATOR_HOST=localhost:9010 uv run pytest` |
-| Build the docs | `uv run mkdocs build --strict` |
-| Preview the docs | `uv run mkdocs serve` |
+| Build the docs | `uv run zensical build --strict` |
+| Preview the docs | `uv run zensical serve` |
 
 CI runs the same checks, with the tests on Python 3.11 to 3.14 and a coverage floor of 90%:
 
@@ -77,7 +77,7 @@ This section is for maintainers. Two branches live for good, and neither takes d
 To release:
 
 1. In a pull request into `develop`, check that `version` is the final `X.Y.Z` (between releases it already holds the next one), move the `Unreleased` entries of `CHANGELOG.md` under a `[X.Y.Z]` heading with the date, and update the compare links at the end of the file: `[Unreleased]` compares `vX.Y.Z...HEAD` and `[X.Y.Z]` compares the previous tag with `vX.Y.Z`.
-2. Open a pull request from `develop` into `main` and merge it with a merge commit.
+2. Open a pull request from `develop` into `main` with the release template (add `?template=release.md` to the URL of the new pull request) and merge it with a merge commit.
 3. Tag the merge commit and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 4. The `Publish` workflow runs the CI jobs, checks that the commit is on `main` and that the tag matches `version` and is not a development version. It builds the package and waits for you to approve the `pypi` environment, then uploads it with trusted publishing.
 
@@ -87,7 +87,7 @@ A fix for a released version goes through `develop` like any change.
 
 Configure a trusted publisher once in TestPyPI and once in PyPI: project `aiospanner`, owner and repository of this repository, workflow `publish.yml`, and environment `testpypi` or `pypi`.
 
-The documentation site is published by `docs.yml` from `main` only, so it documents the latest release and a push to `develop` does not change it. GitHub Pages serves one site per repository, so `develop` has no site of its own: the `Docs build` check of a pull request tells you that the docs build, and `uv run mkdocs serve` shows them. The edit links of the site open the files on `develop` (`edit_uri` in `mkdocs.yml`), because pull requests target `develop`.
+The documentation site is published by `docs.yml` from `main` only, so it documents the latest release and a push to `develop` does not change it. GitHub Pages serves one site per repository, so `develop` has no site of its own: the `Docs build` check of a pull request tells you that the docs build, and `uv run zensical serve` shows them. The site is built with [Zensical](https://zensical.org/), which reads `mkdocs.yml`; it runs no MkDocs hooks, so the Sphinx roles in docstrings are rewritten by the Griffe extension `docs_ext/sphinx_roles.py` and the version in the site name comes from the `DOCS_SITE_NAME` variable that `docs.yml` sets. The edit links of the site open the files on `develop` (`edit_uri` in `mkdocs.yml`), because pull requests target `develop`.
 
 ## Git
 

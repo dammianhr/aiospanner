@@ -1,5 +1,8 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
 contact_links:
+  - name: Read the documentation
+    url: https://dammianhr.github.io/aiospanner/
+    about: The tutorial, the how-to guides, the reference and the list of limitations.
   - name: Report a security vulnerability
     url: https://github.com/dammianhr/aiospanner/security/advisories/new
     about: Do not open a public issue for a vulnerability. See SECURITY.md.

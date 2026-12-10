@@ -16,7 +16,29 @@ body:
       description: An API sketch or example code helps. Say whether it concerns GoogleSQL, PostgreSQL-dialect databases or both.
     validations:
       required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - SQLAlchemy dialect (Core, ORM, DDL, reflection)
+        - Async DB-API (aiospanner.dbapi)
+        - Data API (Database, mutations, partitioned DML)
+        - Vector search
+        - Alembic migrations
+        - FastAPI integration
+        - pytest plugin and emulator helpers
+        - Documentation
+        - Other
+    validations:
+      required: true
   - type: textarea
     id: alternatives
     attributes:
       label: Alternatives you considered
+  - type: dropdown
+    id: contribute
+    attributes:
+      label: Would you open the pull request?
+      description: A change that adds public API is agreed in this issue first. See CONTRIBUTING.md.
+      options: ["Yes", "Yes, with guidance", "No"]
