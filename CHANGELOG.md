@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-10
+
+### Fixed
+
+- A plain string `server_default` on an integer, float, numeric or boolean column (`server_default="0"`) is read as a value of the column's type instead of a string literal, which Spanner rejected with "Expected type INT64; found STRING". It applies to GoogleSQL and PostgreSQL-dialect databases, to `create_table`, `add_column` and `alter_column`, and autogenerate compares it without reporting a difference. A string that is not a value of the type raises `CompileError`; other column types keep the string literal, and `sa.text(...)` still writes an expression. `alter_column` needs `existing_type` or `type_` to know the type. On PostgreSQL, `alter_column` sets the default after the type change, which Spanner would otherwise drop.
+
+### Changed
+
+- `uv.lock` is resolved for Python 3.11.5 and later (`environments` in `[tool.uv]`), so the development environment gets the releases of `soupsieve`, a dependency of the docs build, that fix its published advisories. The library still supports Python 3.11.0 and later.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added
@@ -197,7 +207,8 @@ All notable changes to this project are documented in this file. The format foll
 - Opening a database now raises `ConfigurationError` when `SPANNER_EMULATOR_HOST` would override the configuration: when the variable is set, even to an empty value, and the configuration has no emulator host, or when it is non-empty and differs from the configured `emulator_host`. google-cloud-spanner reads the variable itself and ignores any other host, so `emulator_host=None` still reached the emulator, a different `emulator_host` was silently ignored, and an empty value failed with "Failed to create channel to ''". `DatabaseConfig` treats an empty variable as unset.
 - Change stream queries raise `NotSupportedError`, with the original `OverflowError` as `__cause__`, instead of an `OverflowError` outside the PEP 249 hierarchy: google-cloud-spanner cannot decode their result metadata ([googleapis/google-cloud-python#19127](https://github.com/googleapis/google-cloud-python/issues/19127)).
 
-[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/dammianhr/aiospanner/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/dammianhr/aiospanner/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/dammianhr/aiospanner/compare/v0.1.0.dev3...v0.1.0
 [0.1.0.dev3]: https://github.com/dammianhr/aiospanner/compare/v0.1.0.dev2...v0.1.0.dev3

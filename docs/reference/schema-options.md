@@ -35,6 +35,10 @@ Table(
 |---|---|---|---|
 | `spanner_allow_commit_timestamp` | `True` or `False` (default) | `OPTIONS (allow_commit_timestamp = true)` | The column type becomes `spanner.commit_timestamp`. A column that is not a `DateTime` raises `CompileError` |
 
+## Column defaults
+
+A plain string `server_default` on an integer, float, numeric or boolean column is read as a value of that type (`server_default="0"` is `DEFAULT (0)`), because Spanner rejects a string literal there. `"true"`, `"false"`, `"1"` and `"0"` are the boolean values. A string that is not a value of the column's type raises `CompileError`. On other column types a string stays a string literal, and `sa.text(...)` writes a SQL expression.
+
 ## Foreign key options
 
 | Option | Value | GoogleSQL | PostgreSQL dialect |

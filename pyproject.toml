@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aiospanner"
-version = "0.2.0"
+version = "0.2.1"
 description = "Unofficial async Cloud Spanner toolkit: SQLAlchemy 2.1 asyncio dialect for GoogleSQL and PostgreSQL databases, async DB-API, vector search and a data API for mutations, BatchWrite and partitioned DML."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -78,6 +78,10 @@ dev = [
 
 [tool.uv]
 default-groups = ["dev"]
+# Lock the development environment for Python 3.11.5 and later. The releases of soupsieve
+# (docs build) that fix its published advisories need 3.11.5, and the library itself still
+# supports 3.11 through requires-python.
+environments = ["python_full_version >= '3.11.5'"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/aiospanner"]

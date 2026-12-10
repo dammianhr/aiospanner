@@ -400,6 +400,8 @@ class SpannerPGSQLCompiler(PGCompiler):
 class SpannerPGDDLCompiler(SpannerDDLCompiler):
     """Compiles schema constructs to PostgreSQL-dialect Spanner DDL."""
 
+    _postgresql = True
+
     def _table_statement(self, create: Any, parts: list[str], pk: str) -> str:
         table = create.element
         if_not_exists = "IF NOT EXISTS " if create.if_not_exists else ""

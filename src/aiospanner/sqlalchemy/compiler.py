@@ -9,7 +9,7 @@ import json
 import math
 import re
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from google.cloud.spanner_v1 import TypeCode
@@ -723,8 +723,104 @@ def _cast_json(expression: str, type_: Any) -> str:
     return expression
 
 
+_INTEGER = re.compile(r"[+-]?[0-9]+")
+_DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+_INT64 = range(-(2**63), 2**63)
+
+
+def _typed_default(
+    text: str,
+    type_: sqltypes.TypeEngine[Any],
+    *,
+    postgresql: bool,
+    float_type: Callable[[], str],
+) -> str | None:
+    """The SQL literal for a plain string default on a numeric or boolean column.
+
+    SQLAlchemy renders ``server_default="0"`` as the string literal ``'0'``, which Spanner
+    rejects for a column that is not a string: it does not convert between types in a
+    default. The string is read as a value of the column's type instead.
+
+    Args:
+        text: The string the model gave as the default.
+        type_: The type of the column.
+        postgresql: Whether the database uses the PostgreSQL dialect. It reads ``1.5`` as
+            ``numeric``, so a ``FLOAT`` literal gets a cast, and prints booleans in lower case.
+        float_type: Gives the SQL name of the column type, for the cast of a ``FLOAT`` literal.
+
+    Returns:
+        The literal, or ``None`` when the column is not an integer, a number or a boolean,
+        so that the default stays a string.
+
+    Raises:
+        sqlalchemy.exc.CompileError: If the string is not a value of the column's type: not
+            an ASCII decimal number, an integer outside ``INT64``, or not finite.
+    """
+    affinity = type_._type_affinity
+    if affinity is None:
+        return None
+    value = text.strip()
+    try:
+        if issubclass(affinity, sqltypes.Boolean):
+            lowered = value.lower()
+            if lowered in {"true", "1"}:
+                return "true" if postgresql else "TRUE"
+            if lowered in {"false", "0"}:
+                return "false" if postgresql else "FALSE"
+            raise ValueError
+        if issubclass(affinity, sqltypes.Integer):
+            if not _INTEGER.fullmatch(value) or int(value) not in _INT64:
+                raise ValueError
+            return str(int(value))
+        if issubclass(affinity, sqltypes.Float):
+            if not _DECIMAL.fullmatch(value):
+                raise ValueError
+            number = float(value)
+            if not math.isfinite(number):
+                raise ValueError
+            literal = repr(number)
+            return f"{literal}::{float_type()}" if postgresql else literal
+        if issubclass(affinity, sqltypes.Numeric):
+            if not _DECIMAL.fullmatch(value):
+                raise ValueError
+            return str(decimal.Decimal(value))
+    except (ValueError, decimal.InvalidOperation):
+        raise exc.CompileError(
+            f"server_default {text!r} is a string, but the column is {type_!r}: "
+            "write the value as server_default=sa.text(...) or as a number of that type"
+        ) from None
+    return None
+
+
 class SpannerDDLCompiler(compiler.DDLCompiler):
     """Compiles schema constructs to Spanner DDL."""
+
+    _postgresql = False
+
+    def get_column_default_string(self, column: Any) -> str | None:
+        """Render the default of a column, reading a plain string as a value of its type.
+
+        Args:
+            column: The column.
+
+        Returns:
+            The SQL of the default, or ``None`` when the column has none.
+
+        Raises:
+            sqlalchemy.exc.CompileError: If a string default is not a value of a numeric or
+                boolean column's type.
+        """
+        clause = column.server_default
+        if isinstance(clause, schema.DefaultClause) and isinstance(clause.arg, str):
+            literal = _typed_default(
+                clause.arg,
+                column.type,
+                postgresql=self._postgresql,
+                float_type=lambda: self._column_type(column),
+            )
+            if literal is not None:
+                return literal
+        return super().get_column_default_string(column)
 
     def visit_create_table(self, create: Any, **kw: Any) -> str:
         """``CREATE TABLE`` with the primary key after the column list.

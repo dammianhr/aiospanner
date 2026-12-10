@@ -23,7 +23,7 @@ You need [uv](https://docs.astral.sh/uv/) and Docker. All commands run from the 
 uv sync --all-extras
 ```
 
-That creates `.venv` with every extra and the development tools.
+That creates `.venv` with every extra and the development tools. `uv.lock` is resolved for Python 3.11.5 and later, because the tools that build the docs need it, so use 3.11.5 or later for the development environment. The library itself supports Python 3.11.0 and later.
 
 ## Commands
 
