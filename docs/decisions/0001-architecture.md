@@ -16,7 +16,7 @@ Python applications that use Cloud Spanner from an asyncio framework such as Fas
 - `google-cloud-spanner` 3.64.0 added a native asyncio client (`google.cloud.spanner_v1.AsyncClient`), marked experimental. It has no SQLAlchemy integration.
 - Hand-written clients over the low-level gRPC API reimplement sessions, transactions and result streaming, and tend to get them wrong (row assembly across `PartialResultSet` chunks, no retry on `ABORTED`, commits over the mutation limit).
 
-aiospanner aims to be a complete, extensible async toolkit: a SQLAlchemy 2.1 asyncio dialect, a data API for mutations and partitioned DML, vector search, Alembic migrations and FastAPI integration. *Update, 2026-12-08: Alembic migrations and FastAPI integration are deferred; neither exists yet, and `examples/fastapi` shows the plain FastAPI pattern.*
+aiospanner aims to be a complete, extensible async toolkit: a SQLAlchemy 2.1 asyncio dialect, a data API for mutations and partitioned DML, vector search, Alembic migrations and FastAPI integration. *Update, 2026-12-08: Alembic migrations and FastAPI integration are deferred; neither exists yet, and `examples/fastapi` shows the plain FastAPI pattern. Update, 2026-12-09: Alembic migrations are implemented; see ADR-0004. Update, 2026-12-09: FastAPI integration is implemented; see ADR-0005.*
 
 ## Decision
 

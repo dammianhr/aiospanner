@@ -34,6 +34,9 @@ transaction (reflection uses it, because Spanner does not allow
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
+import warnings
 from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -327,6 +330,24 @@ def _check_row_name_collisions(
             )
 
 
+def _register_alembic_impl() -> None:
+    """Import ``aiospanner.alembic`` when Alembic is installed; never fail an engine for it.
+
+    Registration is best effort: an Alembic that cannot be imported, or that is older than
+    the extra's range, only costs the migrations, so it is a warning and not an error.
+    """
+    try:
+        if importlib.util.find_spec("alembic") is None:
+            return
+        importlib.import_module("aiospanner.alembic")
+    except Exception as error:  # noqa: BLE001 - see the docstring
+        warnings.warn(
+            f"aiospanner.alembic could not be imported, so Alembic cannot migrate this "
+            f"database: {error!r}. Install aiospanner[alembic].",
+            stacklevel=3,
+        )
+
+
 class SpannerDialect(SpannerReflectionMixin, default.DefaultDialect):
     """SQLAlchemy 2.1 asyncio dialect for Cloud Spanner (GoogleSQL)."""
 
@@ -435,7 +456,13 @@ class SpannerDialect(SpannerReflectionMixin, default.DefaultDialect):
 
     @classmethod
     def get_dialect_cls(cls, url: URL) -> type[default.DefaultDialect]:
-        """Serve ``?dialect=postgresql`` URLs with the PostgreSQL variant."""
+        """Serve ``?dialect=postgresql`` URLs with the PostgreSQL variant.
+
+        When Alembic is installed this also registers ``aiospanner.alembic.SpannerImpl``.
+        Alembic finds an implementation by dialect name and has no entry point for it, so
+        resolving the URL is what makes ``alembic upgrade`` work, offline (``--sql``) too.
+        """
+        _register_alembic_impl()
         if url.query.get("dialect") == "postgresql":
             # Imported here: the PostgreSQL module imports this one.
             from aiospanner.sqlalchemy.postgresql import SpannerPGDialect

@@ -12,6 +12,8 @@ Everything aiospanner does, grouped by the job it helps with. Each item links to
 
 ## SQLAlchemy 2.1 asyncio dialect
 
+- **FastAPI integration.** `aiospanner.fastapi` opens the engine and the data API over one client in the lifespan, gives each request a `Session` or a read-only `Reader`, and maps database errors to HTTP status codes without Spanner's message. See [FastAPI integration](advanced/fastapi.md).
+- **Alembic migrations.** Alembic's async `env.py` works on both dialects and both backends, with `alter_column` in Spanner's syntax, autogenerate and offline mode. See [Migrations with Alembic](advanced/alembic.md).
 - **Standard engine URL.** `spanner+aiospanner:///projects/<project>/instances/<instance>/databases/<database>` with `create_async_engine`. See [First steps](tutorial/first-steps.md).
 - **ORM and Core.** Declarative models, `AsyncSession`, `select`, `insert`, `update`, `delete`, joins and relationships. See [Insert and query](tutorial/crud.md).
 - **Spanner types.** `UUID`, `JSON`, `NUMERIC`, `BYTES`, `FLOAT32`, `ARRAY` and `TIMESTAMP` map to their Spanner types, and values are sent with the type of their column. See [Models and tables](tutorial/models.md).
@@ -59,7 +61,7 @@ Everything aiospanner does, grouped by the job it helps with. Each item links to
 
 ## Small and typed
 
-- **Two dependencies.** `google-cloud-spanner` and `sqlalchemy[asyncio]`. numpy, pytest and FastAPI (for the example app) are optional extras.
+- **Two dependencies.** `google-cloud-spanner` and `sqlalchemy[asyncio]`. numpy, Alembic, pytest and FastAPI are optional extras.
 - **Typed.** The package ships `py.typed` and passes `mypy --strict`.
 - **Spanner's own errors, translated.** Errors follow the PEP 249 hierarchy (`IntegrityError`, `ProgrammingError`, `OperationalError`...) with the client's exception kept as `__cause__`. See [Errors](advanced/errors.md).
 

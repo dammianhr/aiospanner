@@ -4,17 +4,18 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aiospanner"
-version = "0.1.0"
+version = "0.2.0"
 description = "Unofficial async Cloud Spanner toolkit: SQLAlchemy 2.1 asyncio dialect for GoogleSQL and PostgreSQL databases, async DB-API, vector search and a data API for mutations, BatchWrite and partitioned DML."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "aiospanner contributors" }]
-keywords = ["spanner", "cloud-spanner", "sqlalchemy", "asyncio", "dbapi", "postgresql", "vector-search"]
+keywords = ["spanner", "cloud-spanner", "sqlalchemy", "alembic", "fastapi", "asyncio", "dbapi", "postgresql", "vector-search"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Framework :: AsyncIO",
+    "Framework :: FastAPI",
     "Framework :: Pytest",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
@@ -41,6 +42,7 @@ Changelog = "https://github.com/dammianhr/aiospanner/blob/main/CHANGELOG.md"
 Documentation = "https://dammianhr.github.io/aiospanner/"
 
 [project.optional-dependencies]
+alembic = ["alembic>=1.18,<2"]
 fastapi = ["fastapi>=0.162,<1"]
 numpy = ["numpy>=2.0"]
 testing = ["pytest>=9.2", "pytest-asyncio>=1.4.1"]

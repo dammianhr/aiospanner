@@ -8,6 +8,7 @@ strict: true
 
 hooks:
   - docs_hooks/sphinx_roles.py
+  - docs_hooks/version.py
 
 validation:
   links:
@@ -153,6 +154,8 @@ nav:
           - Async DB-API: advanced/dbapi.md
           - Query hints: advanced/hints.md
           - PostgreSQL-dialect databases: advanced/postgresql.md
+          - Migrations with Alembic: advanced/alembic.md
+          - FastAPI integration: advanced/fastapi.md
           - Errors: advanced/errors.md
           - SQLModel: advanced/sqlmodel.md
           - Limits and unsupported features: advanced/limitations.md
@@ -190,5 +193,7 @@ nav:
       - "ADR-0001: Architecture": decisions/0001-architecture.md
       - "ADR-0002: Retry priority": decisions/0002-retry-priority.md
       - "ADR-0003: PostgreSQL dialect": decisions/0003-postgresql-dialect.md
+      - "ADR-0004: Alembic": decisions/0004-alembic.md
+      - "ADR-0005: FastAPI": decisions/0005-fastapi.md
       - Release notes: changelog.md
       - Security: security.md

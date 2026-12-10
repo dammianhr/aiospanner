@@ -1,6 +1,6 @@
 # Architecture
 
-aiospanner is a set of layers over the official `google-cloud-spanner` client. Each layer talks only to the one below it, and exactly one layer talks to the client. This document says where things live and which rules hold across the code. [ADR-0001](docs/decisions/0001-architecture.md) records why it is built this way, [ADR-0002](docs/decisions/0002-retry-priority.md) how retries keep their lock priority, and [ADR-0003](docs/decisions/0003-postgresql-dialect.md) how the PostgreSQL dialect is added.
+aiospanner is a set of layers over the official `google-cloud-spanner` client. Each layer talks only to the one below it, and exactly one layer talks to the client. This document says where things live and which rules hold across the code. [ADR-0001](docs/decisions/0001-architecture.md) records why it is built this way, [ADR-0002](docs/decisions/0002-retry-priority.md) how retries keep their lock priority, [ADR-0003](docs/decisions/0003-postgresql-dialect.md) how the PostgreSQL dialect is added, [ADR-0004](docs/decisions/0004-alembic.md) how Alembic migrations run, and [ADR-0005](docs/decisions/0005-fastapi.md) how the FastAPI integration is packaged.
 
 ## Layers
 
@@ -54,6 +54,11 @@ Where to look for what:
 | Vector distance functions; vector index DDL is in `compiler.py` | `src/aiospanner/sqlalchemy/vector.py` |
 | Reflection over `INFORMATION_SCHEMA` | `src/aiospanner/sqlalchemy/reflection.py` |
 | Retrying a SQLAlchemy unit of work | `src/aiospanner/sqlalchemy/retry.py` |
+| Alembic: the `spanner` DDL implementation, version table and column alterations | `src/aiospanner/alembic/impl.py` |
+| Alembic autogenerate: vector index comparison | `src/aiospanner/alembic/autogenerate.py` |
+| FastAPI: the lifespan that opens the `Database` and the engine over one client | `src/aiospanner/fastapi/lifespan.py` |
+| FastAPI: session, reader and data API dependencies | `src/aiospanner/fastapi/dependencies.py` |
+| FastAPI: the error to HTTP status mapping and its handlers | `src/aiospanner/fastapi/errors.py` |
 | Emulator helpers and the pytest plugin; they create databases with the synchronous client | `src/aiospanner/testing/` |
 
 ## Invariants
@@ -77,6 +82,7 @@ These hold everywhere. The code cannot show them by itself, because several are 
 - **Errors.** `errors.translate_error` maps `google.api_core` exceptions to a PEP 249 hierarchy, keeping the original as `__cause__`. Spanner reports constraint violations with generic status codes, so some mappings read the message.
 - **Type conversion.** Results resolve the conversion of each column once per result set. Reading a Spanner type object is far slower than converting a value, so nothing inspects a type per value.
 - **Private parts of the client.** A few places reach into the client where it offers no public way: closing the gRPC transport and the database admin client's transport (`database._instance._client._database_admin_api`), stopping session maintenance on the threaded backend, the `TransactionType` that the native backend imports from the client's private asyncio package, and the two transaction attributes that link a retry to the transaction it replaces ([ADR-0002](docs/decisions/0002-retry-priority.md)). They are the first places to check when upgrading `google-cloud-spanner`.
+- **Private parts of Alembic.** `aiospanner.alembic.impl` calls `DefaultImpl._exec` and builds on the `alembic.ddl.base` constructs and helpers (`AlterColumn`, `ColumnDefault`, `format_type`, `format_server_default`). The `<2` pin bounds them; check them first when raising it.
 - **Private parts of SQLAlchemy.** Besides the hooks a dialect is meant to override, the dialect relies on SQLAlchemy 2.1 internals. The `<2.2` pin bounds them; check them first when raising that pin.
   - `SpannerDialect._deliver_insertmanyvalues_batches` wraps a private method to fix the names of insertmanyvalues input sizes (invariant 10). It reads the `_InsertManyValuesBatch` fields, and to refuse a parameter that a row parameter would overwrite it reads `compiled._insertmanyvalues.insert_crud_params` (the bind keys of `VALUES`) and `compiled.escaped_bind_names`.
   - `SpannerPGDialect._deliver_insertmanyvalues_batches` wraps the same private method for the positional `numeric_dollar` paramstyle ([ADR-0003](docs/decisions/0003-postgresql-dialect.md)). SQLAlchemy repeats the whole input-size list for each row of a batch, although parameters outside `VALUES` appear once ahead of the rows; it reads `compiled._insertmanyvalues.num_positional_params_counted` to rebuild the list. `SpannerPGSQLCompiler` extends the PostgreSQL dialect's `PGCompiler` and reads `_backslash_escapes` and `_supports_jsonb_subscripting` from the dialect.

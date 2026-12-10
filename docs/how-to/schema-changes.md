@@ -1,6 +1,6 @@
 # Apply schema changes
 
-This recipe adds a column and an index to a table that already holds data, and shows how to check the result. aiospanner has no Alembic integration and keeps no record of applied changes, so you write each change as DDL and run it from your own code.
+This recipe adds a column and an index to a table that already holds data, and shows how to check the result. It runs the DDL from your own code and keeps no record of applied changes. For versioned migrations that keep that record, use [Alembic](../advanced/alembic.md).
 
 Before you start:
 
@@ -45,11 +45,11 @@ A new column is `NULL` in every existing row. To give it a value across a large 
 
 ## Track changes yourself
 
-Nothing records which changes ran. Keep each change idempotent, as the script does by checking reflection first, or store a version number in a table of your own and apply the changes above it. For versioned migrations with Alembic, [sqlalchemy-spanner](../about/alternatives.md) is the library to use; aiospanner leaves the schema to your code.
+Nothing records which changes ran. Keep each change idempotent, as the script does by checking reflection first, or store a version number in a table of your own and apply the changes above it. For versioned migrations, with a record of what ran and a downgrade path, use [Migrations with Alembic](../advanced/alembic.md).
 
 ## Related
 
-- [Models and tables](../tutorial/models.md)
+- [Migrations with Alembic](../advanced/alembic.md)
 - [Schema options](../reference/schema-options.md)
 - [Change the schema with the data API](../advanced/data-api.md#change-the-schema)
 - [Limits and unsupported features](../advanced/limitations.md)
