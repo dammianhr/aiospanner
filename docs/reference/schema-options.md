@@ -45,7 +45,7 @@ A plain string `server_default` on an integer, float, numeric or boolean column 
 |---|---|---|---|
 | `spanner_not_enforced` | `True` or `False` (default) | `NOT ENFORCED`: an informational foreign key that Spanner does not check | Raises `CompileError`: PostgreSQL-dialect databases have no such key |
 
-`ondelete` takes `CASCADE` or `NO ACTION` on GoogleSQL, and also `SET NULL` on PostgreSQL-dialect databases. Any other action raises `CompileError`, and so does `ON UPDATE` on PostgreSQL-dialect databases.
+`ondelete` takes `CASCADE` or `NO ACTION` on GoogleSQL, and also `SET NULL` on PostgreSQL-dialect databases. Any other action raises `CompileError`, and so does any `ON UPDATE` other than `NO ACTION`, on both dialects.
 
 ## Index options
 
