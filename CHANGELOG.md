@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- The FastAPI example reads its settings with a pydantic model (`Settings`, one `validation_alias` per environment variable) instead of three hand-written parsers. It needs no new dependency, since FastAPI already installs pydantic, and a wrong value raises `ValidationError`, a `ValueError` that names the variable. The tutorial describes it. No change to `aiospanner.fastapi`.
+
 ## [0.2.4] - 2026-12-10
 
 No change to the library: the package has the same code as 0.2.3.
