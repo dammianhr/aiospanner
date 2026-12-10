@@ -38,7 +38,7 @@ The behavior below was checked on emulator 1.5.60 with `google-cloud-spanner` 3.
 | `DROP COLUMN` of a column no graph exposes; `ALTER COLUMN` to a longer `STRING` | Accepted |
 | `ALTER COLUMN` to another type | `ProgrammingError`, the usual `Cannot change type of column`, which is not graph specific |
 
-The reference says Spanner blocks schema changes that break a graph dependency, such as dropping a table or a column a graph uses; it names no rename. None of that was checked on Cloud, so the exception those statements raise there is unknown. The emulator cannot answer it, because it dies instead of failing. Two consequences: aiospanner must never send them while a graph uses the object, and no test can send them to the emulator. The tests that touch graphs drop the graph before its tables. The abort is an emulator bug that is not reported upstream yet.
+The reference says Spanner blocks schema changes that break a graph dependency, such as dropping a table or a column a graph uses; it names no rename. None of that was checked on Cloud, so the exception those statements raise there is unknown. The emulator cannot answer it, because it dies instead of failing. Two consequences: aiospanner must never send them while a graph uses the object, and no test can send them to the emulator. The tests that touch graphs drop the graph before its tables. The abort is an emulator bug, reported as [cloud-spanner-emulator#429](https://github.com/GoogleCloudPlatform/cloud-spanner-emulator/issues/429); a fix would let the contract tests send the blocked statements and record the error.
 
 ### Reflection: `INFORMATION_SCHEMA.PROPERTY_GRAPHS`
 
