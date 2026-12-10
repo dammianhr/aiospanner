@@ -368,13 +368,90 @@ def test_a_graph_needs_a_node_table() -> None:
         PropertyGraph("g", MetaData(), [])
 
 
-def test_at_most_one_dynamic_label_per_kind() -> None:
-    with pytest.raises(exc.ArgumentError, match="dynamic label"):
+def test_a_dynamic_label_table_is_the_only_one_of_its_kind() -> None:
+    """The documentation: "You can only have one node table if a dynamic label is used"."""
+    with pytest.raises(exc.ArgumentError, match="must be the only node table"):
         PropertyGraph(
             "g",
             MetaData(),
             [NodeTable("A", dynamic_label="k"), NodeTable("B", dynamic_label="k")],
         )
+    with pytest.raises(exc.ArgumentError, match="must be the only node table"):
+        PropertyGraph("g", MetaData(), [NodeTable("A", dynamic_label="k"), NodeTable("B")])
+    with pytest.raises(exc.ArgumentError, match="must be the only edge table"):
+        PropertyGraph(
+            "g",
+            MetaData(),
+            [NodeTable("N")],
+            [
+                EdgeTable(
+                    "E1",
+                    dynamic_label="k",
+                    source=NodeReference("N", ["a"]),
+                    destination=NodeReference("N", ["b"]),
+                ),
+                EdgeTable(
+                    "E2",
+                    source=NodeReference("N", ["a"]),
+                    destination=NodeReference("N", ["b"]),
+                ),
+            ],
+        )
+
+
+def test_a_dynamic_label_next_to_the_other_kind_is_fine() -> None:
+    PropertyGraph(
+        "g",
+        MetaData(),
+        [NodeTable("N", dynamic_label="k")],
+        [
+            EdgeTable(
+                "E",
+                source=NodeReference("N", ["a"]),
+                destination=NodeReference("N", ["b"]),
+            )
+        ],
+    )
+
+
+def test_names_ignore_case() -> None:
+    metadata = MetaData()
+    tables(metadata)
+    with pytest.raises(exc.ArgumentError, match="name of a table"):
+        PropertyGraph("person", metadata, [NodeTable("Account")])
+    PropertyGraph("g", metadata, [NodeTable("Account")])
+    with pytest.raises(exc.ArgumentError, match="ignore case"):
+        PropertyGraph("G", metadata, [NodeTable("Account")])
+    with pytest.raises(exc.ArgumentError, match="must be unique"):
+        PropertyGraph(
+            "h", MetaData(), [NodeTable("Person", alias="P"), NodeTable("Account", alias="p")]
+        )
+    with pytest.raises(exc.ArgumentError, match="not a node table"):
+        PropertyGraph(
+            "h",
+            MetaData(),
+            [NodeTable("Person", alias="P")],
+            [
+                EdgeTable(
+                    "E",
+                    source=NodeReference("Q", ["a"]),
+                    destination=NodeReference("p", ["b"]),
+                )
+            ],
+        )
+    PropertyGraph(
+        "h2",
+        MetaData(),
+        [NodeTable("Person", alias="P")],
+        [EdgeTable("E", source=NodeReference("p", ["a"]), destination=NodeReference("P", ["b"]))],
+    )
+
+
+def test_properties_accepts_a_property_named_self() -> None:
+    from sqlalchemy import literal_column
+
+    properties = Properties("id", self=literal_column("1"))
+    assert [name for name, _ in properties.expressions] == ["self"]
 
 
 def test_a_graph_cannot_have_a_table_name() -> None:
@@ -571,10 +648,13 @@ def test_other_dialects_skip_the_hooks() -> None:
 class FakeConnection:
     """Records the DDL a hook executes and answers ``has_table``."""
 
-    def __init__(self, existing: set[str]) -> None:
-        self.dialect = SpannerDialect()
+    def __init__(self, existing: set[str], graphs: set[str] = frozenset()) -> None:  # type: ignore[assignment]
+        self.dialect = SimpleNamespace(
+            name="spanner", has_property_graph=lambda conn, name: name in graphs
+        )
         self.existing = existing
         self.executed: list[str] = []
+        self.looked_up: list[str] = []
 
     def execute(self, element) -> None:
         self.executed.append(sql(element))
@@ -602,6 +682,18 @@ def test_checkfirst_creates_a_graph_over_tables_that_exist(fake_inspector) -> No
 
     assert len(connection.executed) == 1
     assert connection.executed[0].startswith("CREATE PROPERTY GRAPH IF NOT EXISTS g ")
+
+
+def test_checkfirst_sends_no_ddl_for_a_graph_that_exists(fake_inspector) -> None:
+    """A second create_all() at start-up must not start a schema update."""
+    metadata = MetaData()
+    minimal(metadata)
+    connection = FakeConnection({"Person", "Account", "PersonOwnAccount"}, graphs={"g"})
+    fake_inspector(connection)
+
+    module._create_graphs_after_the_tables(metadata, connection, tables=[], checkfirst=True)
+
+    assert connection.executed == []
 
 
 def test_checkfirst_skips_a_graph_when_a_table_is_missing(fake_inspector) -> None:

@@ -26,6 +26,7 @@ from typing import Any
 from sqlalchemy import MetaData, Table, exc
 from sqlalchemy.sql import literal_column
 
+from aiospanner.dbapi._statements import _googlesql_segments
 from aiospanner.sqlalchemy.graph_reflection import ReflectedElement, ReflectedPropertyGraph
 from aiospanner.sqlalchemy.property_graph import (
     AllColumns,
@@ -51,7 +52,6 @@ __all__ = [
     "uses_of",
 ]
 
-_LITERAL = re.compile(r"'(?:[^'\\]|\\.|'')*'")
 _TOKEN = re.compile(r"`([^`]+)`|([A-Za-z_][A-Za-z0-9_]*)")
 
 
@@ -149,16 +149,19 @@ def _expression(text: str) -> str:
     """An expression reduced for comparison.
 
     Spanner returns an expression as written: only the case of keywords and functions
-    and the spacing can differ from what SQLAlchemy renders. String literals are kept
-    as they are, the rest is lower-cased and loses its spaces and backticks.
+    and the spacing can differ from what SQLAlchemy renders. The GoogleSQL lexer of the
+    DB-API cuts the text: string literals of every form are kept as they are, comments
+    go, and the rest, quoted identifiers included, is lower-cased and loses its spaces
+    and backticks.
     """
     parts: list[str] = []
-    position = 0
-    for literal in _LITERAL.finditer(text):
-        parts.append(_squeeze(text[position : literal.start()]))
-        parts.append(literal.group())
-        position = literal.end()
-    parts.append(_squeeze(text[position:]))
+    for piece, is_literal in _googlesql_segments(text):
+        if not is_literal or piece.startswith("`"):
+            parts.append(_squeeze(piece))
+        elif piece.startswith(("--", "#", "/*")):
+            continue
+        else:
+            parts.append(piece)
     value = "".join(parts)
     while value.startswith("(") and value.endswith(")") and _encloses(value):
         value = value[1:-1]
@@ -221,7 +224,7 @@ def _reflected_element(
     return ElementSignature(
         kind=element["kind"],
         table=element["table"],
-        name=element["table"],
+        name=element["name"],
         key=tuple(element["key"]),
         labels=labels,
         dynamic_label=element["dynamic_label"],

@@ -17,7 +17,7 @@ This page lists what the dialect does not support, the Spanner behaviors that di
 | Change stream queries | `NotSupportedError` | None |
 | Autogenerate of property graphs | Provisional: it compares the emulator's description of a graph, and Cloud Spanner's may differ in details such as how an expression is written | Check the generated migration; `include_object` with `type_="property_graph"` leaves graphs out |
 | Dropping or retyping a table or column that a property graph uses | `CommandError` from `op.drop_table`, `op.drop_column` and `op.alter_column` (Cloud Spanner rejects the statement, the emulator aborts: [emulator#429](https://github.com/GoogleCloudPlatform/cloud-spanner-emulator/issues/429)) | `op.drop_property_graph` first; autogenerate writes it |
-| Aliases and options of a reflected property graph | Spanner does not report `AS alias`, nor graph options: `get_property_graph()` leaves them out, and `from_reflected()` recovers an alias from the edges when it can | Keep the declaration in your models |
+| Aliases and options of a reflected property graph | The emulator does not report `AS alias` (the reference says Cloud Spanner does, as the element `name`; not verified), nor graph options: `from_reflected()` uses a reported `name`, else recovers the alias from the edges when it can | Keep the declaration in your models |
 | Labels and properties with `OPTIONS (description, synonyms)`, graphs in named schemas | Not supported: the emulator rejects them | Leave them out |
 | Spanner Graph on PostgreSQL-dialect databases | The server rejects the statements | Use a GoogleSQL database |
 | A graph element as a `GRAPH_TABLE` column | Cannot be declared with scalar columns | Return its properties, or `SAFE_TO_JSON(n)` as `JSON` |

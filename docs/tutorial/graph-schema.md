@@ -36,7 +36,7 @@ Graphs after drop_all: []
 - **`NodeReference(node, edge_columns=, node_columns=)`** says which node an edge starts from or ends at, through which columns. Without `node_columns`, Spanner uses the node's own key. `node` is the element name of the node: its alias, or its table name.
 - **`labels=[GraphLabel(...)]`** gives an element labels, each with the properties it exposes. `DefaultLabel()` is the label named like the element. An element with no labels has its default label, with every column as a property.
 - **Properties** are `AllColumns(except_=[...])`, `NoProperties()` or `Properties("col", ..., name=expression)`. The expressions are SQLAlchemy expressions over the table's columns, rendered with their values inline, as an index expression is.
-- **`dynamic_label=`** and **`dynamic_properties=`** name a `STRING` column that holds each row's label, and a `JSON` column that holds more properties. At most one node table, and one edge table, has a dynamic label.
+- **`dynamic_label=`** and **`dynamic_properties=`** name a `STRING` column that holds each row's label, and a `JSON` column that holds more properties. A table with a dynamic label must be the only node table (or the only edge table) of the graph: Spanner rejects the graph otherwise, and so does `PropertyGraph`. Dynamic properties have no such rule.
 - **`validate_element_key_uniqueness=`** and **`allow_view_with_volatile_column=`** are the graph options of Spanner.
 
 ### Alias or label { #alias-or-label }
@@ -51,7 +51,7 @@ A graph is registered in the `MetaData` of its tables. `metadata.create_all()` c
 --8<-- "tutorial/graph_schema.py:132:133"
 ```
 
-`create_all()` also creates a graph you add to models whose tables exist already: with `checkfirst` (the default) it looks up the tables that are not being created now, and creates the graph with `IF NOT EXISTS` when they are all there. That costs one extra DDL batch. With `checkfirst=False` a graph is created only together with all its tables. A second `create_all()` leaves existing graphs alone. Spanner has no `ALTER PROPERTY GRAPH`: to change a graph, run `CreatePropertyGraph(graph, or_replace=True)`.
+`create_all()` also creates a graph you add to models whose tables exist already: with `checkfirst` (the default) it looks up the tables that are not being created now, and creates the graph when they are all there and it does not exist yet. A graph that exists is looked up with one query, and no DDL is sent for it, so calling `create_all()` at every start-up starts no schema update. With `checkfirst=False` a graph is created only together with all its tables. Spanner has no `ALTER PROPERTY GRAPH`: to change a graph, run `CreatePropertyGraph(graph, or_replace=True)`.
 
 `CreatePropertyGraph(graph, or_replace=, if_not_exists=)` and `DropPropertyGraph(graph, if_exists=)` run one statement with `connection.execute()`. `print(CreatePropertyGraph(graph).compile(dialect=SpannerDialect()))` shows the DDL.
 
@@ -84,11 +84,11 @@ A PostgreSQL-dialect database has no graphs: the methods return nothing and send
 What is in a reflected graph, and what is not:
 
 - **Sorted lists.** Spanner returns elements, labels and properties in no stable order, so the parser sorts them: node and edge tables by table and labels, labels and properties by name. Keys and the columns of a node reference keep the order of the DDL, which is part of their meaning.
-- **No aliases.** An element's `table` is its base table: `AS alias` is not reported. An alias survives only as the name an edge uses for a node (`source["node"]`), and as the name of a default label.
+- **Aliases.** An element's `table` is its base table. Its `name` is what Spanner reports as the element's name: the reference says it is the alias, but emulator 1.5.60 returns the table, so there `AS alias` is not reported, and the alias survives only as the name an edge uses for a node (`source["node"]`) and as the name of a default label. When `name` differs from `table`, `from_reflected()` uses it as the alias. Not verified on Cloud.
 - **Expanded `ALL COLUMNS`.** Every label lists its properties by name, and every property its SQL expression, as Spanner stores it.
 - **No options.** Graph options (`validate_element_key_uniqueness`...) are not in the document, so they are not reflected.
 
-`PropertyGraph.from_reflected(reflected, metadata=None, name=None)` rebuilds a definition, for a `CREATE` that recreates the graph. The rebuilt graph means the same thing, but is written differently: every element has explicit labels and property lists, derived expressions are Spanner's own text, and an alias is recovered from the edges' references and the labels. When two references cannot be matched to node tables with certainty it raises `ArgumentError` instead of guessing which node an edge ends at. Tables the `metadata` holds are used, and the others are named.
+`PropertyGraph.from_reflected(reflected, metadata=None, name=None)` rebuilds a definition, for a `CREATE` that recreates the graph. The rebuilt graph means the same thing, but is written differently: every element has explicit labels and property lists, derived expressions are Spanner's own text, and an alias is the reported `name` when it differs from the table, and otherwise it is recovered from the edges' references and the labels. When two references cannot be matched to node tables with certainty it raises `ArgumentError` instead of guessing which node an edge ends at. Tables the `metadata` holds are used, and the others are named.
 
 ## Copy a graph to another `MetaData` { #copy-a-graph-to-another-metadata }
 

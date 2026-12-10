@@ -27,4 +27,5 @@ Newer minor versions of the emulator may work. The pinned image in `docker/compo
 
 - **Databases.** GoogleSQL and [PostgreSQL-dialect databases](../advanced/postgresql.md).
 - **Vector search.** Vector indexes and approximate nearest neighbor searches need an Enterprise or Enterprise Plus edition instance. Exact searches work on every edition. See [Connect to Cloud Spanner](../advanced/cloud.md#run-vector-indexes-and-approximate-searches).
+- **Spanner Graph.** Needs an Enterprise or Enterprise Plus edition instance and a GoogleSQL database. See [Graph schema](../tutorial/graph-schema.md) and [Limits and unsupported features](../advanced/limitations.md).
 - **The emulator.** It differs from Cloud Spanner in places, such as staleness, statement hints and vector indexes. See [Limits and unsupported features](../advanced/limitations.md#where-the-emulator-differs-from-cloud-spanner).

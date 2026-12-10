@@ -41,7 +41,7 @@ from aiospanner.sqlalchemy.property_graph import (
     PropertyGraph,
 )
 
-__all__ = ["CreatePropertyGraphOp", "DropPropertyGraphOp"]
+__all__ = ["CreatePropertyGraphOp", "DropPropertyGraphOp", "IrreversibleOp"]
 
 
 def _check_dialect(operations: Operations, what: str) -> None:
@@ -120,12 +120,17 @@ class CreatePropertyGraphOp(MigrateOperation):
         operations.invoke(cls(graph, or_replace=or_replace, if_not_exists=if_not_exists))
 
     def reverse(self) -> MigrateOperation:
-        """The downgrade: the previous graph again, or a drop."""
+        """The downgrade: the previous graph again, or a drop.
+
+        A replace whose previous definition is not known has no downgrade that can be
+        written: the reverse is an :class:`IrreversibleOp`, which renders as a ``raise``.
+        """
         if self.or_replace:
             if self.previous is None:
-                raise ValueError(
-                    f"cannot reverse the replace of {self.graph.name!r}: "
-                    "the definition it replaces is not known"
+                return IrreversibleOp(
+                    f"cannot restore the property graph {self.graph.name!r}: the definition "
+                    "it replaced is not known; write the downgrade by hand with "
+                    "op.create_property_graph(..., or_replace=True)"
                 )
             return CreatePropertyGraphOp(self.previous, or_replace=True, previous=self.graph)
         return DropPropertyGraphOp(
@@ -171,11 +176,17 @@ class DropPropertyGraphOp(MigrateOperation):
         operations.invoke(cls(name, if_exists=if_exists))
 
     def reverse(self) -> MigrateOperation:
-        """The downgrade: create the graph again."""
+        """The downgrade: create the graph again.
+
+        When the graph could not be rebuilt from what Spanner reported (the references of
+        its edges could not be matched to node tables) the reverse is an
+        :class:`IrreversibleOp`: the upgrade is still generated, and the downgrade says
+        what to write.
+        """
         if self.previous is None:
-            raise ValueError(
-                f"cannot reverse the drop of the property graph {self.name!r}: its definition "
-                "is not known (the references of its edges could not be matched to node tables): "
+            return IrreversibleOp(
+                f"cannot recreate the property graph {self.name!r}: its definition could not "
+                "be rebuilt (the references of its edges could not be matched to node tables); "
                 "write the downgrade by hand with op.create_property_graph()"
             )
         return CreatePropertyGraphOp(self.previous)
@@ -183,6 +194,29 @@ class DropPropertyGraphOp(MigrateOperation):
     def to_diff_tuple(self) -> tuple[str, PropertyGraph | str]:
         """The entry ``compare_metadata()`` reports."""
         return ("remove_property_graph", self.previous if self.previous is not None else self.name)
+
+
+class IrreversibleOp(MigrateOperation):
+    """The downgrade of an operation that cannot be reversed.
+
+    Autogenerate writes ``raise NotImplementedError(message)`` in its place, so the
+    rest of the migration is generated and a downgrade that reaches it stops with the
+    message instead of doing half of the work.
+
+    Args:
+        message: What to do by hand.
+    """
+
+    def __init__(self, message: str) -> None:
+        self.message = message
+
+    def reverse(self) -> MigrateOperation:
+        """Raise: there is no way back from an irreversible operation."""
+        raise ValueError(self.message)
+
+    def to_diff_tuple(self) -> tuple[str, str]:
+        """The entry ``compare_metadata()`` reports."""
+        return ("irreversible", self.message)
 
 
 @Operations.implementation_for(CreatePropertyGraphOp)
@@ -227,6 +261,11 @@ def _render_create(autogen_context: Any, op: CreatePropertyGraphOp) -> str:
     for name in sorted(used):
         autogen_context.imports.add(_IMPORT + name)
     return "\n".join(lines) + "\n)"
+
+
+@renderers.dispatch_for(IrreversibleOp)
+def _render_irreversible(autogen_context: Any, op: IrreversibleOp) -> str:
+    return f"raise NotImplementedError({op.message!r})"
 
 
 @renderers.dispatch_for(DropPropertyGraphOp)

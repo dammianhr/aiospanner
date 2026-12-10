@@ -21,6 +21,7 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import (
     MetaData,
+    event,
     insert,
     inspect,
     text,
@@ -245,3 +246,21 @@ async def test_insert_into_declared_tables_still_works(fresh: AsyncEngine) -> No
         await conn.execute(insert(t["Person"]), [{"id": 1, "name": "Ana", "age": 30}])
         count = (await conn.execute(text("SELECT COUNT(*) FROM Person"))).scalar_one()
     assert count == 1
+
+
+async def test_a_second_create_all_sends_no_ddl_for_graphs_that_exist(engine: AsyncEngine) -> None:
+    """An application that calls create_all() at start-up must not start a schema update."""
+    sent: list[str] = []
+
+    def record(conn: Any, cursor: Any, statement: str, *args: Any) -> None:
+        sent.append(statement)
+
+    metadata = MetaData()
+    define(metadata)
+    event.listen(engine.sync_engine, "before_cursor_execute", record)
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(metadata.create_all)
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", record)
+    assert [s for s in sent if s.lstrip().upper().startswith(("CREATE", "DROP", "ALTER"))] == []

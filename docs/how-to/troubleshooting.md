@@ -40,6 +40,10 @@ Find the error you see, then follow the link to the page that explains the cause
 | `InvalidVectorQueryError` | [Errors: InvalidVectorQueryError](../advanced/errors.md#invalidvectorqueryerror) |
 | Spanner rejects a list of floats for a `FLOAT32` vector column | [Limits and unsupported features](../advanced/limitations.md#spanner-behaviors-that-surprise) |
 | A statement with `OFFSET` and no `LIMIT`, or `UPDATE` or `DELETE` with no `WHERE`, fails in text SQL | [Limits and unsupported features](../advanced/limitations.md#spanner-behaviors-that-surprise) |
+| `A value is required for bind parameter 'Person'` (or `Owns`) from a GQL statement written with `text()` | [Graph queries: write GQL with gql()](../tutorial/graph-queries.md#write-gql-with-gql) |
+| A `WHERE` of the outer query on a `graph_table()` column fails with `Failed to find column` on the emulator | [Graph queries: limits of GRAPH_TABLE](../tutorial/graph-queries.md#limits-of-graph-table) |
+| `CommandError: cannot drop the table ...: the property graph ... uses it` from a migration | [Migrations with Alembic: property graphs](../advanced/alembic.md#property-graphs) |
+| The emulator stops answering after `DROP TABLE` or `DROP COLUMN` | [Limits and unsupported features](../advanced/limitations.md): a property graph uses it; drop the graph first |
 | An attribute of a model fails to load after a commit | [CRUD: open sessions](../tutorial/crud.md#open-sessions) |
 
 ## Tests { #tests }

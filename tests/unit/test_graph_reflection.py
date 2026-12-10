@@ -300,3 +300,45 @@ def test_a_rebuilt_graph_reflects_to_the_same_description_in_the_parser_sense() 
         assert f"LABEL {label['name']}" in text
         for property_name in label["properties"]:
             assert property_name in text
+
+
+# --- the element name ------------------------------------------------------------------------
+
+
+def with_reported_aliases(name: str, **aliases: str) -> Any:
+    """The fixture of a graph as a database would return it if ``name`` were the alias."""
+    document = copy.deepcopy(FIXTURES[name])
+    for element in (*document["nodeTables"], *document.get("edgeTables", [])):
+        label = element["labelNames"][0]
+        if label in aliases:
+            element["name"] = aliases[label]
+    return parse_property_graph(name, document)
+
+
+def test_the_element_name_is_kept_and_is_the_table_on_the_emulator() -> None:
+    for name in FIXTURES:
+        graph = reflect(name)
+        assert all(
+            element["name"] == element["table"]
+            for element in (*graph["node_tables"], *graph["edge_tables"])
+        )
+
+
+def test_a_reported_alias_is_the_alias_even_where_references_cannot_say() -> None:
+    """Two nodes and two references that match no table and no label: now certain."""
+    reflected = reflect("g_alias")
+    for node in reflected["node_tables"]:
+        node["labels"] = ["Z" + node["table"]]
+        node["name"] = {"Person": "Alpha", "Account": "Beta"}[node["table"]]
+    for edge in reflected["edge_tables"]:
+        edge["source"]["node"], edge["destination"]["node"] = "Alpha", "Beta"
+        edge["name"] = "Owns"
+    text = ddl(PropertyGraph.from_reflected(reflected))
+    assert "Person AS Alpha KEY (id)" in text
+    assert "Account AS Beta KEY (id)" in text
+    assert "SOURCE KEY (id) REFERENCES Alpha (id)" in text
+    assert "PersonOwnAccount AS Owns KEY (id, account_id)" in text
+
+
+def test_an_equal_name_leaves_the_matching_by_references_in_charge() -> None:
+    assert "Person AS P KEY (id) LABEL Human" in ddl(rebuilt("g_alias"))
