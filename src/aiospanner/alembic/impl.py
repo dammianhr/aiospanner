@@ -8,6 +8,7 @@ any DDL is sent.
 
 from __future__ import annotations
 
+import decimal
 import re
 from typing import Any, Literal, cast
 
@@ -74,6 +75,21 @@ def _unwrap(value: str) -> str:
     return value
 
 
+def _as_number(default: str) -> decimal.Decimal | None:
+    """The number a reflected or rendered default stands for, or ``None`` if it is not one.
+
+    PostgreSQL prints ``-1.5`` as ``(- (1.5)::double precision)``, ``1e3`` as
+    ``'1000'::numeric`` and ``1e22`` with a cast of a cast: casts, parentheses and quotes are
+    how it writes the value, so they are removed before the text is read as a number.
+    """
+    text = re.sub(r"[()'\s]", "", _strip_casts(default))
+    try:
+        number = decimal.Decimal(text)
+    except decimal.InvalidOperation:
+        return None
+    return number if number.is_finite() else None
+
+
 def _normalize_default(default: str | None, *, postgresql: bool) -> str | None:
     """Reduce a rendered column default to what both sides agree on.
 
@@ -114,11 +130,24 @@ def _visit_alter_column(element: SpannerAlterColumn, compiler: DDLCompiler, **kw
     return f"{table} ALTER COLUMN {column} {base.format_type(compiler, element.type_)}{not_null}"
 
 
+def _format_default(compiler: DDLCompiler, element: base.ColumnDefault) -> str:
+    """Render the default with the type of its column, which a plain string is read as.
+
+    Alembic's own formatter gives the default an ``Integer`` stand-in column, so it could
+    not tell a numeric column from a string one.
+    """
+    type_ = element.existing_type if element.existing_type is not None else sqltypes.NullType()
+    default = compiler.get_column_default_string(Column("x", type_, server_default=element.default))
+    if default is None:  # pragma: no cover - a ColumnDefault only renders for a default
+        raise CommandError("the default of a column rendered as nothing")
+    return default
+
+
 @compiles(base.ColumnDefault, "spanner")
 def _visit_column_default(element: base.ColumnDefault, compiler: DDLCompiler, **kw: Any) -> str:
     """``SET DEFAULT (expression)``: GoogleSQL needs the parentheses; PostgreSQL accepts them."""
     action = (
-        f"SET DEFAULT ({base.format_server_default(compiler, element.default)})"
+        f"SET DEFAULT ({_format_default(compiler, element)})"
         if element.default is not None
         else "DROP DEFAULT"
     )
@@ -213,7 +242,9 @@ class SpannerImpl(DefaultImpl):
             autoincrement: Ignored.
             comment: Unsupported: a new comment.
             existing_comment: Ignored.
-            existing_type: The current type. GoogleSQL needs it to change nullability.
+            existing_type: The current type. GoogleSQL needs it to change nullability, and a
+                plain string ``server_default`` needs it (or ``type_``) to be read as a number
+                or a boolean: without a type it stays a string literal.
             existing_server_default: The current default, set again after a change of type.
             existing_nullable: The current nullability, restated by a change of type.
             existing_autoincrement: Ignored.
@@ -256,12 +287,15 @@ class SpannerImpl(DefaultImpl):
             "existing_nullable": existing_nullable,
             "existing_comment": existing_comment,
         }
+        # A plain string default is read as a value of the type the column ends with.
+        default_common = {**common, "existing_type": type_ if type_ is not None else existing_type}
         if self._is_postgresql:
+            # The default goes last: Spanner drops it when the type changes.
             super().alter_column(
                 table_name,
                 column_name,
                 nullable=nullable,
-                server_default=server_default,
+                server_default=False,
                 type_=type_,
                 **common,
             )
@@ -269,15 +303,25 @@ class SpannerImpl(DefaultImpl):
             if type_ is not None and final_nullable is False:
                 # Spanner drops NOT NULL when a column changes type: restate it.
                 self._exec(base.ColumnNullable(table_name, column_name, False, **common))
-            if type_ is not None and server_default is False:
-                self._restore_default(table_name, column_name, existing_server_default, common)
+            if server_default is not False:
+                self._exec(
+                    base.ColumnDefault(table_name, column_name, server_default, **default_common)
+                )
+            elif type_ is not None:
+                self._restore_default(
+                    table_name, column_name, existing_server_default, default_common
+                )
             return
         if type_ is not None or nullable is not None:
             self._exec(self._googlesql_alter(table_name, column_name, nullable, type_, common))
             if server_default is False:
-                self._restore_default(table_name, column_name, existing_server_default, common)
+                self._restore_default(
+                    table_name, column_name, existing_server_default, default_common
+                )
         if server_default is not False:
-            self._exec(base.ColumnDefault(table_name, column_name, server_default, **common))
+            self._exec(
+                base.ColumnDefault(table_name, column_name, server_default, **default_common)
+            )
 
     def _restore_default(
         self, table_name: str, column_name: str, default: Any, common: dict[str, Any]
@@ -337,6 +381,11 @@ class SpannerImpl(DefaultImpl):
     ) -> bool:
         """Whether the defaults differ, after removing the casts PostgreSQL prints.
 
+        Alembic hands over a plain string default as the text itself, so ``"abc"`` would
+        never equal the reflected ``'abc'``. A string default is compared as the DDL
+        renders it: a number or a boolean for such a column, a quoted string otherwise.
+        Numbers compare by value, so ``-1.5`` and ``1e3`` match what PostgreSQL reflects.
+
         Args:
             inspector_column: The reflected column.
             metadata_column: The column of the metadata.
@@ -347,6 +396,20 @@ class SpannerImpl(DefaultImpl):
             ``True`` when the defaults differ.
         """
         pg = self._is_postgresql
+        clause = metadata_column.server_default
+        if isinstance(clause, DefaultClause) and isinstance(clause.arg, str):
+            compiler = self.dialect.ddl_compiler(self.dialect, None)  # type: ignore[arg-type]
+            rendered_metadata_default = compiler.get_column_default_string(metadata_column)
+            affinity = metadata_column.type._type_affinity
+            if affinity is not None and issubclass(
+                affinity,
+                (sqltypes.Integer, sqltypes.Float, sqltypes.Numeric),
+            ):
+                # Numbers compare by value: PostgreSQL reflects them in several shapes.
+                wanted = _as_number(str(rendered_metadata_default))
+                found = _as_number(str(rendered_inspector_default))
+                if wanted is not None and found is not None:
+                    return wanted != found
         return _normalize_default(rendered_inspector_default, postgresql=pg) != _normalize_default(
             rendered_metadata_default, postgresql=pg
         )

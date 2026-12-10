@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- A plain string `server_default` on an integer, float, numeric or boolean column (`server_default="0"`) is read as a value of the column's type instead of a string literal, which Spanner rejected with "Expected type INT64; found STRING". It applies to GoogleSQL and PostgreSQL-dialect databases, to `create_table`, `add_column` and `alter_column`, and autogenerate compares it without reporting a difference. A string that is not a value of the type raises `CompileError`; other column types keep the string literal, and `sa.text(...)` still writes an expression. `alter_column` needs `existing_type` or `type_` to know the type. On PostgreSQL, `alter_column` sets the default after the type change, which Spanner would otherwise drop.
+
 ### Changed
 
 - `uv.lock` is resolved for Python 3.11.5 and later (`environments` in `[tool.uv]`), so the development environment gets the releases of `soupsieve`, a dependency of the docs build, that fix its published advisories. The library still supports Python 3.11.0 and later.
