@@ -1,10 +1,8 @@
 name: CI
 
-# Pushes to develop and release tags run these jobs from publish.yml, which
-# publishes only when they pass.
+# Pushes to develop and main run these jobs from publish.yml, which publishes only
+# when they pass.
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_call:
 
