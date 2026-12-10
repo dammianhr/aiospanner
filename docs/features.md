@@ -43,6 +43,12 @@ Everything aiospanner does, grouped by the job it helps with. Each item links to
 - **Checks before Spanner.** Invalid vector indexes raise `CompileError` at compile time. Vectors of the wrong length, zero vectors in a cosine distance, NaN or missing search options raise `InvalidVectorQueryError` when you build the query.
 - **Recall measurement.** A recipe compares ANN with exact results on your data. See [Measure vector recall](how-to/vector-recall.md).
 
+## Spanner Graph
+
+- **GQL as text.** `gql()` turns GQL into a SQLAlchemy statement with `@name` parameters, escaping the colons that `text()` would read as binds. `Connection`, `Session` and `from_statement()` run it. See [Graph queries](tutorial/graph-queries.md).
+- **`GRAPH_TABLE` in a `FROM` clause.** `graph_table()` joins a graph query with tables; `quote_identifier()` quotes names chosen at run time.
+- **Nodes and edges as JSON.** `SAFE_TO_JSON` results decode to `dict` and `list`, and `GraphNodeJSON` and `GraphEdgeJSON` describe them.
+
 ## Data API for bulk work
 
 - **`aiospanner.Database`.** Queries, read-only snapshots and read-write transactions without an ORM. See [Bulk writes with the data API](tutorial/data-api.md).

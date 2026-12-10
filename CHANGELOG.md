@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- Spanner Graph queries: `gql()`, `graph_table()` and `quote_identifier()` in `aiospanner.sqlalchemy`, and the `GraphNodeJSON`, `GraphEdgeJSON` and `GraphElementJSON` types of a `SAFE_TO_JSON` result. `gql()` turns GQL text into a SQLAlchemy `text()` statement with `@name` parameters: a GoogleSQL lexer finds the parameters and escapes every other colon, so `(:Person)-[:Owns]->(a)` is no longer read as bind parameters, and a typed `bindparam()` reaches Spanner with its type. `graph_table()` builds `GRAPH_TABLE(graph MATCH ... RETURN ...) AS name` for a `FROM` clause. See Graph queries in the tutorial and ADR-0006.
+
 ### Fixed
 
 - The `bindparam()` types of a `text()` statement reach Spanner. SQLAlchemy does not call `setinputsizes` for plain text, so `bindparam("doc", type_=JSON)` was sent as `STRING` and `bindparam("v", type_=Vector(n))` as `ARRAY<FLOAT64>`, and `JSON_TYPE`, `COSINE_DISTANCE` and an `INSERT` into a `FLOAT32` column rejected them. The execution context now declares the typed binds, on both dialects and both backends. A bind with no type, and everything sent through `exec_driver_sql()`, is still inferred from the value.
