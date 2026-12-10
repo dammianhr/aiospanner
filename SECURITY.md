@@ -90,6 +90,6 @@ The emulator has no authentication and keeps data in memory. `docker/compose.yml
 
 - Packages are published from GitHub Actions with [trusted publishing](https://docs.pypi.org/trusted-publishers/); no API token is stored. Pushes to `develop` go to TestPyPI. A push to `main` goes to PyPI only when its version has a dated changelog section and no tag, and after a maintainer approves the `pypi` environment; the workflow then creates the tag and the release.
 - Workflows pin every action to a commit SHA, run with read-only `contents` permission and do not keep the checkout token.
-- Only three jobs get `id-token: write`: the two publish jobs, for trusted publishing, and the docs Deploy job, which also gets `pages: write` and runs only on `main`, when the repository variable `PAGES_DEPLOY` is `true`.
+- Only three jobs get `id-token: write`: the two publish jobs, for trusted publishing, and the docs Deploy job, which also gets `pages: write` and runs only on `main`, after a release, when the repository variable `PAGES_DEPLOY` is `true`.
 - One job gets `contents: write`: the one that creates the tag and the release, after the upload to PyPI. The tag ruleset keeps tags from being moved or deleted.
 - `uv.lock` pins the development and CI environment.
