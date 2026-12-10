@@ -8,7 +8,7 @@ This page reads singers without taking locks, reads the table as it was before a
 
 It needs the emulator and `DATABASE_URL` from [First steps](first-steps.md).
 
-## Run it
+## Run it { #run-it }
 
 ```bash
 python docs_src/tutorial/reads.py
@@ -20,7 +20,7 @@ Singers before Billie: 3
 Singers now: 4
 ```
 
-## Choose the kind of connection
+## Choose the kind of connection { #choose-the-kind-of-connection }
 
 A plain `engine.connect()` or session opens a read-write transaction, and its reads take shared locks until it ends, as [Transactions and retries](transactions.md) explains. Spanner recommends read-only transactions for work that only reads: they take no locks, Spanner never aborts them, and they can run on any replica. See [Transactions](https://cloud.google.com/spanner/docs/transactions) in the Spanner documentation.
 
@@ -36,7 +36,7 @@ All three are execution options on the engine. `engine.execution_options(...)` r
 --8<-- "tutorial/reads.py:26:30"
 ```
 
-## Read without locks
+## Read without locks { #read-without-locks }
 
 Bind a session factory to the read-only engine and use it wherever you only read:
 
@@ -51,7 +51,7 @@ DML on a read-only connection fails with `ProgrammingError: a read-only transact
 !!! note "Not an access control"
     `read_only=True` catches mistakes in your code, but the same credentials can still write through another connection. To stop an app from writing, grant its service account or [database role](../advanced/cloud.md) read permissions only.
 
-## Read data as it was
+## Read data as it was { #read-data-as-it-was }
 
 Pass `staleness` to read at an earlier time. The script records the time on Spanner's clock, adds a singer, and then reads at the recorded time:
 
@@ -72,7 +72,7 @@ For example, `staleness={"exact_staleness": dt.timedelta(seconds=10)}` reads the
 
 A stale read sees the schema of its time too. Reading at a time before a table existed fails with `ProgrammingError` ... `400 Table not found: singers`. On a fresh emulator database, wait until the table is older than the staleness you ask for.
 
-## Run single reads
+## Run single reads { #run-single-reads }
 
 With `isolation_level="AUTOCOMMIT"`, each query runs alone, as a single read without locks. This is the only mode that accepts `max_staleness` and `min_read_timestamp`, because Spanner allows them only for single reads:
 
@@ -84,7 +84,7 @@ Spanner may return data up to 10 seconds old. The emulator returns the latest da
 
 On an autocommit connection each DML statement commits on its own, and aiospanner runs it again if Spanner aborts it. A large `UPDATE` or `DELETE` can run as partitioned DML instead; see [Isolation, autocommit and partitioned DML](../advanced/isolation.md).
 
-## Recap
+## Recap { #recap }
 
 - Use `engine.execution_options(read_only=True)` for work that only reads: no locks, no aborts, one snapshot.
 - `staleness` reads at an earlier time: `read_timestamp` or `exact_staleness` on read-only connections, all four keys on autocommit connections.

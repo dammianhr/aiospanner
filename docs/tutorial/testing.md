@@ -6,7 +6,7 @@ This page sets up pytest so that every test gets a fresh, empty database on the 
 --8<-- "tutorial/testing/test_singers.py"
 ```
 
-## Install and enable the plugin
+## Install and enable the plugin { #install-and-enable-the-plugin }
 
 The fixtures come from a pytest plugin in `aiospanner.testing`. Install the `testing` extra, which adds `pytest` and `pytest-asyncio`:
 
@@ -22,7 +22,7 @@ The plugin has no entry point, so installing it does not activate it. Enable it 
 
 pytest accepts `pytest_plugins` only in a top-level `conftest.py`, not in one deeper in the test tree.
 
-## Configure pytest-asyncio
+## Configure pytest-asyncio { #configure-pytest-asyncio }
 
 The plugin's fixtures are async and run on pytest-asyncio's session event loop. Add this to your `pyproject.toml`:
 
@@ -42,7 +42,7 @@ The loop scope matters as soon as a fixture shares an engine between tests. An e
 RuntimeError: Task <Task pending ...> got Future <Task pending ...> attached to a different loop
 ```
 
-## Run the tests
+## Run the tests { #run-the-tests }
 
 Start the emulator as in [First steps](first-steps.md) and run pytest with `SPANNER_EMULATOR_HOST` set:
 
@@ -62,7 +62,7 @@ docs_src/tutorial/testing/test_singers.py::test_schema_from_ddl PASSED   [100%]
 
 The tests do not need the `tutorial` database or `DATABASE_URL`: each one creates its own database.
 
-## Mark emulator tests
+## Mark emulator tests { #mark-emulator-tests }
 
 ```python title="docs_src/tutorial/testing/test_singers.py"
 --8<-- "tutorial/testing/test_singers.py:12:12"
@@ -95,7 +95,7 @@ Mark tests that need a real Spanner instance, such as ones that check recall of 
 !!! warning
     Tests marked `cloud` run against a real instance and can cost money or change data. Run them only against a database meant for tests.
 
-## Get a fresh database per test
+## Get a fresh database per test { #get-a-fresh-database-per-test }
 
 The plugin has three fixtures:
 
@@ -107,7 +107,7 @@ The plugin has three fixtures:
 
 The path fixtures return an `aiospanner.DatabasePath`, as does the factory. Its string form is `projects/<project>/instances/<instance>/databases/<database>`, so it goes straight into an engine URL. The databases from the two path fixtures are dropped when their test ends; databases from `spanner_database_factory` are dropped when the test session ends.
 
-### Run every test on both backends
+### Run every test on both backends { #run-every-test-on-both-backends }
 
 ```python title="docs_src/tutorial/testing/test_singers.py"
 --8<-- "tutorial/testing/test_singers.py:27:36"
@@ -121,7 +121,7 @@ Because every test gets its own database, tests do not see each other's rows:
 --8<-- "tutorial/testing/test_singers.py:39:51"
 ```
 
-### Create a database with a schema
+### Create a database with a schema { #create-a-database-with-a-schema }
 
 `spanner_database_factory` takes DDL statements and applies them when it creates the database:
 
@@ -133,11 +133,11 @@ Use it for a schema written in DDL rather than SQLAlchemy models, or for several
 
 The emulator allows 100 databases per instance, one of several [differences from Cloud Spanner](../advanced/limitations.md#where-the-emulator-differs-from-cloud-spanner). If a fixture of yours creates a database for every test, drop it in the fixture's teardown with `await spanner_database_factory.drop(path)`, or a suite of more than about 100 such tests fails with `429 Too many databases for instance`.
 
-## Create databases outside pytest
+## Create databases outside pytest { #create-databases-outside-pytest }
 
 The functions behind the fixtures are in `aiospanner.testing`: `create_database(ddl=(), database=None, dialect="googlesql")` and `drop_database(path)`. [First steps](first-steps.md#create-the-tutorial-database) uses `create_database` to make the tutorial database. Both work only with the emulator and raise `ConfigurationError` when `SPANNER_EMULATOR_HOST` is not set. See the [testing reference](../reference/testing.md) for every parameter.
 
-## Recap
+## Recap { #recap }
 
 - Install the `testing` extra and enable the plugin with `pytest_plugins = ["aiospanner.testing.pytest_plugin"]` in the top-level `conftest.py`.
 - Set pytest-asyncio's fixture and test loop scopes to `session`.

@@ -8,7 +8,7 @@ This page stores a mood vector for each song and finds the songs closest to a qu
 
 The vectors have three dimensions, roughly energy, sadness and warmth, so they fit on a line. Real embeddings from a model have hundreds. The script needs the emulator and `DATABASE_URL` from [First steps](first-steps.md).
 
-## Run it
+## Run it { #run-it }
 
 ```bash
 python docs_src/tutorial/vector_search.py
@@ -27,7 +27,7 @@ Closest to [0.9, 0.5, 0.0]: Sinnerman
 Error: COSINE_DISTANCE compares a vector of 3 dimensions with a value of 2
 ```
 
-## Declare a vector column
+## Declare a vector column { #declare-a-vector-column }
 
 ```python title="docs_src/tutorial/vector_search.py" hl_lines="7"
 --8<-- "tutorial/vector_search.py:17:23"
@@ -37,7 +37,7 @@ Error: COSINE_DISTANCE compares a vector of 3 dimensions with a value of 2
 
 `Vector(3, "FLOAT64")` gives `ARRAY<FLOAT64>`. Spanner recommends `FLOAT32` for columns with a vector index, which [Vector indexes](vector-indexes.md) adds.
 
-## Find the nearest rows
+## Find the nearest rows { #find-the-nearest-rows }
 
 Order by a distance function and take a `LIMIT`. Label the distance to select it and sort by it:
 
@@ -63,7 +63,7 @@ Every function returns a `FLOAT64`.
 
 The functions compile for the Spanner dialect only; other dialects raise `CompileError`. `str(statement)` still prints the SQL for debugging.
 
-## Leave out rows without a vector
+## Leave out rows without a vector { #leave-out-rows-without-a-vector }
 
 `La Vie en rose` has no mood vector. Its distance is `NULL`, and Spanner sorts `NULL` first in ascending order, so a query without a filter returns it first:
 
@@ -77,7 +77,7 @@ Unfiltered first row: ('La Vie en rose', None)
 
 On a nullable vector column, always add `.where(Song.mood.is_not(None))`.
 
-## Reuse a statement with different vectors
+## Reuse a statement with different vectors { #reuse-a-statement-with-different-vectors }
 
 To build a statement once and run it with different vectors, pass a `bindparam`. It takes the type of the vector column:
 
@@ -85,7 +85,7 @@ To build a statement once and run it with different vectors, pass a `bindparam`.
 --8<-- "tutorial/vector_search.py:82:91"
 ```
 
-## Query with numpy arrays
+## Query with numpy arrays { #query-with-numpy-arrays }
 
 With the `numpy` extra installed, numpy arrays work as stored values and as query vectors:
 
@@ -103,7 +103,7 @@ Strange Fruit list [0.1, 0.95, 0.2]
 
 Vectors load back as `list[float]`, not as numpy arrays. Wrap them with `numpy.array()` if you need arrays.
 
-## Invalid arguments
+## Invalid arguments { #invalid-arguments }
 
 Building a distance function checks its arguments and raises `aiospanner.InvalidVectorQueryError`, a subclass of `ValueError`, before anything reaches Spanner:
 
@@ -123,7 +123,7 @@ It is raised when:
 - The value is all zeros in `cosine_distance`: the cosine distance to a zero vector is undefined.
 - Both arguments are `Vector` expressions with different dimensions or element types.
 
-## Recap
+## Recap { #recap }
 
 - `Vector(n)` declares an embedding column, `ARRAY<FLOAT32>(vector_length=>n)`.
 - Order by `cosine_distance` or `euclidean_distance` ascending, or `dot_product` descending, and add a `LIMIT`.
