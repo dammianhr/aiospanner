@@ -57,6 +57,18 @@ The app reads its settings from environment variables when it starts, and refuse
 | `APP_BATCH_MAX_ITEMS` | Most items `POST /items/batch` accepts, up to `20000`, the rows of one commit. Default `1000`. |
 | `APP_TRANSACTION_TIMEOUT` | Seconds a write may take: the deadline of `run_transaction` and of the batch commit. Default `30`. |
 
-The app is a regular ASGI app. To serve it, create a database and start any ASGI server (for example `uvicorn`, installed separately) on `examples/fastapi/app.py`.
+## Serve it with uvicorn
+
+The app is a regular ASGI app. `run.py` creates a database for you; to serve the app yourself, create one and start [uvicorn](https://www.uvicorn.org/), installed separately, from the root of the repository:
+
+```bash
+pip install "aiospanner[fastapi]" uvicorn
+export SPANNER_EMULATOR_HOST=localhost:9010
+export DATABASE_PATH=$(python -c 'import asyncio; from aiospanner.testing import create_database; print(asyncio.run(create_database()))')
+uvicorn app:app --app-dir examples/fastapi --port 8000
+curl localhost:8000/health
+```
+
+The server was run this way against the emulator on both backends (`AIOSPANNER_BACKEND=threaded` selects the second): the routes answered and a `SIGTERM` shut the lifespan down cleanly.
 
 `run.py` and `tests/docs/test_fastapi_example.py` are the paths the tests cover: the test calls every route and every error code on both backends.

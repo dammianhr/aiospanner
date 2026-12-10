@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- The PEP 249 constructors in `aiospanner.dbapi`: `Date`, `Time`, `Timestamp`, `Binary`, `DateFromTicks`, `TimeFromTicks` and `TimestampFromTicks`. The `...FromTicks` functions read the seconds as UTC. Spanner has no `TIME` type, so `Time` values cannot be bound.
+
 ### Changed
 
 - The documentation site is built with Zensical instead of Material for MkDocs, which reaches end of life on May 5, 2027. The look, the pages, the search and the `llms.txt` files stay as they were.

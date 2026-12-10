@@ -21,6 +21,7 @@ On a PostgreSQL-dialect database (``dialect="postgresql"``) the parameters are
 from __future__ import annotations
 
 import dataclasses
+import datetime
 from typing import Any
 
 from google.cloud.spanner_v1 import TypeCode
@@ -52,8 +53,11 @@ __all__ = [
     "STRING",
     "AsyncConnection",
     "AsyncCursor",
+    "Binary",
     "DataError",
     "DatabaseError",
+    "Date",
+    "DateFromTicks",
     "Error",
     "IntegrityError",
     "InterfaceError",
@@ -62,6 +66,10 @@ __all__ = [
     "OperationalError",
     "ProgrammingError",
     "StatementKind",
+    "Time",
+    "TimeFromTicks",
+    "Timestamp",
+    "TimestampFromTicks",
     "TransactionAbortedError",
     "Warning",
     "apilevel",
@@ -86,6 +94,61 @@ class _TypeObject:
 
     def __hash__(self) -> int:
         return hash(self._codes)
+
+
+Date = datetime.date
+"""PEP 249 constructor of a ``DATE`` value: ``Date(year, month, day)``."""
+
+Time = datetime.time
+"""PEP 249 constructor of a time of day: ``Time(hour, minute, second)``.
+
+Spanner has no ``TIME`` type, so a ``time`` value cannot be bound as a parameter;
+the name exists because PEP 249 requires it. Store a time of day as a string or
+an integer.
+"""
+
+Timestamp = datetime.datetime
+"""PEP 249 constructor of a ``TIMESTAMP`` value: ``Timestamp(year, month, day, hour,
+minute, second)``. A value without a time zone is sent as UTC."""
+
+Binary = bytes
+"""PEP 249 constructor of a ``BYTES`` value: ``Binary(b"...")``."""
+
+
+def DateFromTicks(ticks: float) -> datetime.date:
+    """Return the UTC date of a count of seconds since the epoch.
+
+    Args:
+        ticks: Seconds since 1970-01-01 00:00:00 UTC, as ``time.time()`` returns.
+
+    Returns:
+        The date, in UTC.
+    """
+    return datetime.datetime.fromtimestamp(ticks, datetime.UTC).date()
+
+
+def TimeFromTicks(ticks: float) -> datetime.time:
+    """Return the UTC time of day of a count of seconds since the epoch.
+
+    Args:
+        ticks: Seconds since 1970-01-01 00:00:00 UTC, as ``time.time()`` returns.
+
+    Returns:
+        The time of day, in UTC. Spanner cannot store it: see :data:`Time`.
+    """
+    return datetime.datetime.fromtimestamp(ticks, datetime.UTC).time()
+
+
+def TimestampFromTicks(ticks: float) -> datetime.datetime:
+    """Return the UTC timestamp of a count of seconds since the epoch.
+
+    Args:
+        ticks: Seconds since 1970-01-01 00:00:00 UTC, as ``time.time()`` returns.
+
+    Returns:
+        A ``datetime`` with the UTC time zone.
+    """
+    return datetime.datetime.fromtimestamp(ticks, datetime.UTC)
 
 
 STRING = _TypeObject(TypeCode.STRING, TypeCode.JSON, TypeCode.UUID)
