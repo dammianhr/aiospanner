@@ -173,7 +173,7 @@ Spanner has no `ALTER PROPERTY GRAPH`: a change is `CREATE OR REPLACE`, which `o
 | in both and different, or an `ALL COLUMNS` table gained a column | `op.create_property_graph(..., or_replace=True)`, after the table operations; the downgrade replaces it with the previous definition |
 | used by a table or column this upgrade drops, or whose type it changes | a drop before the table operations and a create after them (none when the metadata no longer has the graph), whatever the filters say |
 
-A migration records a graph as it is *now*: every label lists its properties and every key and node column is written out, so a column added to a table later does not change what the migration does. A downgrade that has to recreate a graph rebuilds it from what Spanner reported ([`PropertyGraph.from_reflected()`](../tutorial/graph-schema.md#reflect-a-graph)); when the references of its edges cannot be matched to node tables, generating the downgrade fails with a message and the downgrade has to be written by hand.
+A migration records a graph as it is *now*: every label lists its properties and every key and node column is written out, so a column added to a table later does not change what the migration does. A downgrade that has to recreate a graph rebuilds it from what Spanner reported ([`PropertyGraph.from_reflected()`](../tutorial/graph-schema.md#reflect-a-graph)); when the references of its edges cannot be matched to node tables, the upgrade is generated and the downgrade is a `raise NotImplementedError(...)` that says what to write by hand.
 
 ```python
 op.create_property_graph(
@@ -191,7 +191,7 @@ op.create_property_graph(
 
 A derived property is written as `sa.literal_column()` with the SQL Spanner reports. Spanner returns an expression as it was written, so the comparison ignores case and spaces outside string literals and the brackets around the whole expression, and nothing more: a rewritten expression that means the same still shows as a change.
 
-**What the guards do.** Cloud Spanner rejects `DROP TABLE`, `DROP COLUMN` and a type change of something a graph uses, and the emulator aborts and loses every database. `op.drop_table`, `op.drop_column` and `op.alter_column(type_=...)` read the graphs of the database first and raise `CommandError` before any DDL, naming the graphs and the `op.drop_property_graph` that fixes it. A column that no graph exposes can be dropped. Offline mode (`--sql`) cannot read the database, so it cannot check: put `op.drop_property_graph` before the table operation yourself.
+**What the guards do.** Cloud Spanner rejects `DROP TABLE`, `DROP COLUMN` and a type change of something a graph uses, and the emulator aborts and loses every database. `op.drop_table`, `op.drop_column` and `op.alter_column(type_=...)` read the graphs of the database first (once per migration, and again after the migration creates or drops a graph, because every query sends the DDL buffered so far as a schema update of its own) and raise `CommandError` before any DDL, naming the graphs and the `op.drop_property_graph` that fixes it. A column that no graph exposes can be dropped. Offline mode (`--sql`) cannot read the database, so it cannot check: put `op.drop_property_graph` before the table operation yourself.
 
 **Limits.**
 

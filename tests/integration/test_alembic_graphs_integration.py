@@ -449,6 +449,80 @@ async def test_what_a_graph_uses_cannot_be_dropped_or_retyped(
     assert set(await reflected(engine)) == {"FinGraph"}
 
 
+async def test_the_guards_read_the_graphs_once_per_migration(
+    project: tuple[Project, AsyncEngine], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every query sends the DDL buffered so far: a read per operation is a batch per operation."""
+    from aiospanner.sqlalchemy.reflection import SpannerReflectionMixin
+
+    proj, engine = project
+    metadata, _, _ = person_and_account()
+    await create_all(engine, metadata)  # no graph at all
+    reads: list[int] = []
+    original = SpannerReflectionMixin.get_property_graphs
+
+    def counting(self: Any, *args: Any, **kw: Any) -> Any:
+        reads.append(1)
+        return original(self, *args, **kw)
+
+    monkeypatch.setattr(SpannerReflectionMixin, "get_property_graphs", counting)
+    proj.revision(
+        "0001",
+        None,
+        'op.drop_column("Person", "kind")\n'
+        'op.drop_column("Person", "props")\n'
+        'op.drop_column("Account", "blocked")\n'
+        'op.drop_table("Transfer")',
+    )
+    await proj.upgrade()
+    assert len(reads) == 1
+
+
+async def test_the_guards_read_again_after_the_migration_changes_the_graphs(
+    project: tuple[Project, AsyncEngine],
+) -> None:
+    """A graph dropped earlier in the migration no longer blocks the table."""
+    proj, engine = project
+    metadata, person, account = person_and_account()
+    fin_graph(metadata, person, account)
+    await create_all(engine, metadata)
+    proj.revision(
+        "0001",
+        None,
+        'op.drop_column("Account", "blocked")\n'  # read: the graph uses Account.id and nick only
+        'op.drop_property_graph("FinGraph")\n'
+        'op.drop_table("Transfer")\n'
+        'op.drop_column("Person", "name")',  # read again: the graph is gone
+    )
+    await proj.upgrade()
+    assert await reflected(engine) == {}
+
+
+async def test_a_graph_that_cannot_be_rebuilt_still_gets_its_upgrade(
+    project: tuple[Project, AsyncEngine],
+) -> None:
+    """The edges name P and A, which match no table and no label: Spanner reports no alias."""
+    proj, engine = project
+    metadata, _, _ = person_and_account()
+    await create_all(engine, metadata)
+    async with engine.begin() as conn:
+        await conn.exec_driver_sql(
+            "CREATE PROPERTY GRAPH ambiguous NODE TABLES ("
+            "Person AS P KEY (id) LABEL Human, Account AS A KEY (id) LABEL Acct)"
+            " EDGE TABLES (PersonOwnAccount KEY (id, account_id)"
+            " SOURCE KEY (id) REFERENCES P (id) DESTINATION KEY (account_id) REFERENCES A (id))"
+        )
+    bare = sa.MetaData()
+    declare(bare)
+    script = await autogenerate(proj, bare, "0001")
+    assert "op.drop_property_graph('ambiguous')" in upgrade_of(script)
+    assert "raise NotImplementedError(" in downgrade_of(script)
+    assert "write the downgrade by hand" in downgrade_of(script)
+
+    await proj.upgrade()
+    assert await reflected(engine) == {}
+
+
 async def test_a_column_the_graph_does_not_use_can_change_and_go(
     project: tuple[Project, AsyncEngine],
 ) -> None:

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Iterable, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import MetaData, Table, event, exc, inspect
 from sqlalchemy.engine.default import StrCompileDialect
@@ -65,6 +65,12 @@ def _name(value: Any, what: str) -> str:
     if isinstance(name, str) and name:
         return name
     raise exc.ArgumentError(f"{what} must be a name or a Column, got {value!r}")
+
+
+def _is_table_name(metadata: MetaData, name: str) -> bool:
+    """Whether ``metadata`` has a table of that name; Spanner names ignore case."""
+    wanted = name.lower()
+    return any(table.lower() == wanted for table in metadata.tables)
 
 
 def _names(values: Iterable[_NameOrColumn] | str | None, what: str) -> tuple[str, ...]:
@@ -120,7 +126,7 @@ class Properties:
     columns: tuple[str, ...]
     expressions: tuple[tuple[str, ColumnElement[Any]], ...]
 
-    def __init__(self, *columns: _NameOrColumn, **expressions: ColumnElement[Any]) -> None:
+    def __init__(self, /, *columns: _NameOrColumn, **expressions: ColumnElement[Any]) -> None:
         names = _names(columns, "a property column")
         derived: list[tuple[str, ColumnElement[Any]]] = []
         for key, value in expressions.items():
@@ -423,17 +429,20 @@ class PropertyGraph:
         self.allow_view_with_volatile_column = allow_view_with_volatile_column
         self._validate()
         registry = metadata.info.setdefault(REGISTRY_KEY, {})
-        if self.name in registry:
-            raise exc.ArgumentError(f"the property graph {self.name!r} is already in this MetaData")
+        if any(known.lower() == self.name.lower() for known in registry):
+            raise exc.ArgumentError(
+                f"the property graph {self.name!r} is already in this MetaData "
+                "(graph names ignore case)"
+            )
         registry[self.name] = self
 
     def _validate(self) -> None:
         if not self.node_tables:
             raise exc.ArgumentError(f"{self.name!r}: a property graph needs a node table")
-        if self.name in self.metadata.tables:
+        if _is_table_name(self.metadata, self.name):
             raise exc.ArgumentError(
                 f"the property graph {self.name!r} has the name of a table; "
-                "graphs and tables share one namespace in Spanner"
+                "graphs and tables share one namespace in Spanner, and names ignore case"
             )
         for table in self.node_tables:
             if not isinstance(table, NodeTable):
@@ -441,7 +450,7 @@ class PropertyGraph:
         for edge in self.edge_tables:
             if not isinstance(edge, EdgeTable):
                 raise exc.ArgumentError(f"edge_tables takes EdgeTable objects, got {edge!r}")
-        names = [element.name for element in self.elements]
+        names = [element.name.lower() for element in self.elements]
         duplicates = sorted({name for name in names if names.count(name) > 1})
         if duplicates:
             raise exc.ArgumentError(
@@ -449,17 +458,19 @@ class PropertyGraph:
                 "give each element of a table its own alias"
             )
         nodes = {node.name for node in self.node_tables}
+        lowered = {node.lower() for node in nodes}
         for edge in self.edge_tables:
             for role, reference in (("source", edge.source), ("destination", edge.destination)):
-                if reference.node not in nodes:
+                if reference.node.lower() not in lowered:
                     raise exc.ArgumentError(
                         f"{self.name!r}: the {role} of {edge.name!r} refers to "
                         f"{reference.node!r}, which is not a node table (nodes: {sorted(nodes)})"
                     )
         for kind, group in (("node", self.node_tables), ("edge", self.edge_tables)):
-            if sum(element.dynamic_label is not None for element in group) > 1:
+            if any(element.dynamic_label is not None for element in group) and len(group) > 1:
                 raise exc.ArgumentError(
-                    f"{self.name!r}: at most one {kind} table can have a dynamic label"
+                    f"{self.name!r}: a {kind} table with a dynamic label must be the only "
+                    f"{kind} table of the graph (Spanner does not allow it next to others)"
                 )
 
     @property
@@ -623,7 +634,7 @@ class CreatePropertyGraph(ExecutableDDLElement):
     ) -> None:
         if or_replace and if_not_exists:
             raise exc.ArgumentError("or_replace and if_not_exists cannot be used together")
-        if graph.name in graph.metadata.tables:
+        if _is_table_name(graph.metadata, graph.name):
             raise exc.ArgumentError(f"the property graph {graph.name!r} has the name of a table")
         self.graph = graph
         self.or_replace = or_replace
@@ -776,8 +787,9 @@ def _create_graphs_after_the_tables(metadata: MetaData, connection: Connection, 
       takes one ``has_table`` per missing table and so one extra DDL batch;
     * some are not and ``checkfirst`` is not set: never, the tables are not there.
 
-    A graph that exists is left alone (``IF NOT EXISTS``) when ``checkfirst`` is set.
-    Connections to other dialects are skipped.
+    A graph that exists is left alone when ``checkfirst`` is set: it is looked up and no
+    DDL is sent for it, so ``create_all()`` at start-up starts no schema update. The
+    statement is ``IF NOT EXISTS`` anyway. Connections to other dialects are skipped.
 
     Args:
         metadata: The ``MetaData`` being created.
@@ -794,6 +806,9 @@ def _create_graphs_after_the_tables(metadata: MetaData, connection: Connection, 
         missing = graph.table_names - being_created
         if missing:
             if not checkfirst:
+                continue
+            # A graph that exists needs no DDL: asking costs one query, creating it a schema update.
+            if cast(Any, connection.dialect).has_property_graph(connection, name):
                 continue
             inspector = inspect(connection)
             if not all(inspector.has_table(table) for table in sorted(missing)):
@@ -886,7 +901,12 @@ def _rebuild(
     ]
     edges = []
     for element in reflected["edge_tables"]:
-        edge_name = _unused(element["table"], used)
+        reported = element["name"]
+        edge_name = (
+            reported
+            if reported.lower() != element["table"].lower() and reported not in used
+            else _unused(element["table"], used)
+        )
         used.add(edge_name)
         source, destination = element.get("source"), element.get("destination")
         if source is None or destination is None:
@@ -925,8 +945,9 @@ def _unused(name: str, used: set[str]) -> str:
 def _node_names(reflected: ReflectedPropertyGraph) -> list[str]:
     """The element name of each node table, in order.
 
-    The names that edges use for their nodes are the only trace of an alias.
-    A reference is matched to the node table of that name, else to the node
+    A database may report the alias as the element's ``name``; the emulator reports the
+    table. Without it the names that edges use for their nodes are the only trace of an
+    alias. A reference is matched to the node table of that name, else to the node
     with a label of that name (a default label is named like the element), else,
     when one reference and one node are left, to each other.
     """
@@ -937,7 +958,12 @@ def _node_names(reflected: ReflectedPropertyGraph) -> list[str]:
             if ends is not None and ends["node"] not in references:
                 references.append(ends["node"])
 
-    assigned: dict[int, str] = {}
+    # A name that differs from the table is the alias, when the database reports it.
+    assigned: dict[int, str] = {
+        index: node["name"]
+        for index, node in enumerate(nodes)
+        if node["name"].lower() != node["table"].lower()
+    }
 
     def match(reference: str, by_table: bool) -> list[int]:
         return [

@@ -37,6 +37,7 @@ from sqlalchemy.sql.compiler import DDLCompiler
 from aiospanner.alembic.autogenerate import is_vector_index
 from aiospanner.alembic.graphs import uses_of
 from aiospanner.sqlalchemy.postgresql import SpannerPGDialect
+from aiospanner.sqlalchemy.property_graph import CreatePropertyGraph, DropPropertyGraph
 
 __all__ = ["SpannerImpl"]
 
@@ -169,6 +170,7 @@ class SpannerImpl(DefaultImpl):
 
     __dialect__ = "spanner"
     transactional_ddl = False
+    _graphs_found: list[Any] | None = None
 
     @property
     def _is_postgresql(self) -> bool:
@@ -327,6 +329,30 @@ class SpannerImpl(DefaultImpl):
                 base.ColumnDefault(table_name, column_name, server_default, **default_common)
             )
 
+    def _property_graphs(self) -> list[Any]:
+        """The property graphs of the database, read once until a graph is created or dropped.
+
+        Any query sends the DDL buffered so far as its own schema update, so reading the graphs
+        for every guarded operation would turn one migration into one batch per operation.
+        The graphs change only through DDL that names them, which :meth:`execute` sees.
+        """
+        if self._graphs_found is None:
+            self._graphs_found = cast(Any, self.dialect).get_property_graphs(self.connection)
+        return self._graphs_found
+
+    def execute(self, sql: Any, execution_options: dict[str, Any] | None = None) -> None:
+        """Run a statement; the graphs are read again after one that creates or drops a graph.
+
+        Args:
+            sql: The statement, or its text.
+            execution_options: Options of the execution.
+        """
+        if isinstance(sql, CreatePropertyGraph | DropPropertyGraph) or (
+            "PROPERTY GRAPH" in str(sql).upper()
+        ):
+            self._graphs_found = None
+        super().execute(sql, execution_options)
+
     def _refuse_if_a_graph_uses(
         self, table_name: str, column_name: str | None, action: str
     ) -> None:
@@ -338,8 +364,7 @@ class SpannerImpl(DefaultImpl):
         """
         if self.as_sql or self._is_postgresql:
             return
-        graphs = cast(Any, self.dialect).get_property_graphs(self.connection)
-        names = uses_of(graphs, table_name, column_name)
+        names = uses_of(self._property_graphs(), table_name, column_name)
         if names:
             what = table_name if column_name is None else f"{table_name}.{column_name}"
             listed = ", ".join(repr(name) for name in names)

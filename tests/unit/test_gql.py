@@ -291,3 +291,17 @@ def test_text_without_gql_is_what_breaks() -> None:
         "Person",
         "Owns",
     }
+
+
+def test_graph_table_refuses_a_body_that_is_not_text() -> None:
+    """``gql(...).columns()`` is a TextualSelect: str() of it would drop its parameters."""
+    body = gql("MATCH (p:Person {id: @pid}) RETURN p.id AS id", pid=1).columns(
+        column("id", BigInteger)
+    )
+    with pytest.raises(exc.ArgumentError, match=r"TextualSelect.*not with \.columns"):
+        graph_table("G", body, column("id", BigInteger))  # type: ignore[arg-type]
+
+
+def test_quote_identifier_refuses_an_empty_name() -> None:
+    with pytest.raises(ValueError, match="must not be empty"):
+        quote_identifier("")

@@ -5,9 +5,11 @@
 plain ``dict`` that tests and migrations can compare. The JSON has quirks
 (ADR-0006), and the parser absorbs them:
 
-* ``name`` of an element is its *table*: ``AS alias`` is not reported. The alias
-  survives only as the name an edge uses for a node, and as the name of a
-  default label.
+* ``name`` of an element is its *table* on the emulator: ``AS alias`` is not reported
+  there, although the reference describes ``name`` as the element's name. The alias
+  survives as the name an edge uses for a node, and as the name of a default label.
+  :class:`ReflectedElement` keeps ``name``, so a database that reports the alias gives
+  it back (not verified on Cloud).
 * The order of elements, labels and properties changes between reads. The parser
   sorts them. Key columns and the columns of a node reference keep the order of
   the DDL, because that order is part of their meaning.
@@ -60,7 +62,12 @@ class ReflectedElement(TypedDict):
 
     kind: Literal["NODE", "EDGE"]
     table: str
-    """The base table. Spanner does not report the alias of the element."""
+    """The base table."""
+    name: str
+    """The element name Spanner reports (``name`` in the JSON). The reference describes it
+    as the name of the element table, which is the alias; emulator 1.5.60 returns the base
+    table instead, so a name that differs from ``table`` is an alias and an equal one says
+    nothing. Edges name their nodes by this name."""
     key: list[str]
     labels: list[str]
     """The labels of the element, sorted. A default label is listed by name."""
@@ -152,6 +159,7 @@ def _element(raw: Mapping[str, Any]) -> ReflectedElement:
     element = ReflectedElement(
         kind=raw["kind"],
         table=raw["baseTableName"],
+        name=raw.get("name") or raw["baseTableName"],
         key=list(raw.get("keyColumns", [])),
         labels=sorted(raw.get("labelNames", [])),
         properties=properties,

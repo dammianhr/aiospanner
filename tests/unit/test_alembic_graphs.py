@@ -34,7 +34,7 @@ from aiospanner.alembic.graphs import (
     reflected_signature,
     uses_of,
 )
-from aiospanner.alembic.ops import CreatePropertyGraphOp, DropPropertyGraphOp
+from aiospanner.alembic.ops import CreatePropertyGraphOp, DropPropertyGraphOp, IrreversibleOp
 from aiospanner.sqlalchemy import (
     CreatePropertyGraph,
     EdgeTable,
@@ -171,7 +171,6 @@ def test_the_signature_ignores_case_spelling_and_order() -> None:
         "another key",
         "another property expression",
         "a dropped property",
-        "another dynamic label",
         "another node an edge connects",
     ],
 )
@@ -197,8 +196,6 @@ def test_a_changed_graph_has_another_signature(change: str) -> None:
         nodes[0] = NodeTable(person, properties=Properties("id", name=person.c.age + 1))
     elif change == "a dropped property":
         nodes[0] = NodeTable(person, properties=Properties("id"))
-    elif change == "another dynamic label":
-        nodes[0] = NodeTable(person, dynamic_label="kind")
     elif change == "another node an edge connects":
         edge = EdgeTable(
             owns,
@@ -208,6 +205,15 @@ def test_a_changed_graph_has_another_signature(change: str) -> None:
         )
     graph = PropertyGraph("g_min", metadata, nodes, [edge])
     assert declared_signature(graph) != base
+
+
+def test_another_dynamic_column_is_another_graph() -> None:
+    metadata = sa.MetaData()
+    person = declare(metadata)["Person"]
+    graph = PropertyGraph(
+        "g_dyn", metadata, [NodeTable(person, dynamic_label="name", dynamic_properties="props")]
+    )
+    assert declared_signature(graph) != reflected_signature(reflect("g_dyn"))
 
 
 def test_a_graph_over_a_table_that_is_not_in_the_metadata_cannot_be_compared() -> None:
@@ -335,11 +341,20 @@ def test_the_reverse_of_a_replace_replaces_with_the_previous_graph() -> None:
     assert back.previous is new
 
 
-def test_what_cannot_be_reversed_says_so() -> None:
-    with pytest.raises(ValueError, match="definition it replaces"):
-        CreatePropertyGraphOp(explicit_graph(models()["g_min"]), or_replace=True).reverse()
-    with pytest.raises(ValueError, match="write the downgrade by hand"):
-        DropPropertyGraphOp("g").reverse()
+def test_what_cannot_be_reversed_becomes_a_placeholder_that_says_what_to_do() -> None:
+    """The upgrade is still generated: the downgrade raises with the reason."""
+    replaced = CreatePropertyGraphOp(explicit_graph(models()["g_min"]), or_replace=True).reverse()
+    dropped = DropPropertyGraphOp("g").reverse()
+    for op, words in ((replaced, "it replaced is not known"), (dropped, "could not be rebuilt")):
+        assert isinstance(op, IrreversibleOp)
+        text, _ = render(op)
+        assert text.startswith("raise NotImplementedError(")
+        assert "cannot " in text
+        assert words in text
+        assert "write the downgrade by hand" in text
+    with pytest.raises(ValueError, match="could not be rebuilt"):
+        dropped.reverse()  # type: ignore[attr-defined]
+    assert dropped.to_diff_tuple()[0] == "irreversible"  # type: ignore[attr-defined]
 
 
 def test_the_diff_tuples_of_compare_metadata() -> None:
@@ -450,3 +465,112 @@ def test_a_graph_that_leaves_properties_implicit_is_not_rendered() -> None:
     bare = PropertyGraph("g", sa.MetaData(), [NodeTable("Person", properties=Properties("id"))])
     with pytest.raises(CommandError, match="records labels"):
         render(CreatePropertyGraphOp(bare))
+
+
+# --- the expression normalizer --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "same"),
+    [
+        ("CONCAT(Name, '!')", "concat( name,'!' )", True),
+        ("(age + 1)", "age+1", True),
+        ("(a) + (b)", "(a)+(b)", True),
+        ("(a) + (b)", "a + b", False),  # only a pair around the whole expression goes
+        ("`Name`", "name", True),
+        ("name -- the name\n", "name", True),
+        ("x /* note */ + 1", "x+1", True),
+        ("CONCAT(name, 'A B')", "CONCAT(name, 'a b')", False),
+        ('CONCAT(name, " A B")', 'CONCAT(name, " a b")', False),
+        ("CONCAT(name, r'A')", "CONCAT(name, r'a')", False),
+        ('CONCAT(name, """A""")', 'CONCAT(name, """a""")', False),
+    ],
+)
+def test_expressions_compare_without_regard_to_case_and_spaces_except_in_literals(
+    one: str, other: str, same: bool
+) -> None:
+    from aiospanner.alembic.graphs import _expression
+
+    assert (_expression(one) == _expression(other)) is same
+
+
+# --- the guards read the graphs once -------------------------------------------------------
+
+
+def stub_impl(graphs: list[Any]) -> Any:
+    """Enough of a SpannerImpl for the guards: counts how often the graphs are read."""
+    from aiospanner.alembic import SpannerImpl
+
+    reads: list[int] = []
+    dialect = SimpleNamespace(get_property_graphs=lambda connection: reads.append(1) or graphs)
+    impl = SimpleNamespace(
+        as_sql=False,
+        _is_postgresql=False,
+        dialect=dialect,
+        connection=object(),
+        _graphs_found=None,
+        reads=reads,
+    )
+    impl._property_graphs = lambda: SpannerImpl._property_graphs(impl)
+    impl._refuse = lambda table, column=None: SpannerImpl._refuse_if_a_graph_uses(
+        impl, table, column, "drop"
+    )
+    return impl
+
+
+def test_the_guards_read_the_graphs_once_for_many_operations() -> None:
+    impl = stub_impl([reflect("g_min")])
+    for column in ("kind", "props", "age"):
+        impl._refuse("Transfer", column)
+    impl._refuse("Other")
+    assert len(impl.reads) == 1
+
+
+def test_a_guard_still_refuses_what_a_cached_graph_uses() -> None:
+    impl = stub_impl([reflect("g_min")])
+    impl._refuse("Transfer")
+    with pytest.raises(CommandError, match="g_min"):
+        impl._refuse("Person", "name")
+    assert len(impl.reads) == 1
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        lambda: CreatePropertyGraph(explicit_graph(models()["g_min"])),
+        lambda: __import__(
+            "aiospanner.sqlalchemy", fromlist=["DropPropertyGraph"]
+        ).DropPropertyGraph("g"),
+        lambda: sa.text("drop property graph g"),
+        lambda: "CREATE OR REPLACE PROPERTY GRAPH g NODE TABLES (T)",
+    ],
+)
+def test_a_statement_that_names_a_graph_makes_the_next_guard_read_again(statement: Any) -> None:
+    from aiospanner.alembic import SpannerImpl
+
+    impl = SpannerImpl.__new__(SpannerImpl)
+    impl._graphs_found = [reflect("g_min")]
+    ran: list[Any] = []
+    # DefaultImpl.execute would run the statement: only what happens before it matters here.
+    original = SpannerImpl.__mro__[1].execute
+    SpannerImpl.__mro__[1].execute = lambda self, sql, execution_options=None: ran.append(sql)  # type: ignore[method-assign]
+    try:
+        impl.execute(statement())
+    finally:
+        SpannerImpl.__mro__[1].execute = original  # type: ignore[method-assign]
+    assert impl._graphs_found is None
+    assert len(ran) == 1
+
+
+def test_another_statement_leaves_the_cache_alone() -> None:
+    from aiospanner.alembic import SpannerImpl
+
+    impl = SpannerImpl.__new__(SpannerImpl)
+    impl._graphs_found = [reflect("g_min")]
+    original = SpannerImpl.__mro__[1].execute
+    SpannerImpl.__mro__[1].execute = lambda self, sql, execution_options=None: None  # type: ignore[method-assign]
+    try:
+        impl.execute(sa.text("UPDATE t SET a = 1"))
+    finally:
+        SpannerImpl.__mro__[1].execute = original  # type: ignore[method-assign]
+    assert impl._graphs_found is not None

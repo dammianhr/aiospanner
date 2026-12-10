@@ -76,7 +76,12 @@ def quote_identifier(name: str) -> str:
 
     Returns:
         The identifier in backticks.
+
+    Raises:
+        ValueError: If the name is empty.
     """
+    if not name:
+        raise ValueError("an identifier must not be empty")
     global _preparer
     if _preparer is None:
         from aiospanner.sqlalchemy.dialect import SpannerDialect
@@ -153,8 +158,9 @@ def graph_table(
         A table-valued alias; its columns are ``alias.c.<name>``.
 
     Raises:
-        sqlalchemy.exc.ArgumentError: If no column is given, or the body has
-            parameters that cannot be bound.
+        sqlalchemy.exc.ArgumentError: If no column is given, the body is neither
+            a ``str`` nor a ``text()`` (``gql(...).columns()`` is a ``TextualSelect``:
+            pass the columns here), or it has parameters that cannot be bound.
     """
     if not columns:
         raise exc.ArgumentError("graph_table() needs at least one column: column(name, type)")
@@ -165,8 +171,14 @@ def graph_table(
         statement = text(_escape_colons(qualified) + " " + body.text).bindparams(
             *body.compile().binds.values()
         )
-    else:
+    elif isinstance(body, str):
         statement = gql(f"{qualified} {body}")
+    else:
+        raise exc.ArgumentError(
+            f"graph_table() takes the body as a str or a gql() statement, "
+            f"got {type(body).__name__}: declare the columns with column(name, type), "
+            "not with .columns()"
+        )
     return func.GRAPH_TABLE(statement).table_valued(*columns).alias(name)
 
 

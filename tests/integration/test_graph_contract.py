@@ -209,6 +209,19 @@ async def test_graphs_stay_out_of_information_schema_tables(db: Database) -> Non
         ("CREATE PROPERTY GRAPH Person NODE TABLES (Account)", "Duplicate name in schema"),
         ("CREATE PROPERTY GRAPH g_min NODE TABLES (Person)", "Duplicate name in schema"),
         ("DROP PROPERTY GRAPH missing", "not found"),
+        # A dynamic label needs a table of its kind to itself (the documentation says so too).
+        (
+            "CREATE PROPERTY GRAPH bad_dyn_node NODE TABLES (Person DYNAMIC LABEL (kind), Account)",
+            "more than one node table when using dynamic labels",
+        ),
+        (
+            "CREATE PROPERTY GRAPH bad_dyn_edge NODE TABLES (Account) EDGE TABLES ("
+            "Transfer KEY (id, to_id) SOURCE KEY (id) REFERENCES Account (id)"
+            " DESTINATION KEY (to_id) REFERENCES Account (id) DYNAMIC LABEL (note),"
+            " PersonOwnAccount SOURCE KEY (id) REFERENCES Account (id)"
+            " DESTINATION KEY (account_id) REFERENCES Account (id))",
+            "more than one edge table when using dynamic labels",
+        ),
     ],
 )
 async def test_invalid_ddl_is_a_programming_error(
@@ -216,6 +229,16 @@ async def test_invalid_ddl_is_a_programming_error(
 ) -> None:
     with pytest.raises(ProgrammingError, match=message):
         await db.update_ddl([statement])
+
+
+async def test_dynamic_properties_can_sit_next_to_other_node_tables(db: Database) -> None:
+    """Only dynamic labels need a table to themselves: the documentation is silent on properties."""
+    await db.update_ddl(
+        [
+            "CREATE PROPERTY GRAPH g_dynprops_mixed NODE TABLES (Person DYNAMIC PROPERTIES (props), Account)"
+        ]
+    )
+    await db.update_ddl(["DROP PROPERTY GRAPH g_dynprops_mixed"])
 
 
 async def test_if_exists_and_if_not_exists_are_idempotent(db: Database) -> None:

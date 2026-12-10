@@ -96,6 +96,10 @@ The dialect builds on SQLAlchemy's PostgreSQL compiler, so `RETURNING`, `ILIKE`,
 !!! note "On the emulator"
     The emulator accepts `USING scann` and the `spanner.approx_*` functions since version 1.5.60, and the integration tests create a vector index, reflect it and run approximate searches. It does not enforce the rules of an approximate search: it answers one with an exact search, even on a table with no vector index, without a `LIMIT` or with a second sort key. Recall and the `IS NOT NULL` filter that a null-filtered index needs are checked against an Enterprise edition instance in `tests/cloud/test_cloud_postgresql.py`. Emulator 1.5.59 and older reject both.
 
+## Spanner Graph { #spanner-graph }
+
+Spanner Graph is not available in the PostgreSQL dialect. `CreatePropertyGraph` and `DropPropertyGraph` raise `CompileError`, `op.create_property_graph()` and `op.drop_property_graph()` raise `CommandError`, `metadata.create_all()` skips the graphs of the metadata with their statements, and the reflection methods return nothing and send no query. `gql()` and `graph_table()` are plain constructs and cannot refuse a dialect: a GQL query sent to a PostgreSQL-dialect database fails with the server's error. See [Graph schema](../tutorial/graph-schema.md).
+
 ## Reflection { #reflection }
 
 `MetaData.reflect()` and the `Inspector` read `information_schema` with the same queries as for GoogleSQL, so columns, primary keys, foreign keys, check constraints, indexes, interleaving, row deletion policies, sequences and generated columns come back. PostgreSQL Spanner reports less in three places:
