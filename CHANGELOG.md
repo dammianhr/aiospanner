@@ -10,6 +10,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- The documentation site shows the version of the library in its header and in the title of each page. A MkDocs hook reads it from `pyproject.toml` when the site is built, and the site is built from `main`, so it is the latest release.
 - `examples/fastapi` uses `aiospanner.fastapi` for its lifespan, dependencies and error handlers, and keeps its settings, tables and routes. The logger of the unexpected database errors is `aiospanner.fastapi`.
 
 ### Fixed
