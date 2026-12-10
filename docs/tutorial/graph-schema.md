@@ -106,4 +106,4 @@ graph.to_metadata(target)
 
 - Only GoogleSQL databases and the default schema. On a PostgreSQL-dialect database, compiling a graph statement raises `CompileError`, and so does `create_all()` for a `MetaData` that has graphs. Other dialects, SQLite in your unit tests for example, skip the graphs silently.
 - `OPTIONS (description = ..., synonyms = ...)` on labels and properties is not supported yet: emulator 1.5.60 rejects it, and Cloud was not checked.
-- Migrating graphs with Alembic comes later.
+- Migrations are covered in [Migrations with Alembic](../advanced/alembic.md#property-graphs).

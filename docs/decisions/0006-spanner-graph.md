@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed. It becomes Accepted with the last pull request of [issue #96](https://github.com/dammianhr/aiospanner/issues/96).
+Accepted. The last pull request of [issue #96](https://github.com/dammianhr/aiospanner/issues/96) built the Alembic part. Reflection and autogenerate stay provisional until an approved run on Cloud confirms the metadata JSON.
 
 ## Date
 
@@ -67,13 +67,13 @@ The reference says Spanner blocks schema changes that break a graph dependency, 
 
 ## Decision
 
-The design is the one in issue #96. It is Proposed until each part is built and its tests pass on the emulator.
+The design is the one in issue #96. Each part is built and its tests pass on the emulator.
 
 1. **GQL stays text.** `gql(text, /, **params)` returns a plain `text()` in which the lexer escapes every colon that is not a parameter marker, in code, literals and comments, turns `@name` into `:name`, and puts a space where a colon would touch a parameter. `graph_table()` is `func.GRAPH_TABLE(...).table_valued(...).alias(...)`. Neither relies on a SQLAlchemy internal. There is no Python DSL for `MATCH`, and no wrappers for graph functions, which are only valid inside GQL text.
 2. **Declared types for `text()` binds** go in a pull request of their own, before `gql()`: `SpannerExecutionContext` passes the types of typed binds through `setinputsizes`. It overrides a private SQLAlchemy method (`_prepare_set_input_sizes`), as `_deliver_insertmanyvalues_batches` already does.
 3. **Schema.** Immutable definitions (`PropertyGraph`, `NodeTable`, `EdgeTable`, ...) registered in `metadata.info`, `CreatePropertyGraph` and `DropPropertyGraph` DDL constructs that reject PostgreSQL, and `MetaData` hooks: create after the tables, drop before them, and never drop a graph because a table is dropped on its own. Label and property `OPTIONS` are not rendered yet: the emulator rejects them, so they could not be tested, and where they go in the grammar was not checked on Cloud.
 4. **Reflection** reads `PROPERTY_GRAPHS` for the default schema, parses the JSON with the quirks above, and returns nothing on PostgreSQL. Graph options and aliases are not reflected, so the comparison in step 5 leaves them out. `PropertyGraph.from_reflected()` writes every element with explicit labels and property lists, recovers an alias from the names the edges use for their nodes, and refuses to guess when they cannot be matched to node tables: a wrong guess would point an edge at the wrong node. A rebuilt graph is checked on the emulator by creating it under another name and reflecting it again: the two descriptions are equal.
-5. **Alembic.** `create_property_graph` and `drop_property_graph` operations, a schema-level comparator that matches elements by kind, table and labels and ignores list order, `CREATE OR REPLACE` when a graph changes or an `ALL COLUMNS` table gains a column, and `CommandError` guards in `drop_table`, `drop_column` and `alter_column`. The guards also keep the emulator alive.
+5. **Alembic.** `create_property_graph` and `drop_property_graph` operations, a schema-level comparator that matches elements by kind, table and labels and ignores list order, `CREATE OR REPLACE` when a graph changes or an `ALL COLUMNS` table gains a column, and `CommandError` guards in `drop_table`, `drop_column` and `alter_column`. The guards also keep the emulator alive. Both sides of a comparison are reduced to one *signature* (kind, table, key, labels, properties with their expressions, dynamic columns, the nodes an edge connects; names compared without regard to case, expressions without regard to case and spaces outside string literals). A graph the upgrade touches is dropped before the table operations and created after them; a graph only in the database follows `include_name` and `include_object`, unless the upgrade touches it. A migration records every label and property explicitly, so a column added later does not change what it did; the downgrade of a replace or a drop rebuilds the old graph with `from_reflected()`, and when that cannot be done generating it fails. The columns a graph uses are read from the expanded reflection by name, which errs on the side of "used". Derived expressions are written as `sa.literal_column()` instead of `sa.text()`, because a property is a column expression.
 6. **Order of the pull requests:** this record and its tests, declared bind types, queries, schema, reflection, Alembic. Reflection and autogenerate are documented as provisional until an approved run on Cloud confirms the metadata JSON.
 
 ## Alternatives considered
@@ -87,5 +87,6 @@ The design is the one in issue #96. It is Proposed until each part is built and 
 ## Consequences
 
 - The contract tests fail when an emulator upgrade changes any behavior above, and tell which part of the design to revisit. The three emulator differences (label `OPTIONS`, named schemas, `RETURN n` in `GRAPH_TABLE`) are pinned as differences, so they flip when the emulator catches up.
-- Anyone who runs their own tests against the emulator must drop a graph before the tables it uses, or lose the emulator.
+- Anyone who runs their own tests against the emulator must drop a graph before the tables it uses, or lose the emulator. The guards of `SpannerImpl` check this in migrations, with one query per guarded operation.
+- The guard tests ran first on a scratch emulator, because a bug in a guard would have aborted the shared one.
 - Graph support is GoogleSQL only and needs the Enterprise edition on Cloud.
