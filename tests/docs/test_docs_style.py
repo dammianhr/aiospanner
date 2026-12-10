@@ -1,4 +1,4 @@
-"""The Learn and Tutorial pages give every heading an explicit anchor.
+"""The pages of the guides give every heading an explicit anchor.
 
 An explicit anchor, ``## Create rows { #create-rows }``, keeps the links to a heading working
 when the heading is reworded. The rule is in CONTRIBUTING.md.
@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 DOCS = Path(__file__).resolve().parents[2] / "docs"
-PAGES = sorted([*(DOCS / "learn").glob("*.md"), *(DOCS / "tutorial").glob("*.md")])
+FOLDERS = ("learn", "tutorial", "advanced", "how-to", "reference")
+PAGES = sorted(page for folder in FOLDERS for page in (DOCS / folder).glob("*.md"))
 HEADING = re.compile(r"^#{2,6} .+$")
 
 
@@ -27,7 +28,7 @@ def headings_without_anchor(text: str) -> list[str]:
 
 
 def test_there_are_pages_to_check() -> None:
-    assert len(PAGES) >= 10
+    assert len(PAGES) >= 50
 
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda page: f"{page.parent.name}/{page.name}")

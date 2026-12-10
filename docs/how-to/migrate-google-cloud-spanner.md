@@ -8,7 +8,7 @@ Before you start:
 - Check the [calls that have no counterpart](#calls-with-no-counterpart) against what your code uses before you start.
 - If you use the client through SQLAlchemy, you want [Migrate from sqlalchemy-spanner](migrate-sqlalchemy-spanner.md) instead.
 
-## Open the database
+## Open the database { #open-the-database }
 
 `Database.from_path` takes the resource name, so there is no `Client`, `Instance` or session pool to create. It builds the client for you; pass `credentials` and `client_options` to it, as the [engine options](../advanced/engine-options.md#pass-credentials-and-client-options) do.
 
@@ -34,7 +34,7 @@ async with Database.from_path(
 
 The `async with` block opens the database and closes it, with the client it created. Outside a block, call `await db.open()` and `await db.close()`. Create it inside the running event loop; see [Use aiospanner in other async applications](async-workloads.md).
 
-## Replace each call
+## Replace each call { #replace-each-call }
 
 | Task | google-cloud-spanner | aiospanner |
 |---|---|---|
@@ -59,11 +59,11 @@ A result is a `ResultSet`: iterate it for tuples, or call `mappings()` for dicts
 
 Transactions work the same way, with one rule that matters more here: the function you pass to `run_in_transaction` can run more than once, so it must not have side effects outside the transaction. See [Errors](../advanced/errors.md#operationalerror-wrapping-transactionabortederror) for what an abort raises and [ADR-0002](../decisions/0002-retry-priority.md) for how a retry gets a higher lock priority.
 
-## Change your error handling
+## Change your error handling { #change-your-error-handling }
 
 The client raises `google.api_core.exceptions` such as `Aborted`, `NotFound` and `AlreadyExists`. aiospanner raises its own exceptions, which follow PEP 249. Replace each `except` with the class in the [error table](../advanced/errors.md), and catch `TransactionAbortedError` where you caught `Aborted` outside `run_in_transaction`.
 
-## Calls with no counterpart
+## Calls with no counterpart { #calls-with-no-counterpart }
 
 These client features have no equivalent in `aiospanner.Database`, so keep the client for them, or use SQL:
 
@@ -72,12 +72,12 @@ These client features have no equivalent in `aiospanner.Database`, so keep the c
 - **Administration** of instances, databases, backups and operations. `update_ddl` changes the schema of an existing database. For the emulator, `aiospanner.testing` has helpers that create and drop databases; see [Test with the emulator](../tutorial/testing.md).
 - **Sessions and pools.** You do not create sessions: the client manages them, and a pooled SQLAlchemy engine sets its own pool size; see [Size the connection pool](../advanced/engine-options.md#size-the-connection-pool).
 
-## Check the result
+## Check the result { #check-the-result }
 
 1. Run the code against the [emulator](../tutorial/testing.md) first. Where a call behaves differently from Cloud Spanner, [the emulator differences](../advanced/limitations.md#where-the-emulator-differs-from-cloud-spanner) list it.
 2. Search your code for `.result()`, `with database.snapshot()` and `run_in_transaction(`: each is a place where a missing `await` shows up as `RuntimeWarning: coroutine ... was never awaited`.
 
-## Related
+## Related { #related }
 
 - [Data API in depth](../advanced/data-api.md)
 - [Database reference](../reference/database.md)

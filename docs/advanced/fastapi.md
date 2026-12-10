@@ -2,7 +2,7 @@
 
 `aiospanner.fastapi` gives a FastAPI app three things that every app on Spanner needs: a lifespan that opens the engine and the data API, dependencies that give each request a session, and exception handlers that turn database errors into HTTP status codes. It reads no settings, creates no tables and adds no routes or middleware. [Use it in a web app](../tutorial/web-app.md) walks through a complete app, and [ADR-0005](../decisions/0005-fastapi.md) records the design.
 
-## Install
+## Install { #install }
 
 ```bash
 pip install "aiospanner[fastapi]"
@@ -10,7 +10,7 @@ pip install "aiospanner[fastapi]"
 
 The extra installs `fastapi>=0.162,<1`. Importing `aiospanner.fastapi` without it raises an `ImportError` that names the extra. The rest of aiospanner never imports the package.
 
-## Open the database in the lifespan
+## Open the database in the lifespan { #open-the-database-in-the-lifespan }
 
 ```python
 from fastapi import FastAPI
@@ -55,7 +55,7 @@ Both take these keyword arguments:
 
 `SpannerResources` has four attributes: `database` (the data API), `engine`, `sessions` (read-write sessions) and `readers` (read-only sessions, which take no locks; see [Read-only and stale reads](../tutorial/reads.md)).
 
-## Take a session in a route
+## Take a session in a route { #take-a-session-in-a-route }
 
 ```python
 from sqlalchemy import select
@@ -75,7 +75,7 @@ async def health(session: Session) -> dict[str, int]:
 
 Each `Session` opens a read-write transaction, even in a route that only reads, so give those routes a `Reader`. A route that needs the resources before the lifespan has opened them gets a `RuntimeError` that says to open them with `spanner_lifespan` or `spanner_resources`.
 
-## Map errors to status codes
+## Map errors to status codes { #map-errors-to-status-codes }
 
 `register_error_handlers(app)` registers handlers for `sqlalchemy.exc.DBAPIError`, `aiospanner.Error` and the pool's `sqlalchemy.exc.TimeoutError`:
 
@@ -95,7 +95,7 @@ The body is `{"detail": "..."}` with a fixed message, never the one from Spanner
 
 To change one response, register your own handler for a narrower class after `register_error_handlers`: FastAPI picks the most specific class. To use the mapping elsewhere, `map_database_error(error)` returns a `DatabaseHttpError` with `status_code`, `detail`, `headers` and `log_level`, and `database_error_handler` and `pool_timeout_handler` are the handlers themselves.
 
-## More than one database
+## More than one database { #more-than-one-database }
 
 Give each database its own `state_name` and build its dependencies with `spanner_dependencies`. Opening a second set of resources under a name that is already taken raises a `ValueError`.
 
@@ -134,7 +134,7 @@ async def totals(
 
 `Session`, `Reader`, `Spanner` and `Resources` are the dependencies for the default `state_name`.
 
-## Test the app
+## Test the app { #test-the-app }
 
 Run the lifespan and call the app in process with `httpx`, as `tests/docs/test_fastapi_example.py` does against the emulator:
 
@@ -149,7 +149,7 @@ async def test_health() -> None:
             assert (await client.get("/health")).status_code == 200
 ```
 
-## What the package does not do
+## What the package does not do { #what-the-package-does-not-do }
 
 - It reads no environment variable. Read your settings and pass them to `spanner_lifespan`.
 - It creates no tables. Use Alembic ([Migrations with Alembic](alembic.md)) or `create_all` in your lifespan.

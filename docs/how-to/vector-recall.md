@@ -8,7 +8,7 @@ Before you start:
 - Vector indexes need an Enterprise or Enterprise Plus edition instance; see [Connect to Cloud Spanner](../advanced/cloud.md#run-vector-indexes-and-approximate-searches).
 - The tutorial's [vector index chapter](../tutorial/vector-indexes.md) explains the index options and the shape Spanner requires for an ANN query.
 
-## Compare an approximate search with the exact one
+## Compare an approximate search with the exact one { #compare-an-approximate-search-with-the-exact-one }
 
 How many true neighbors an ANN search returns depends on `spanner_num_leaves` in the index and `num_leaves_to_search` in the query: searching more leaves finds more neighbors and costs more. Searching at least as many leaves as the index has searches every leaf. Spanner's [vector index best practices](https://cloud.google.com/spanner/docs/vector-index-best-practices) give starting values.
 
@@ -34,7 +34,7 @@ How the script works:
 - The exact search reads every row. Both searches run on a read-only connection, so they take no locks.
 - `docs_by_embedding.create(checkfirst=True)` skips the index when it already exists, so the script can run again.
 
-## Tune with your own data
+## Tune with your own data { #tune-with-your-own-data }
 
 1. Replace the random vectors with a sample of your embeddings, and the random queries with real queries from your application.
 2. Run the comparison on a Cloud Spanner instance with the index built from your data.
@@ -42,7 +42,7 @@ How the script works:
 
 `pct_leaves_to_search`, a percentage of leaves, replaces `num_leaves_to_search` on Cloud Spanner for indexes that support it. The emulator rejects it, so keep `num_leaves_to_search` in code you also run there.
 
-## Related
+## Related { #related }
 
 - [Vector search](../tutorial/vector-search.md)
 - [Vector indexes](../tutorial/vector-indexes.md)

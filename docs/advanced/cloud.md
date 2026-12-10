@@ -4,7 +4,7 @@ Code that runs against the emulator runs against Cloud Spanner unchanged; what c
 
 Before you start, you need a Google Cloud project with a Spanner instance and a database in it. aiospanner does not create instances or databases on Cloud Spanner; `aiospanner.testing` creates them on the emulator only. To create a database, see [Create and manage databases](https://cloud.google.com/spanner/docs/create-manage-databases), or run `gcloud spanner databases create my-database --instance=my-instance`.
 
-## Point the client at Cloud Spanner
+## Point the client at Cloud Spanner { #point-the-client-at-cloud-spanner }
 
 1. Unset the emulator variable in the environment that runs your code:
 
@@ -27,7 +27,7 @@ Before you start, you need a Google Cloud project with a Spanner instance and a 
 
 3. Remove any `emulator_host` option from the URL, `connect_args` or `from_path`.
 
-## Authenticate
+## Authenticate { #authenticate }
 
 Without explicit credentials, the client uses [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials):
 
@@ -64,7 +64,7 @@ async with Database.from_path(path) as db:
     await db.ping()
 ```
 
-## Use a database role
+## Use a database role { #use-a-database-role }
 
 With [fine-grained access control](https://cloud.google.com/spanner/docs/fgac-about), the identity acts through a database role that has privileges on specific tables and columns. Name the role in the configuration:
 
@@ -75,7 +75,7 @@ db = Database.from_path(path, database_role="analyst")
 
 Every request of that engine or `Database` then runs as the role. IAM and database roles are the access control; `read_only=True` is not, because the same credentials can still write through another connection. Give a read-only workload a role or IAM permissions that only read. A query on a table the role cannot read raises `ProgrammingError`. To act as two roles, create two engines; they get separate clients, because the role is part of the connection settings.
 
-## Run vector indexes and approximate searches
+## Run vector indexes and approximate searches { #run-vector-indexes-and-approximate-searches }
 
 On Cloud Spanner, vector indexes and approximate nearest neighbor searches need an Enterprise or Enterprise Plus edition instance; see [Find approximate nearest neighbors](https://cloud.google.com/spanner/docs/find-approximate-nearest-neighbors). Exact searches with `cosine_distance` and the other distance functions work on every edition.
 
@@ -86,11 +86,11 @@ Two things the emulator cannot tell you:
 
 `pct_leaves_to_search` works on Cloud Spanner, for vector indexes that support it; the emulator rejects it.
 
-## Expect different contention behavior
+## Expect different contention behavior { #expect-different-contention-behavior }
 
 The emulator aborts one of two conflicting transactions at random. Cloud Spanner aborts by lock priority, and a retry run by `run_transaction` or `run_in_transaction` gets a higher priority than a new transaction; see [ADR-0002](../decisions/0002-retry-priority.md). Load-test contention on a real instance, and use [request tags and transaction tags](request-options.md) to find the transactions that conflict in Spanner's lock statistics.
 
-## Related
+## Related { #related }
 
 - [Test with the emulator](../tutorial/testing.md)
 - [Engine and pool options](engine-options.md)

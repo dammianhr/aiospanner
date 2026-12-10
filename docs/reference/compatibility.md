@@ -4,7 +4,7 @@ Which versions of Python, SQLAlchemy, the Spanner client and the emulator aiospa
 
 aiospanner is experimental. Releases are published on [PyPI](https://pypi.org/project/aiospanner/). While the version is `0.x`, the API can change between minor releases.
 
-## Supported versions
+## Supported versions { #supported-versions }
 
 | Component | Supported | Notes |
 |---|---|---|
@@ -19,11 +19,11 @@ aiospanner is experimental. Releases are published on [PyPI](https://pypi.org/pr
 
 Newer minor versions of the emulator may work. The pinned image in `docker/compose.yml` is the one the tests and the [Tutorial](../tutorial/index.md) use, so use it when a result surprises you.
 
-## What is implemented
+## What is implemented { #what-is-implemented }
 
 --8<-- "README.md:status"
 
-## Cloud Spanner requirements
+## Cloud Spanner requirements { #cloud-spanner-requirements }
 
 - **Databases.** GoogleSQL and [PostgreSQL-dialect databases](../advanced/postgresql.md).
 - **Vector search.** Vector indexes and approximate nearest neighbor searches need an Enterprise or Enterprise Plus edition instance. Exact searches work on every edition. See [Connect to Cloud Spanner](../advanced/cloud.md#run-vector-indexes-and-approximate-searches).

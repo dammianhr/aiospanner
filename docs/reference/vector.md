@@ -12,7 +12,7 @@ from aiospanner.sqlalchemy import (
 
 ::: aiospanner.sqlalchemy.types.Vector
 
-## Exact distance (KNN)
+## Exact distance (KNN) { #exact-distance-knn }
 
 ::: aiospanner.sqlalchemy.vector.cosine_distance
 
@@ -20,7 +20,7 @@ from aiospanner.sqlalchemy import (
 
 ::: aiospanner.sqlalchemy.vector.dot_product
 
-## Approximate distance (ANN)
+## Approximate distance (ANN) { #approximate-distance-ann }
 
 ::: aiospanner.sqlalchemy.vector.approx_cosine_distance
 

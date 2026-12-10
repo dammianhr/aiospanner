@@ -2,7 +2,7 @@
 
 `aiospanner.dbapi` is the driver under the SQLAlchemy dialect: a [PEP 249](https://peps.python.org/pep-0249/) connection and cursor whose methods are coroutines. Use it when another library wants a DB-API connection, or when you build your own layer on Spanner. For application code, the SQLAlchemy dialect, which the [tutorial](../tutorial/index.md) teaches, or the [data API](data-api.md) give you more with less code: the DB-API has no retry helper, no mutations and no streaming.
 
-## Connect and run statements
+## Connect and run statements { #connect-and-run-statements }
 
 ```python title="docs_src/advanced/dbapi_connect.py" hl_lines="11 18 26 30"
 --8<-- "advanced/dbapi_connect.py"
@@ -28,7 +28,7 @@ With `path` or `config`, connections with equal settings in the same event loop 
 
 Passing no source or two raises `InterfaceError: pass exactly one of config, path or backend`. An unknown option also raises `InterfaceError`, and an invalid value, such as a malformed path, raises `ConfigurationError`.
 
-## Write parameters
+## Write parameters { #write-parameters }
 
 !!! warning "SQL is sent as written"
     `cursor.execute()` and `cursor.executemany()` send your SQL to Spanner as written. Pass values as `@name` parameters, never build the text from untrusted input, and check a table or column name that comes from a user against a fixed list of allowed names. See [SECURITY.md](https://github.com/dammianhr/aiospanner/blob/main/SECURITY.md).
@@ -47,7 +47,7 @@ await cur.execute(
 )
 ```
 
-## Understand how a connection runs statements
+## Understand how a connection runs statements { #understand-how-a-connection-runs-statements }
 
 A new connection is in transactional mode, like every PEP 249 connection: the first statement begins a read-write transaction, and nothing is written until `commit()`.
 
@@ -61,7 +61,7 @@ A DDL string can hold several statements separated by semicolons. Spanner cannot
 
 `executemany` of a DML statement without `THEN RETURN` sends the rows as batch DML, 500 statements per round trip; other statements run once per parameter set.
 
-## Connection and cursor behavior
+## Connection and cursor behavior { #connection-and-cursor-behavior }
 
 You set `autocommit`, `read_only`, `staleness`, `isolation_level`, `autocommit_dml_mode`, `request_priority`, `transaction_tag` and `retry_of` on the connection between transactions; changing `autocommit` or `read_only` while a transaction is pending raises `ProgrammingError`. `autocommit_dml_mode = "partitioned_non_atomic"` runs each autocommit DML statement without `THEN RETURN` as [partitioned DML](isolation.md#update-or-delete-a-whole-table). `in_transaction`, `backend` and `dialect` (`"googlesql"` or `"postgresql"`) are read-only. The [Async DB-API reference](../reference/dbapi.md) lists every attribute and method.
 
@@ -71,7 +71,7 @@ A cursor fetches the whole result when you call `execute()`, and `fetchone()`, `
 
 The module also has the PEP 249 globals (`apilevel = "2.0"`, `threadsafety = 1`, `paramstyle = "named"`), the type objects `STRING`, `BINARY`, `NUMBER`, `DATETIME` and `ROWID`, the constructors `Date`, `Time`, `Timestamp`, `Binary`, `DateFromTicks`, `TimeFromTicks` and `TimestampFromTicks`, and the [exception classes](errors.md). `Timestamp` is `datetime.datetime` and a value without a time zone is sent as UTC; the `...FromTicks` functions read seconds since the epoch as UTC. Spanner has no `TIME` type, so `Time` exists for PEP 249 but its values cannot be bound; store a time of day as a string or an integer. `threadsafety = 1` means threads may share the module but not connections.
 
-## Retry an aborted transaction
+## Retry an aborted transaction { #retry-an-aborted-transaction }
 
 When Spanner aborts the transaction, the statement or `commit()` raises `TransactionAbortedError`, and every later statement raises it again until you call `rollback()`. The one exception is the first read-write statement after the connection applied DDL: Cloud Spanner can abort the first transaction after a schema change, so when that statement opened its transaction the connection retries it once by itself. Roll back, set `retry_of` to the error's `transaction_id`, and run the whole unit of work again:
 
@@ -87,7 +87,7 @@ It prints:
 
 `retry_of` is cleared when the next transaction ends, whether it used it or not. [ADR-0002](../decisions/0002-retry-priority.md) explains why the link is explicit.
 
-## Related
+## Related { #related }
 
 - [Async DB-API reference](../reference/dbapi.md)
 - [Isolation, autocommit and partitioned DML](isolation.md)

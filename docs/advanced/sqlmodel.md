@@ -4,7 +4,7 @@
 
 Install SQLModel next to aiospanner with `pip install sqlmodel`.
 
-## Use SQLModel with retries
+## Use SQLModel with retries { #use-sqlmodel-with-retries }
 
 ```python title="docs_src/advanced/sqlmodel_songs.py" hl_lines="31 38"
 --8<-- "advanced/sqlmodel_songs.py"
@@ -21,7 +21,7 @@ It prints:
 - `run_transaction` opens a new session from the factory on each attempt. `async_sessionmaker(engine, class_=AsyncSession)` makes those sessions SQLModel sessions, so the unit of work can call `exec()`. It must not commit: `run_transaction` commits, and runs it again when Spanner aborts it.
 - `create_all` runs in `engine.begin()`, so every table is created in one schema change. The `delete` in the same block works because it comes after the DDL: the dialect applies the collected DDL before the first statement that is not DDL, and the `delete` runs in a new transaction. DDL after DML in one block fails, because Spanner cannot apply both in one transaction.
 
-## Choose column types
+## Choose column types { #choose-column-types }
 
 SQLModel picks the SQLAlchemy type from the annotation, and the dialect maps it to a Spanner type as [Type mapping](../reference/types.md#column-types) lists: `uuid.UUID` is `UUID`, `str` is `STRING(MAX)` and, with `Field(max_length=100)`, `STRING(100)`.
 
@@ -40,7 +40,7 @@ Use random keys such as `uuid.uuid4` rather than sequential integers: they sprea
 
 `datetime.time` and `datetime.timedelta` fields fail when the table is created, because Spanner has no `TIME` or `INTERVAL` type; see [Limits and unsupported features](limitations.md).
 
-## Related
+## Related { #related }
 
 - [Models and tables](../tutorial/models.md)
 - [Transactions and retries](../tutorial/transactions.md)
