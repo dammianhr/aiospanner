@@ -58,3 +58,31 @@ from aiospanner.sqlalchemy import (
 ::: aiospanner.sqlalchemy.property_graph.CreatePropertyGraph
 
 ::: aiospanner.sqlalchemy.property_graph.DropPropertyGraph
+
+## Reflection { #reflection }
+
+The dialect methods are on `SpannerDialect` and are called inside `run_sync`: `sync_conn.dialect.get_property_graph(sync_conn, "FinGraph")`. See [Reflect a graph](../tutorial/graph-schema.md#reflect-a-graph).
+
+::: aiospanner.sqlalchemy.reflection.SpannerReflectionMixin.get_property_graph_names
+
+::: aiospanner.sqlalchemy.reflection.SpannerReflectionMixin.has_property_graph
+
+::: aiospanner.sqlalchemy.reflection.SpannerReflectionMixin.get_property_graph
+
+::: aiospanner.sqlalchemy.reflection.SpannerReflectionMixin.get_property_graphs
+
+::: aiospanner.sqlalchemy.property_graph.PropertyGraph.from_reflected
+
+::: aiospanner.sqlalchemy.graph_reflection.parse_property_graph
+
+::: aiospanner.sqlalchemy.graph_reflection.ReflectedPropertyGraph
+
+::: aiospanner.sqlalchemy.graph_reflection.ReflectedElement
+
+::: aiospanner.sqlalchemy.graph_reflection.ReflectedNodeReference
+
+::: aiospanner.sqlalchemy.graph_reflection.ReflectedLabel
+
+::: aiospanner.sqlalchemy.graph_reflection.ReflectedProperty
+
+::: aiospanner.sqlalchemy.graph_reflection.NoSuchPropertyGraphError

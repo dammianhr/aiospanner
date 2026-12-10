@@ -54,6 +54,7 @@ Where to look for what:
 | Vector distance functions; vector index DDL is in `compiler.py` | `src/aiospanner/sqlalchemy/vector.py` |
 | Spanner Graph queries: `gql()`, `graph_table()`, `quote_identifier()`; the parameter lexer is `find_parameters` in `dbapi/_statements.py` | `src/aiospanner/sqlalchemy/graph.py` |
 | Property graph definitions, `CREATE`/`DROP PROPERTY GRAPH` and the `MetaData` hooks that create graphs after their tables and drop them before | `src/aiospanner/sqlalchemy/property_graph.py` |
+| Parsing `PROPERTY_GRAPH_METADATA_JSON` into sorted, comparable `Reflected*` dicts; the reflection methods are in `reflection.py` | `src/aiospanner/sqlalchemy/graph_reflection.py` |
 | Reflection over `INFORMATION_SCHEMA` | `src/aiospanner/sqlalchemy/reflection.py` |
 | Retrying a SQLAlchemy unit of work | `src/aiospanner/sqlalchemy/retry.py` |
 | Alembic: the `spanner` DDL implementation, version table and column alterations | `src/aiospanner/alembic/impl.py` |

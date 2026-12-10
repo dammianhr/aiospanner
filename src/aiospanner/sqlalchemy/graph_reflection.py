@@ -1,0 +1,169 @@
+"""What Spanner reports about a property graph, in a stable and comparable form.
+
+``INFORMATION_SCHEMA.PROPERTY_GRAPHS`` holds one JSON document per graph.
+:func:`parse_property_graph` turns it into a :class:`ReflectedPropertyGraph`, a
+plain ``dict`` that tests and migrations can compare. The JSON has quirks
+(ADR-0006), and the parser absorbs them:
+
+* ``name`` of an element is its *table*: ``AS alias`` is not reported. The alias
+  survives only as the name an edge uses for a node, and as the name of a
+  default label.
+* The order of elements, labels and properties changes between reads. The parser
+  sorts them. Key columns and the columns of a node reference keep the order of
+  the DDL, because that order is part of their meaning.
+* ``ALL COLUMNS`` comes back expanded, and ``NO PROPERTIES`` leaves keys out.
+* Graph, label and property options are not reported at all.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from typing import Any, Literal, NotRequired, TypedDict
+
+from sqlalchemy.exc import NoSuchTableError
+
+__all__ = [
+    "NoSuchPropertyGraphError",
+    "ReflectedElement",
+    "ReflectedLabel",
+    "ReflectedNodeReference",
+    "ReflectedProperty",
+    "ReflectedPropertyGraph",
+    "parse_property_graph",
+]
+
+
+class NoSuchPropertyGraphError(NoSuchTableError):
+    """The database has no property graph of that name."""
+
+
+class ReflectedNodeReference(TypedDict):
+    """The node an edge starts from or ends at."""
+
+    node: str
+    """The name the edge uses for the node: its alias, or its table name."""
+    edge_columns: list[str]
+    node_columns: list[str]
+
+
+class ReflectedProperty(TypedDict):
+    """A property of an element and the SQL that gives its value."""
+
+    name: str
+    expression: str
+    """The expression as Spanner stores it: the column name for a plain column."""
+
+
+class ReflectedElement(TypedDict):
+    """A node table or an edge table of a graph."""
+
+    kind: Literal["NODE", "EDGE"]
+    table: str
+    """The base table. Spanner does not report the alias of the element."""
+    key: list[str]
+    labels: list[str]
+    """The labels of the element, sorted. A default label is listed by name."""
+    properties: list[ReflectedProperty]
+    """The properties of the element, sorted by name."""
+    dynamic_label: str | None
+    dynamic_properties: str | None
+    source: NotRequired[ReflectedNodeReference]
+    destination: NotRequired[ReflectedNodeReference]
+
+
+class ReflectedLabel(TypedDict):
+    """A label and the properties it exposes."""
+
+    name: str
+    properties: list[str]
+    """Sorted; empty for ``NO PROPERTIES``."""
+
+
+class ReflectedPropertyGraph(TypedDict):
+    """A property graph as Spanner reports it."""
+
+    name: str
+    node_tables: list[ReflectedElement]
+    """Sorted by table and labels."""
+    edge_tables: list[ReflectedElement]
+    labels: list[ReflectedLabel]
+    """Sorted by name."""
+    property_types: dict[str, str]
+    """The Spanner type of each property name, such as ``STRING`` or ``INT64``."""
+
+
+def parse_property_graph(name: str, metadata: Mapping[str, Any] | str) -> ReflectedPropertyGraph:
+    """Parse ``PROPERTY_GRAPH_METADATA_JSON`` into a comparable description.
+
+    Args:
+        name: The graph name.
+        metadata: The JSON document, decoded (both backends decode it) or as text.
+
+    Returns:
+        The graph with every list in a stable order.
+
+    Raises:
+        ValueError: If the document is not a property graph description.
+    """
+    document: Any = json.loads(metadata) if isinstance(metadata, str) else metadata
+    if not isinstance(document, Mapping) or not isinstance(document.get("nodeTables"), list):
+        raise ValueError(f"the metadata of the property graph {name!r} has no nodeTables")
+    nodes = sorted(
+        (_element(raw) for raw in document["nodeTables"]), key=lambda e: (e["table"], e["labels"])
+    )
+    edges = sorted(
+        (_element(raw) for raw in document.get("edgeTables", [])),
+        key=lambda e: (e["table"], e["labels"]),
+    )
+    labels = sorted(
+        (
+            ReflectedLabel(
+                name=raw["name"], properties=sorted(raw.get("propertyDeclarationNames", []))
+            )
+            for raw in document.get("labels", [])
+        ),
+        key=lambda label: label["name"],
+    )
+    types = {
+        declaration["name"]: str(declaration["type"])
+        for declaration in document.get("propertyDeclarations", [])
+    }
+    return ReflectedPropertyGraph(
+        name=name,
+        node_tables=nodes,
+        edge_tables=edges,
+        labels=labels,
+        property_types=dict(sorted(types.items())),
+    )
+
+
+def _element(raw: Mapping[str, Any]) -> ReflectedElement:
+    properties = sorted(
+        (
+            ReflectedProperty(
+                name=definition["propertyDeclarationName"],
+                expression=definition["valueExpressionSql"],
+            )
+            for definition in raw.get("propertyDefinitions", [])
+        ),
+        key=lambda p: p["name"],
+    )
+    element = ReflectedElement(
+        kind=raw["kind"],
+        table=raw["baseTableName"],
+        key=list(raw.get("keyColumns", [])),
+        labels=sorted(raw.get("labelNames", [])),
+        properties=properties,
+        dynamic_label=raw.get("dynamicLabelExpr") or None,
+        dynamic_properties=raw.get("dynamicPropertyExpr") or None,
+    )
+    for json_key, key in (("sourceNodeTable", "source"), ("destinationNodeTable", "destination")):
+        reference = raw.get(json_key)
+        if reference:
+            element[key] = ReflectedNodeReference(  # type: ignore[literal-required]
+                node=reference["nodeTableName"],
+                edge_columns=list(reference.get("edgeTableColumns", [])),
+                node_columns=list(reference.get("nodeTableColumns", [])),
+            )
+    return element

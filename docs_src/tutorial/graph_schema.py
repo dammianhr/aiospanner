@@ -117,6 +117,17 @@ async def main() -> None:
             print("Tables:", sorted(names))
             print("Graphs:", [name for (name,) in graphs])
 
+        # Spanner reports each graph as one JSON document; the dialect parses it.
+        async with engine.connect() as conn:
+            reflected = await conn.run_sync(
+                lambda sync: sync.dialect.get_property_graph(sync, "FinGraph")
+            )
+        edge = reflected["edge_tables"][0]
+        print("Labels:", [label["name"] for label in reflected["labels"]])
+        print("Edge:", edge["source"]["node"], "->", edge["destination"]["node"])
+        copy = PropertyGraph.from_reflected(reflected, name="FinGraphCopy")
+        print(CreatePropertyGraph(copy).compile(dialect=SpannerDialect()))
+
         # drop_all() drops the graph before its tables, in one batch.
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.drop_all)

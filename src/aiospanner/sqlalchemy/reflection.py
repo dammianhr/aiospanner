@@ -44,6 +44,11 @@ from sqlalchemy.engine import ObjectKind, ObjectScope, reflection
 from sqlalchemy.engine.reflection import ReflectionDefaults
 
 from aiospanner.sqlalchemy import types as spanner_types
+from aiospanner.sqlalchemy.graph_reflection import (
+    NoSuchPropertyGraphError,
+    ReflectedPropertyGraph,
+    parse_property_graph,
+)
 
 __all__ = [
     "SpannerReflectionMixin",
@@ -229,6 +234,8 @@ class SpannerReflectionMixin:
     # GoogleSQL names are case-insensitive; PostgreSQL folds unquoted names to
     # lower case and compares quoted ones exactly.
     _names_ignore_case = True
+    # Property graphs exist in GoogleSQL databases only.
+    _has_property_graphs = True
 
     def _name_is(self, column: str, parameter: str = "name") -> str:
         if self._names_ignore_case:
@@ -811,3 +818,107 @@ class SpannerReflectionMixin:
             entry = grouped.setdefault(index, {"name": index, "column_names": [], "storing": []})
             entry["column_names" if position is not None else "storing"].append(column)
         return list(grouped.values())
+
+    def get_property_graph_names(
+        self, connection: Any, schema: str | None = None, **kw: Any
+    ) -> list[str]:
+        """Return the names of the property graphs of the default schema.
+
+        Graphs are not tables: ``get_table_names`` does not list them. A
+        PostgreSQL-dialect database has none.
+
+        Args:
+            connection: A synchronous SQLAlchemy connection (inside ``run_sync``).
+            schema: Unused; only the default schema is reflected.
+            **kw: Passed by the inspector, unused.
+
+        Returns:
+            The graph names, sorted.
+        """
+        if not self._has_property_graphs:
+            return []
+        rows = self._query(
+            connection,
+            "SELECT PROPERTY_GRAPH_NAME FROM INFORMATION_SCHEMA.PROPERTY_GRAPHS "
+            f"WHERE PROPERTY_GRAPH_SCHEMA = {self._schema} ORDER BY PROPERTY_GRAPH_NAME",
+        )
+        return [row[0] for row in rows]
+
+    def has_property_graph(
+        self, connection: Any, graph_name: str, schema: str | None = None, **kw: Any
+    ) -> bool:
+        """Return whether the default schema has a property graph of that name.
+
+        Args:
+            connection: A synchronous SQLAlchemy connection (inside ``run_sync``).
+            graph_name: The graph; its case does not matter.
+            schema: Unused; only the default schema is reflected.
+            **kw: Passed by the inspector, unused.
+
+        Returns:
+            Whether the graph exists. Always ``False`` on PostgreSQL-dialect databases.
+        """
+        if not self._has_property_graphs:
+            return False
+        rows = self._query(
+            connection,
+            "SELECT 1 FROM INFORMATION_SCHEMA.PROPERTY_GRAPHS "
+            f"WHERE PROPERTY_GRAPH_SCHEMA = {self._schema} "
+            f"AND {self._name_is('PROPERTY_GRAPH_NAME')}",
+            {"name": graph_name},
+        )
+        return bool(rows)
+
+    def get_property_graph(
+        self, connection: Any, graph_name: str, schema: str | None = None, **kw: Any
+    ) -> ReflectedPropertyGraph:
+        """Reflect one property graph.
+
+        Args:
+            connection: A synchronous SQLAlchemy connection (inside ``run_sync``).
+            graph_name: The graph; its case does not matter.
+            schema: Unused; only the default schema is reflected.
+            **kw: Passed by the inspector, unused.
+
+        Returns:
+            The graph, with every list in a stable order. See
+            :class:`~aiospanner.sqlalchemy.graph_reflection.ReflectedPropertyGraph`.
+
+        Raises:
+            NoSuchPropertyGraphError: If there is no such graph.
+        """
+        if self._has_property_graphs:
+            rows = self._query(
+                connection,
+                "SELECT PROPERTY_GRAPH_NAME, PROPERTY_GRAPH_METADATA_JSON "
+                "FROM INFORMATION_SCHEMA.PROPERTY_GRAPHS "
+                f"WHERE PROPERTY_GRAPH_SCHEMA = {self._schema} "
+                f"AND {self._name_is('PROPERTY_GRAPH_NAME')}",
+                {"name": graph_name},
+            )
+            if rows:
+                return parse_property_graph(rows[0][0], rows[0][1])
+        raise NoSuchPropertyGraphError(graph_name)
+
+    def get_property_graphs(
+        self, connection: Any, schema: str | None = None, **kw: Any
+    ) -> list[ReflectedPropertyGraph]:
+        """Reflect every property graph of the default schema.
+
+        Args:
+            connection: A synchronous SQLAlchemy connection (inside ``run_sync``).
+            schema: Unused; only the default schema is reflected.
+            **kw: Passed by the inspector, unused.
+
+        Returns:
+            The graphs, sorted by name; empty on PostgreSQL-dialect databases.
+        """
+        if not self._has_property_graphs:
+            return []
+        rows = self._query(
+            connection,
+            "SELECT PROPERTY_GRAPH_NAME, PROPERTY_GRAPH_METADATA_JSON "
+            "FROM INFORMATION_SCHEMA.PROPERTY_GRAPHS "
+            f"WHERE PROPERTY_GRAPH_SCHEMA = {self._schema} ORDER BY PROPERTY_GRAPH_NAME",
+        )
+        return [parse_property_graph(name, metadata) for name, metadata in rows]
