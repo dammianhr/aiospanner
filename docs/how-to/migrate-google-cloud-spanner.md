@@ -51,7 +51,7 @@ The `async with` block opens the database and closes it, with the client it crea
 | Delete rows | `batch.delete(table, KeySet(...))` | `await db.delete(table, keys)` with a list of primary keys, or `await db.delete_all(table)` |
 | Partitioned DML | `database.execute_partitioned_dml(sql, params, param_types)` | `await db.execute_partitioned_dml(sql, params, param_types=...)` |
 | Schema changes | `database.update_ddl(statements).result()` | `await db.update_ddl(statements)`, which waits for the operation |
-| Request and transaction tags, priority | `request_options=RequestOptions(...)` | `ReadOptions(request_tag=..., priority=...)` and `TransactionOptions(transaction_tag=..., priority=...)` |
+| Request tags and priority | `request_options=RequestOptions(...)`; for a transaction tag, `run_in_transaction(..., transaction_tag=...)` | `ReadOptions(request_tag=..., priority=...)` and `TransactionOptions(transaction_tag=..., priority=...)` |
 
 `param_types` are the same objects in both: import them from `google.cloud.spanner_v1`. Parameters are named, `@name`; on a PostgreSQL-dialect database they are `$1`, `$2`..., with the values under `p1`, `p2`...
 

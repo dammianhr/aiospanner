@@ -4,7 +4,7 @@ This recipe adds a column and an index to a table that already holds data, and s
 
 Before you start:
 
-- `metadata.create_all` creates the tables and indexes that are missing and leaves existing ones alone. It never adds a column to a table that exists, so a column you add to a model needs its own `ALTER TABLE`.
+- `metadata.create_all` creates the tables that are missing, with their indexes, and does nothing for a table that exists. A column or index you add to a model later needs its own DDL.
 - Spanner applies a schema change as a long-running operation and limits what it can change on a table with data. [Make schema updates](https://cloud.google.com/spanner/docs/schema-updates) lists what each change allows.
 - DDL and DML cannot share a transaction: DDL after DML raises `ProgrammingError`; see [Limits and unsupported features](../advanced/limitations.md).
 

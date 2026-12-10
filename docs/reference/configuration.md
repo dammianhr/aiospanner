@@ -13,13 +13,13 @@ Four entry points open a database, and they take the same settings, the fields o
 
 | Setting | Value | Default | In the URL |
 |---|---|---|---|
-| `backend` | `"native"` or `"threaded"`; see [Backends](../advanced/backends.md). `connect_args`, `Database.from_path` and `dbapi.connect` also take an open backend to share | `"native"` | Yes |
+| `backend` | `"native"` or `"threaded"`; see [Backends](../advanced/backends.md). `connect_args` and `dbapi.connect` also take an open backend to share; `Database.from_path` takes only the name | `"native"` | Yes |
 | `dialect` | `"googlesql"` or `"postgresql"`, the dialect of the database; see [PostgreSQL-dialect databases](../advanced/postgresql.md) | `"googlesql"` | Yes |
 | `emulator_host` | `host:port` of the Spanner emulator | The `SPANNER_EMULATOR_HOST` environment variable | Yes |
 | `database_role` | A fine-grained access control role; see [Connect to Cloud Spanner](../advanced/cloud.md) | None | Yes |
 | `max_workers` | Size of the thread pool of the threaded backend | `min(32, cpu_count + 4)` | Yes |
 | `credentials` | Explicit `google.auth` credentials | Application Default Credentials, or anonymous credentials for the emulator | No |
-| `client_options` | A mapping of extra keyword arguments for the `google.cloud.spanner_v1.Client` constructor | `{}` | No |
+| `client_options` | A mapping of extra keyword arguments for the constructor of the Spanner client (`Client`, or `AsyncClient` on the native backend) | `{}` | No |
 
 Credentials and client options never go in the URL, because they can hold a secret.
 
@@ -30,7 +30,7 @@ What happens when a setting is wrong:
 | URL | An option that is not in the table | `sqlalchemy.exc.ArgumentError` when you create the engine |
 | `connect_args` | A key that is not a `DatabaseConfig` field | `sqlalchemy.exc.InterfaceError: invalid connection option` at the first connection |
 | `Database.from_path` | An option that is not a `DatabaseConfig` field | `TypeError` |
-| Any | A malformed path or an unknown backend | `ConfigurationError`, before anything connects |
+| `connect_args`, `Database.from_path`, `dbapi.connect` | A malformed path or an unknown backend | `ConfigurationError`, before anything connects |
 
 `emulator_host` cannot override the `SPANNER_EMULATOR_HOST` environment variable, because `google-cloud-spanner` reads that variable itself. Opening a backend raises `ConfigurationError` when the variable is set and `emulator_host` is not, or when they differ. Unset the variable to reach Cloud Spanner or a different emulator.
 

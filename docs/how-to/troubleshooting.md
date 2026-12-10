@@ -9,7 +9,7 @@ Find the error you see, then follow the link to the page that explains the cause
 | `OperationalError` ... `503 failed to connect to all addresses` | [First steps: when it does not work](../tutorial/first-steps.md#when-it-does-not-work) |
 | `ProgrammingError` ... `404 Database not found` | [First steps: when it does not work](../tutorial/first-steps.md#when-it-does-not-work) |
 | `KeyError: 'DATABASE_URL'` | [First steps: when it does not work](../tutorial/first-steps.md#when-it-does-not-work) |
-| `ConfigurationError: SPANNER_EMULATOR_HOST is not set`, or `SPANNER_EMULATOR_HOST is set to '...' but the configuration has ...` | [Errors: ConfigurationError](../advanced/errors.md#configurationerror) |
+| `ConfigurationError: SPANNER_EMULATOR_HOST is set to '...' but the configuration has ...` | [Errors: ConfigurationError](../advanced/errors.md#configurationerror) |
 | `sqlalchemy.exc.ArgumentError` from `create_async_engine` | [Errors: ConfigurationError](../advanced/errors.md#configurationerror) |
 | `OperationalError` that mentions Application Default Credentials, credentials that could not be refreshed, or the credentials endpoint | [Errors: OperationalError, not an abort](../advanced/errors.md#operationalerror-not-an-abort) |
 | `ProgrammingError` with `PERMISSION_DENIED` | [Errors: ProgrammingError](../advanced/errors.md#programmingerror) and [Connect to Cloud Spanner](../advanced/cloud.md#authenticate) |
