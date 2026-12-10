@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-10
+
+### Added
+
+- The PEP 249 constructors in `aiospanner.dbapi`: `Date`, `Time`, `Timestamp`, `Binary`, `DateFromTicks`, `TimeFromTicks` and `TimestampFromTicks`. The `...FromTicks` functions read the seconds as UTC. Spanner has no `TIME` type, so `Time` values cannot be bound.
+
 ### Changed
 
 - The documentation site is built with Zensical instead of Material for MkDocs, which reaches end of life on May 5, 2027. The look, the pages, the search and the `llms.txt` files stay as they were.
@@ -212,7 +218,8 @@ All notable changes to this project are documented in this file. The format foll
 - Opening a database now raises `ConfigurationError` when `SPANNER_EMULATOR_HOST` would override the configuration: when the variable is set, even to an empty value, and the configuration has no emulator host, or when it is non-empty and differs from the configured `emulator_host`. google-cloud-spanner reads the variable itself and ignores any other host, so `emulator_host=None` still reached the emulator, a different `emulator_host` was silently ignored, and an empty value failed with "Failed to create channel to ''". `DatabaseConfig` treats an empty variable as unset.
 - Change stream queries raise `NotSupportedError`, with the original `OverflowError` as `__cause__`, instead of an `OverflowError` outside the PEP 249 hierarchy: google-cloud-spanner cannot decode their result metadata ([googleapis/google-cloud-python#19127](https://github.com/googleapis/google-cloud-python/issues/19127)).
 
-[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/dammianhr/aiospanner/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/dammianhr/aiospanner/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/dammianhr/aiospanner/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/dammianhr/aiospanner/compare/v0.1.0.dev3...v0.1.0
