@@ -16,6 +16,10 @@ modules share a few databases and isolate their tests with unique keys:
 
 - ``core_database_path`` (session): the data API, reads and transactions modules.
 - One database per module for access control, vector search and SQLAlchemy.
+
+The session keeps every database until it ends, and an instance allows 10 databases
+per 100 processing units: running the whole directory in one session needs an
+instance of at least 200 PU. On a smaller one, run the modules in separate sessions.
 """
 
 from __future__ import annotations
