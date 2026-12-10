@@ -8,6 +8,7 @@ strict: true
 
 hooks:
   - docs_hooks/sphinx_roles.py
+  - docs_hooks/version.py
 
 validation:
   links:
