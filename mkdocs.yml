@@ -197,4 +197,5 @@ nav:
       - "ADR-0003: PostgreSQL dialect": decisions/0003-postgresql-dialect.md
       - "ADR-0004: Alembic": decisions/0004-alembic.md
       - "ADR-0005: FastAPI": decisions/0005-fastapi.md
+      - "ADR-0006: Spanner Graph": decisions/0006-spanner-graph.md
       - Security: security.md
