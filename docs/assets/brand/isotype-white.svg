@@ -1,8 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="#FFFFFF">
-  <g transform="translate(0 2)">
-    <path fill-rule="evenodd" d="M24 17.5l7.36 4.25v8.5L24 34.5l-7.36-4.25v-8.5zM24 22.8a3.2 3.2 0 1 0 0 6.4a3.2 3.2 0 1 0 0-6.4z"/>
-    <g id="arm"><path d="M21.25 18.5V11h5.5v7.5z"/><circle cx="24" cy="9.5" r="5.5"/></g>
-    <use href="#arm" transform="rotate(120 24 26)"/>
-    <use href="#arm" transform="rotate(240 24 26)"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 4 48 48" fill="#FFFFFF">
+  <circle cx="24" cy="28" r="23.2" fill="none" stroke="#FFFFFF" stroke-width="1.5"/>
+  <g transform="translate(24 28) scale(.9) translate(-24 -28)">
+    <g transform="translate(0 2)">
+      <path fill-rule="evenodd" d="M24 17.5l7.36 4.25v8.5L24 34.5l-7.36-4.25v-8.5zM24 22.8a3.2 3.2 0 1 0 0 6.4a3.2 3.2 0 1 0 0-6.4z"/>
+      <g id="arm"><path d="M21.25 18.5V11h5.5v7.5z"/><circle cx="24" cy="9.5" r="5.5"/></g>
+      <use href="#arm" transform="rotate(120 24 26)"/>
+      <use href="#arm" transform="rotate(240 24 26)"/>
+    </g>
   </g>
 </svg>

@@ -64,3 +64,47 @@
   font-size: 1.1rem;
   line-height: 1.5;
 }
+
+/* The header and the tabs sit on the page background, and the isotype is petrol, as on the
+   rest of the site. The isotype is drawn as a mask so that it takes the color of the theme. */
+.md-header,
+.md-tabs {
+  --md-primary-fg-color: var(--md-default-bg-color);
+  --md-primary-bg-color: var(--md-default-fg-color);
+  --md-primary-bg-color--light: var(--md-default-fg-color--light);
+
+  background-color: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+}
+
+.md-tabs {
+  border-bottom: 0.05rem solid var(--md-default-fg-color--lightest);
+}
+
+.md-tabs__link--active,
+.md-tabs__link:hover,
+.md-tabs__link:focus {
+  color: var(--md-typeset-a-color);
+}
+
+.md-search__form,
+.md-search__form:hover {
+  background-color: var(--md-default-fg-color--lightest);
+}
+
+.md-header__button.md-logo {
+  position: relative;
+}
+
+.md-header__button.md-logo img {
+  height: 1.8rem;
+  visibility: hidden;
+}
+
+.md-header__button.md-logo::after {
+  position: absolute;
+  inset: 0.4rem;
+  content: "";
+  background-color: var(--md-typeset-a-color);
+  mask: url("../assets/brand/isotype.svg") center / contain no-repeat;
+}
