@@ -47,6 +47,7 @@ Everything aiospanner does, grouped by the job it helps with. Each item links to
 
 - **GQL as text.** `gql()` turns GQL into a SQLAlchemy statement with `@name` parameters, escaping the colons that `text()` would read as binds. `Connection`, `Session` and `from_statement()` run it. See [Graph queries](tutorial/graph-queries.md).
 - **`GRAPH_TABLE` in a `FROM` clause.** `graph_table()` joins a graph query with tables; `quote_identifier()` quotes names chosen at run time.
+- **Property graph schema.** `PropertyGraph`, `NodeTable`, `EdgeTable` and the label and property classes declare a graph; `create_all()` creates it after its tables and `drop_all()` drops it before them. See [Graph schema](tutorial/graph-schema.md).
 - **Nodes and edges as JSON.** `SAFE_TO_JSON` results decode to `dict` and `list`, and `GraphNodeJSON` and `GraphEdgeJSON` describe them.
 
 ## Data API for bulk work

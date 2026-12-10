@@ -1,0 +1,816 @@
+"""Property graph definitions and their DDL: ``CREATE PROPERTY GRAPH`` from Python.
+
+A :class:`PropertyGraph` describes which tables are nodes and which are edges,
+and what labels and properties they expose. It is registered in its
+``MetaData``, so ``create_all()`` creates it after its tables and ``drop_all()``
+drops it before them. :class:`CreatePropertyGraph` and
+:class:`DropPropertyGraph` run the statements on their own.
+
+The definitions are immutable and hold table and column *names*, so a graph is
+valid DDL text whether it was declared with ``Table`` objects or with strings.
+A ``str`` is always a name, never SQL; property expressions are SQLAlchemy
+expressions, rendered with their values inline like the expressions of an index.
+
+Only the default schema is supported: emulator 1.5.60 rejects a graph in a named
+schema, and the reflection of graphs reads the default schema only.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Iterable, Sequence
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import MetaData, Table, event, exc, inspect
+from sqlalchemy.engine.default import StrCompileDialect
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.schema import ExecutableDDLElement
+from sqlalchemy.sql import ColumnElement
+from sqlalchemy.sql.visitors import replacement_traverse
+
+if TYPE_CHECKING:
+    from sqlalchemy.engine import Connection
+    from sqlalchemy.sql.compiler import DDLCompiler
+
+__all__ = [
+    "AllColumns",
+    "CreatePropertyGraph",
+    "DefaultLabel",
+    "DropPropertyGraph",
+    "EdgeTable",
+    "GraphLabel",
+    "NoProperties",
+    "NodeReference",
+    "NodeTable",
+    "Properties",
+    "PropertyGraph",
+    "property_graphs",
+]
+
+REGISTRY_KEY = "aiospanner.property_graphs"
+"""Where a ``MetaData`` keeps its graphs, in ``MetaData.info``."""
+
+_NameOrColumn = Any  # a column name, or a Column whose name is used
+
+
+def _name(value: Any, what: str) -> str:
+    """The name a ``str`` or a ``Column``/``Table`` stands for."""
+    if isinstance(value, str):
+        if not value:
+            raise exc.ArgumentError(f"{what} must not be empty")
+        return value
+    name = getattr(value, "name", None)
+    if isinstance(name, str) and name:
+        return name
+    raise exc.ArgumentError(f"{what} must be a name or a Column, got {value!r}")
+
+
+def _names(values: Iterable[_NameOrColumn] | str | None, what: str) -> tuple[str, ...]:
+    if values is None:
+        return ()
+    if isinstance(values, str):
+        raise exc.ArgumentError(f"{what} must be a sequence of names, not one str: {values!r}")
+    return tuple(_name(value, what) for value in values)
+
+
+# --- properties -----------------------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True)
+class AllColumns:
+    """Expose every column of the table as a property (the default).
+
+    Spanner expands ``ALL COLUMNS`` when the graph is defined: a column added
+    later is not exposed until the graph is replaced.
+
+    Args:
+        except_: Columns left out, as names or ``Column`` objects.
+    """
+
+    except_: tuple[str, ...] = ()
+
+    def __init__(self, except_: Iterable[_NameOrColumn] = ()) -> None:
+        object.__setattr__(self, "except_", _names(except_, "AllColumns(except_=...)"))
+
+
+@dataclasses.dataclass(frozen=True)
+class NoProperties:
+    """Expose no property."""
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class Properties:
+    """Expose chosen columns and derived values as properties.
+
+    ``Properties("name", Person.age, shout=func.concat(Person.name, "!"))``
+    exposes the columns ``name`` and ``age``, and a property ``shout`` whose
+    value is an SQLAlchemy expression. A ``str`` is a column name, never SQL.
+
+    Args:
+        *columns: Column names or ``Column`` objects.
+        **expressions: Property name and the SQLAlchemy expression that gives it.
+
+    Raises:
+        sqlalchemy.exc.ArgumentError: If nothing is given, an expression is not
+            an SQLAlchemy expression, or a name appears twice.
+    """
+
+    columns: tuple[str, ...]
+    expressions: tuple[tuple[str, ColumnElement[Any]], ...]
+
+    def __init__(self, *columns: _NameOrColumn, **expressions: ColumnElement[Any]) -> None:
+        names = _names(columns, "a property column")
+        derived: list[tuple[str, ColumnElement[Any]]] = []
+        for key, value in expressions.items():
+            if not isinstance(value, ColumnElement):
+                raise exc.ArgumentError(
+                    f"the property {key!r} must be an SQLAlchemy expression, got {value!r}; "
+                    "a str is a column name: pass it positionally"
+                )
+            derived.append((key, value))
+        if not names and not derived:
+            raise exc.ArgumentError("Properties() needs a column or an expression")
+        every = [*names, *(key for key, _ in derived)]
+        if len(set(every)) != len(every):
+            raise exc.ArgumentError(f"Properties() names a property twice: {every}")
+        object.__setattr__(self, "columns", names)
+        object.__setattr__(self, "expressions", tuple(derived))
+
+
+_PropertiesClause = AllColumns | NoProperties | Properties
+
+
+@dataclasses.dataclass(frozen=True)
+class GraphLabel:
+    """A label of an element and the properties it exposes.
+
+    Args:
+        name: The label.
+        properties: What the label exposes; all columns by default.
+    """
+
+    name: str
+    properties: _PropertiesClause = AllColumns()
+
+    def __post_init__(self) -> None:
+        _name(self.name, "a label")
+        _check_properties(self.properties)
+
+
+@dataclasses.dataclass(frozen=True)
+class DefaultLabel:
+    """The label named like the element, with the properties it exposes.
+
+    Args:
+        properties: What the label exposes; all columns by default.
+    """
+
+    properties: _PropertiesClause = AllColumns()
+
+    def __post_init__(self) -> None:
+        _check_properties(self.properties)
+
+
+def _check_properties(value: Any) -> None:
+    if not isinstance(value, AllColumns | NoProperties | Properties):
+        raise exc.ArgumentError(
+            f"expected AllColumns(), NoProperties() or Properties(), got {value!r}"
+        )
+
+
+# --- elements ---------------------------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True)
+class NodeReference:
+    """The node an edge starts from or ends at.
+
+    Args:
+        node: The element name of the node (its alias, or its table name), or
+            the :class:`NodeTable`.
+        edge_columns: Columns of the edge table that hold the node's key.
+        node_columns: Columns of the node table they refer to. Without them,
+            the key of the node element is used.
+    """
+
+    node: str
+    edge_columns: tuple[str, ...]
+    node_columns: tuple[str, ...] | None = None
+
+    def __init__(
+        self,
+        node: str | NodeTable,
+        edge_columns: Sequence[_NameOrColumn],
+        node_columns: Sequence[_NameOrColumn] | None = None,
+    ) -> None:
+        object.__setattr__(
+            self, "node", node.name if isinstance(node, NodeTable) else _name(node, "a node")
+        )
+        edges = _names(edge_columns, "a reference's edge column")
+        if not edges:
+            raise exc.ArgumentError("a node reference needs at least one edge column")
+        object.__setattr__(self, "edge_columns", edges)
+        nodes = (
+            _names(node_columns, "a reference's node column") if node_columns is not None else None
+        )
+        if nodes is not None and len(nodes) != len(edges):
+            raise exc.ArgumentError(
+                f"a reference to {self.node!r} has {len(edges)} edge columns "
+                f"and {len(nodes)} node columns"
+            )
+        object.__setattr__(self, "node_columns", nodes)
+
+
+class _Element:
+    """What node and edge tables share: the table, the key, the labels and the properties."""
+
+    kind = ""
+    table: Table | None
+    table_name: str
+    alias: str | None
+    key: tuple[str, ...]
+    labels: tuple[GraphLabel | DefaultLabel, ...]
+    properties: _PropertiesClause | None
+    dynamic_label: str | None
+    dynamic_properties: str | None
+
+    def _init(
+        self,
+        table: Table | str,
+        key: Sequence[_NameOrColumn] | None,
+        alias: str | None,
+        labels: Iterable[GraphLabel | DefaultLabel],
+        properties: _PropertiesClause | None,
+        dynamic_label: _NameOrColumn | None,
+        dynamic_properties: _NameOrColumn | None,
+    ) -> None:
+        if isinstance(table, Table):
+            if table.schema is not None:
+                raise exc.ArgumentError(
+                    f"table {table.fullname!r} is in a named schema: Spanner Graph supports "
+                    "the default schema only"
+                )
+            self.table = table
+        else:
+            self.table = None
+        self.table_name = _name(table, "a graph table")
+        self.alias = None if alias is None else _name(alias, "an alias")
+        self.key = _names(key, "a key column")
+        self.labels = tuple(labels)
+        for label in self.labels:
+            if not isinstance(label, GraphLabel | DefaultLabel):
+                raise exc.ArgumentError(f"expected GraphLabel or DefaultLabel, got {label!r}")
+        if properties is not None:
+            _check_properties(properties)
+        if self.labels and properties is not None:
+            raise exc.ArgumentError(
+                f"{self.name!r}: give labels, each with its own properties, "
+                "or bare properties, not both"
+            )
+        names = [label.name for label in self.labels if isinstance(label, GraphLabel)]
+        if len(set(names)) != len(names):
+            raise exc.ArgumentError(f"{self.name!r} has a label twice: {names}")
+        if sum(isinstance(label, DefaultLabel) for label in self.labels) > 1:
+            raise exc.ArgumentError(f"{self.name!r} has more than one DefaultLabel")
+        self.properties = properties
+        self.dynamic_label = (
+            None if dynamic_label is None else _name(dynamic_label, "a dynamic label")
+        )
+        self.dynamic_properties = (
+            None if dynamic_properties is None else _name(dynamic_properties, "dynamic properties")
+        )
+
+    @property
+    def name(self) -> str:
+        """The element name: the alias, or the table name."""
+        return self.alias or self.table_name
+
+    def _tables_of(self) -> tuple[str, ...]:
+        return (self.table_name,)
+
+    def _replace_table(self, table: Table) -> Any:
+        clone = object.__new__(type(self))
+        clone.__dict__.update(self.__dict__)
+        clone.table = table
+        return clone
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({self.name!r})"
+
+
+class NodeTable(_Element):
+    """A table whose rows are the nodes of the graph.
+
+    Args:
+        table: The ``Table``, or its name.
+        key: The columns that identify a node. Omitted, Spanner uses the
+            primary key of the table; a view needs one.
+        alias: The element name, when one table backs more than one element or
+            edges should refer to another name. It is not a label: the default
+            label of the element is named like it, but ``(n:Label)`` in GQL
+            matches labels only.
+        labels: :class:`GraphLabel` and :class:`DefaultLabel` objects.
+        properties: Bare properties, when there are no labels:
+            :class:`AllColumns`, :class:`NoProperties` or :class:`Properties`.
+        dynamic_label: A ``STRING`` column that holds the label of each row. A
+            graph has at most one node table with a dynamic label.
+        dynamic_properties: A ``JSON`` column that holds more properties.
+
+    Raises:
+        sqlalchemy.exc.ArgumentError: If labels and bare properties are both
+            given, a label repeats, or a name is not valid.
+    """
+
+    kind = "NODE"
+
+    def __init__(
+        self,
+        table: Table | str,
+        *,
+        key: Sequence[_NameOrColumn] | None = None,
+        alias: str | None = None,
+        labels: Iterable[GraphLabel | DefaultLabel] = (),
+        properties: _PropertiesClause | None = None,
+        dynamic_label: _NameOrColumn | None = None,
+        dynamic_properties: _NameOrColumn | None = None,
+    ) -> None:
+        self._init(table, key, alias, labels, properties, dynamic_label, dynamic_properties)
+
+
+class EdgeTable(_Element):
+    """A table whose rows are the edges of the graph.
+
+    Takes the arguments of :class:`NodeTable`, and:
+
+    Args:
+        source: The :class:`NodeReference` of the node the edge starts from.
+        destination: The :class:`NodeReference` of the node it ends at.
+
+    Raises:
+        sqlalchemy.exc.ArgumentError: As :class:`NodeTable`, or if a reference
+            is not a :class:`NodeReference`.
+    """
+
+    kind = "EDGE"
+    source: NodeReference
+    destination: NodeReference
+
+    def __init__(
+        self,
+        table: Table | str,
+        *,
+        source: NodeReference,
+        destination: NodeReference,
+        key: Sequence[_NameOrColumn] | None = None,
+        alias: str | None = None,
+        labels: Iterable[GraphLabel | DefaultLabel] = (),
+        properties: _PropertiesClause | None = None,
+        dynamic_label: _NameOrColumn | None = None,
+        dynamic_properties: _NameOrColumn | None = None,
+    ) -> None:
+        for reference in (source, destination):
+            if not isinstance(reference, NodeReference):
+                raise exc.ArgumentError(f"expected a NodeReference, got {reference!r}")
+        self.source = source
+        self.destination = destination
+        self._init(table, key, alias, labels, properties, dynamic_label, dynamic_properties)
+
+
+# --- the graph ----------------------------------------------------------------
+
+
+class PropertyGraph:
+    """A property graph over tables of one ``MetaData``.
+
+    Creating the object registers it in ``metadata``: ``metadata.create_all()``
+    creates it after its tables and ``metadata.drop_all()`` drops it before
+    them. See :func:`property_graphs`.
+
+    Args:
+        name: The graph name. It must not be the name of a table.
+        metadata: The ``MetaData`` that registers the graph.
+        node_tables: The :class:`NodeTable` elements; at least one.
+        edge_tables: The :class:`EdgeTable` elements.
+        validate_element_key_uniqueness: The graph option of that name; Spanner
+            defaults to true.
+        allow_view_with_volatile_column: The graph option of that name; Spanner
+            defaults to false.
+
+    Raises:
+        sqlalchemy.exc.ArgumentError: If the name is a table's or a graph's of
+            this metadata, there is no node table, two elements share a name, an
+            edge refers to a node the graph does not declare, or more than one
+            node table (or edge table) has a dynamic label.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        metadata: MetaData,
+        node_tables: Iterable[NodeTable],
+        edge_tables: Iterable[EdgeTable] = (),
+        *,
+        validate_element_key_uniqueness: bool | None = None,
+        allow_view_with_volatile_column: bool | None = None,
+    ) -> None:
+        self.name = _name(name, "a graph name")
+        self.metadata = metadata
+        self.node_tables = tuple(node_tables)
+        self.edge_tables = tuple(edge_tables)
+        self.validate_element_key_uniqueness = validate_element_key_uniqueness
+        self.allow_view_with_volatile_column = allow_view_with_volatile_column
+        self._validate()
+        registry = metadata.info.setdefault(REGISTRY_KEY, {})
+        if self.name in registry:
+            raise exc.ArgumentError(f"the property graph {self.name!r} is already in this MetaData")
+        registry[self.name] = self
+
+    def _validate(self) -> None:
+        if not self.node_tables:
+            raise exc.ArgumentError(f"{self.name!r}: a property graph needs a node table")
+        if self.name in self.metadata.tables:
+            raise exc.ArgumentError(
+                f"the property graph {self.name!r} has the name of a table; "
+                "graphs and tables share one namespace in Spanner"
+            )
+        for table in self.node_tables:
+            if not isinstance(table, NodeTable):
+                raise exc.ArgumentError(f"node_tables takes NodeTable objects, got {table!r}")
+        for edge in self.edge_tables:
+            if not isinstance(edge, EdgeTable):
+                raise exc.ArgumentError(f"edge_tables takes EdgeTable objects, got {edge!r}")
+        names = [element.name for element in self.elements]
+        duplicates = sorted({name for name in names if names.count(name) > 1})
+        if duplicates:
+            raise exc.ArgumentError(
+                f"{self.name!r}: element names must be unique, but {duplicates} repeat; "
+                "give each element of a table its own alias"
+            )
+        nodes = {node.name for node in self.node_tables}
+        for edge in self.edge_tables:
+            for role, reference in (("source", edge.source), ("destination", edge.destination)):
+                if reference.node not in nodes:
+                    raise exc.ArgumentError(
+                        f"{self.name!r}: the {role} of {edge.name!r} refers to "
+                        f"{reference.node!r}, which is not a node table (nodes: {sorted(nodes)})"
+                    )
+        for kind, group in (("node", self.node_tables), ("edge", self.edge_tables)):
+            if sum(element.dynamic_label is not None for element in group) > 1:
+                raise exc.ArgumentError(
+                    f"{self.name!r}: at most one {kind} table can have a dynamic label"
+                )
+
+    @property
+    def elements(self) -> tuple[NodeTable | EdgeTable, ...]:
+        """The node tables, then the edge tables."""
+        return (*self.node_tables, *self.edge_tables)
+
+    @property
+    def table_names(self) -> frozenset[str]:
+        """The names of the tables the graph reads."""
+        return frozenset(element.table_name for element in self.elements)
+
+    def to_metadata(self, metadata: MetaData, *, name: str | None = None) -> PropertyGraph:
+        """Copy the graph into another ``MetaData``, over that metadata's tables.
+
+        ``Table.to_metadata()`` copies one table and nothing else, and
+        ``MetaData`` has no such method, so copy the tables first and then the
+        graphs. Tables are found by name; property expressions are moved onto
+        the columns of the copied tables.
+
+        Args:
+            metadata: The target ``MetaData``; it must hold every table the
+                graph uses.
+            name: A new name for the copy.
+
+        Returns:
+            The new graph, registered in ``metadata``.
+
+        Raises:
+            sqlalchemy.exc.ArgumentError: If a table is missing from ``metadata``.
+        """
+        missing = sorted(self.table_names - set(metadata.tables))
+        if missing:
+            raise exc.ArgumentError(f"to_metadata(): the tables {missing} are not in the target")
+        nodes = [_retarget(element, metadata) for element in self.node_tables]
+        edges = [_retarget(element, metadata) for element in self.edge_tables]
+        return PropertyGraph(
+            self.name if name is None else name,
+            metadata,
+            nodes,
+            edges,
+            validate_element_key_uniqueness=self.validate_element_key_uniqueness,
+            allow_view_with_volatile_column=self.allow_view_with_volatile_column,
+        )
+
+    def __repr__(self) -> str:
+        return f"PropertyGraph({self.name!r})"
+
+
+def _retarget(element: Any, metadata: MetaData) -> Any:
+    table = metadata.tables[element.table_name]
+    clone = element._replace_table(table)
+
+    def move(clause: _PropertiesClause | None) -> _PropertiesClause | None:
+        if not isinstance(clause, Properties):
+            return clause
+        expressions = {key: _move_columns(value, metadata) for key, value in clause.expressions}
+        return Properties(*clause.columns, **expressions)
+
+    clone.properties = move(element.properties)
+    clone.labels = tuple(
+        dataclasses.replace(label, properties=move(label.properties)) for label in element.labels
+    )
+    return clone
+
+
+def _move_columns(expression: ColumnElement[Any], metadata: MetaData) -> ColumnElement[Any]:
+    def replace(element: Any, **kw: Any) -> Any:
+        table = getattr(element, "table", None)
+        if (
+            getattr(element, "is_column_element", False)
+            and isinstance(table, Table)
+            and table.name in metadata.tables
+            and element.name in metadata.tables[table.name].c
+        ):
+            return metadata.tables[table.name].c[element.name]
+        return None
+
+    return replacement_traverse(expression, {}, replace)  # type: ignore[no-any-return]
+
+
+def property_graphs(metadata: MetaData) -> dict[str, PropertyGraph]:
+    """The property graphs registered in a ``MetaData``.
+
+    Args:
+        metadata: The ``MetaData``.
+
+    Returns:
+        A copy of the registry: graph name to :class:`PropertyGraph`.
+    """
+    return dict(metadata.info.get(REGISTRY_KEY, {}))
+
+
+# --- DDL ------------------------------------------------------------------------
+
+
+class CreatePropertyGraph(ExecutableDDLElement):
+    """``CREATE [OR REPLACE] PROPERTY GRAPH [IF NOT EXISTS]``.
+
+    Execute it with a connection, or ``metadata.create_all()`` runs it for the
+    graphs of the metadata. A PostgreSQL-dialect database has no property
+    graphs: compiling for one raises ``CompileError``.
+
+    Args:
+        graph: The graph.
+        or_replace: Replace a graph that exists (Spanner has no ``ALTER``).
+        if_not_exists: Do nothing when the graph exists.
+
+    Raises:
+        sqlalchemy.exc.ArgumentError: If both flags are set, or the graph has
+            the name of a table of its ``MetaData``.
+    """
+
+    __visit_name__ = "create_property_graph"
+    inherit_cache = False
+
+    def __init__(
+        self, graph: PropertyGraph, *, or_replace: bool = False, if_not_exists: bool = False
+    ) -> None:
+        if or_replace and if_not_exists:
+            raise exc.ArgumentError("or_replace and if_not_exists cannot be used together")
+        if graph.name in graph.metadata.tables:
+            raise exc.ArgumentError(f"the property graph {graph.name!r} has the name of a table")
+        self.graph = graph
+        self.or_replace = or_replace
+        self.if_not_exists = if_not_exists
+
+
+class DropPropertyGraph(ExecutableDDLElement):
+    """``DROP PROPERTY GRAPH [IF EXISTS]``.
+
+    Args:
+        graph: The graph, or its name.
+        if_exists: Do nothing when the graph does not exist.
+    """
+
+    __visit_name__ = "drop_property_graph"
+    inherit_cache = False
+
+    def __init__(self, graph: PropertyGraph | str, *, if_exists: bool = False) -> None:
+        self.name = graph.name if isinstance(graph, PropertyGraph) else _name(graph, "a graph name")
+        self.if_exists = if_exists
+
+
+def _check_dialect(compiler: DDLCompiler, what: str) -> None:
+    dialect = compiler.dialect
+    if isinstance(dialect, StrCompileDialect):
+        return  # str(statement): print the Spanner text
+    if getattr(dialect, "database_dialect", None) == "postgresql":
+        raise exc.CompileError(
+            f"{what}: Spanner Graph is not available in PostgreSQL-dialect databases"
+        )
+    if getattr(dialect, "name", None) != "spanner":
+        raise exc.CompileError(
+            f"{what} is Spanner DDL; the {dialect.name!r} dialect cannot compile it"
+        )
+
+
+@compiles(CreatePropertyGraph)
+def _compile_create(element: CreatePropertyGraph, compiler: DDLCompiler, **kw: Any) -> str:
+    graph = element.graph
+    _check_dialect(compiler, "CREATE PROPERTY GRAPH")
+    quote = compiler.preparer.quote
+    text = "CREATE "
+    if element.or_replace:
+        text += "OR REPLACE "
+    text += "PROPERTY GRAPH "
+    if element.if_not_exists:
+        text += "IF NOT EXISTS "
+    text += quote(graph.name)
+    text += " NODE TABLES (" + ", ".join(_element(e, compiler) for e in graph.node_tables) + ")"
+    if graph.edge_tables:
+        text += " EDGE TABLES (" + ", ".join(_element(e, compiler) for e in graph.edge_tables) + ")"
+    options = [
+        f"{key} = {'true' if value else 'false'}"
+        for key, value in (
+            ("validate_element_key_uniqueness", graph.validate_element_key_uniqueness),
+            ("allow_view_with_volatile_column", graph.allow_view_with_volatile_column),
+        )
+        if value is not None
+    ]
+    if options:
+        text += " OPTIONS (" + ", ".join(options) + ")"
+    return text
+
+
+@compiles(DropPropertyGraph)
+def _compile_drop(element: DropPropertyGraph, compiler: DDLCompiler, **kw: Any) -> str:
+    _check_dialect(compiler, "DROP PROPERTY GRAPH")
+    exists = "IF EXISTS " if element.if_exists else ""
+    return f"DROP PROPERTY GRAPH {exists}{compiler.preparer.quote(element.name)}"
+
+
+def _columns(compiler: DDLCompiler, names: Iterable[str]) -> str:
+    return "(" + ", ".join(compiler.preparer.quote(name) for name in names) + ")"
+
+
+def _element(element: NodeTable | EdgeTable, compiler: DDLCompiler) -> str:
+    quote = compiler.preparer.quote
+    parts = [quote(element.table_name)]
+    if element.alias is not None:
+        parts.append(f"AS {quote(element.alias)}")
+    if element.key:
+        parts.append(f"KEY {_columns(compiler, element.key)}")
+    if isinstance(element, EdgeTable):
+        parts.append(_reference("SOURCE", element.source, compiler))
+        parts.append(_reference("DESTINATION", element.destination, compiler))
+    for label in element.labels:
+        parts.append(_label(label, compiler))
+    if element.properties is not None:
+        parts.append(_properties(element.properties, compiler, bare=True))
+    if element.dynamic_label is not None:
+        parts.append(f"DYNAMIC LABEL ({quote(element.dynamic_label)})")
+    if element.dynamic_properties is not None:
+        parts.append(f"DYNAMIC PROPERTIES ({quote(element.dynamic_properties)})")
+    return " ".join(parts)
+
+
+def _reference(role: str, reference: NodeReference, compiler: DDLCompiler) -> str:
+    text = f"{role} KEY {_columns(compiler, reference.edge_columns)} REFERENCES "
+    text += compiler.preparer.quote(reference.node)
+    if reference.node_columns is not None:
+        text += " " + _columns(compiler, reference.node_columns)
+    return text
+
+
+def _label(label: GraphLabel | DefaultLabel, compiler: DDLCompiler) -> str:
+    head = (
+        "DEFAULT LABEL"
+        if isinstance(label, DefaultLabel)
+        else f"LABEL {compiler.preparer.quote(label.name)}"
+    )
+    properties = _properties(label.properties, compiler, bare=False)
+    return f"{head} {properties}" if properties else head
+
+
+def _properties(clause: _PropertiesClause, compiler: DDLCompiler, *, bare: bool) -> str:
+    """The properties clause; empty for the default, unless it is bare."""
+    quote = compiler.preparer.quote
+    if isinstance(clause, NoProperties):
+        return "NO PROPERTIES"
+    if isinstance(clause, AllColumns):
+        if not clause.except_:
+            return "PROPERTIES ALL COLUMNS" if bare else ""
+        return f"PROPERTIES ALL COLUMNS EXCEPT {_columns(compiler, clause.except_)}"
+    items = [quote(name) for name in clause.columns]
+    for key, expression in clause.expressions:
+        rendered = compiler.sql_compiler.process(
+            expression, include_table=False, literal_binds=True
+        )
+        items.append(f"{rendered} AS {quote(key)}")
+    return f"PROPERTIES ({', '.join(items)})"
+
+
+# --- MetaData hooks ------------------------------------------------------------------
+
+
+def _is_spanner(connection: Any) -> bool:
+    """Whether ``connection`` is a Spanner connection, to either database dialect."""
+    return getattr(getattr(connection, "dialect", None), "name", None) == "spanner"
+
+
+@event.listens_for(MetaData, "after_create")
+def _create_graphs_after_the_tables(metadata: MetaData, connection: Connection, **kw: Any) -> None:
+    """Create the graphs of a ``MetaData`` after ``create_all()`` creates its tables.
+
+    ``tables`` is the collection ``create_all()`` is about to create, already
+    filtered by ``checkfirst``, so a graph is created when:
+
+    * all its tables are in the collection: in the same DDL batch, after them;
+    * some are not and ``checkfirst`` is set: when they all exist already, which
+      takes one ``has_table`` per missing table and so one extra DDL batch;
+    * some are not and ``checkfirst`` is not set: never, the tables are not there.
+
+    A graph that exists is left alone (``IF NOT EXISTS``) when ``checkfirst`` is set.
+    Connections to other dialects are skipped.
+
+    Args:
+        metadata: The ``MetaData`` being created.
+        connection: The connection that runs the DDL.
+        **kw: ``tables`` and ``checkfirst``, among other event arguments.
+    """
+    graphs = metadata.info.get(REGISTRY_KEY)
+    if not graphs or not _is_spanner(connection):
+        return
+    checkfirst = bool(kw.get("checkfirst", True))
+    being_created = {table.name for table in kw.get("tables", ())}
+    for name in sorted(graphs):
+        graph: PropertyGraph = graphs[name]
+        missing = graph.table_names - being_created
+        if missing:
+            if not checkfirst:
+                continue
+            inspector = inspect(connection)
+            if not all(inspector.has_table(table) for table in sorted(missing)):
+                continue
+        connection.execute(CreatePropertyGraph(graph, if_not_exists=checkfirst))
+
+
+@event.listens_for(MetaData, "before_drop")
+def _drop_graphs_before_the_tables(metadata: MetaData, connection: Connection, **kw: Any) -> None:
+    """Drop the graphs that use the tables ``drop_all()`` is about to drop.
+
+    Spanner refuses ``DROP TABLE`` for a table a graph uses, and the emulator
+    aborts. The drop is ``IF EXISTS``, in the same DDL batch and before the
+    tables. Connections to other dialects are skipped.
+
+    Args:
+        metadata: The ``MetaData`` being dropped.
+        connection: The connection that runs the DDL.
+        **kw: ``tables``, among other event arguments.
+    """
+    graphs = metadata.info.get(REGISTRY_KEY)
+    if not graphs or not _is_spanner(connection):
+        return
+    dropping = {table.name for table in kw.get("tables", ())}
+    for name in sorted(graphs):
+        if graphs[name].table_names & dropping:
+            connection.execute(DropPropertyGraph(graphs[name], if_exists=True))
+
+
+@event.listens_for(Table, "before_drop")
+def _refuse_to_drop_a_table_a_graph_uses(table: Table, connection: Any, **kw: Any) -> None:
+    """Refuse a lone ``table.drop()`` of a table that a registered graph uses.
+
+    ``metadata.drop_all()`` drops its graphs first and sets ``_is_metadata_operation``,
+    so it is not checked here. A lone ``Table.drop()`` cannot drop a graph on its
+    own: Cloud Spanner rejects the statement and the emulator aborts, so the
+    graph is looked up and the drop refused before any DDL is sent.
+
+    Args:
+        table: The table about to be dropped.
+        connection: The connection that runs the drop.
+        **kw: Other event arguments.
+
+    Raises:
+        sqlalchemy.exc.InvalidRequestError: If a registered graph that exists uses the table.
+    """
+    if kw.get("_is_metadata_operation") or not _is_spanner(connection):
+        return
+    if getattr(connection.dialect, "database_dialect", None) == "postgresql":
+        return
+    for name, graph in sorted(table.metadata.info.get(REGISTRY_KEY, {}).items()):
+        if table.name not in graph.table_names:
+            continue
+        found = connection.exec_driver_sql(
+            "SELECT 1 FROM INFORMATION_SCHEMA.PROPERTY_GRAPHS "
+            "WHERE PROPERTY_GRAPH_SCHEMA = '' AND PROPERTY_GRAPH_NAME = @name",
+            {"name": name},
+        ).first()
+        if found is not None:
+            raise exc.InvalidRequestError(
+                f"cannot drop the table {table.name!r}: the property graph {name!r} uses it. "
+                f"Run DropPropertyGraph({name!r}) first, or metadata.drop_all(), "
+                "which drops the graphs before the tables"
+            )

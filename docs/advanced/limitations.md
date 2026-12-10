@@ -15,7 +15,8 @@ This page lists what the dialect does not support, the Spanner behaviors that di
 | `NOWAIT`, `SKIP LOCKED`, `OF`, `read` and `key_share` on `with_for_update()` | `CompileError`: only a plain `FOR UPDATE` is sent | Use `with_for_update()` with no options |
 | Server-side cursors: `AsyncConnection.stream()`, `AsyncSession.stream()` | `InvalidRequestError`; every result is fetched at once | `Database.stream` from the [data API](data-api.md#stream-a-large-result), or `LIMIT` with keyset pagination |
 | Change stream queries | `NotSupportedError` | None |
-| Declaring property graphs in Python, and reflecting or migrating them | Not available yet: `gql()` and `graph_table()` query a graph that exists | Create graphs with `CREATE PROPERTY GRAPH` text, and never drop a table or column a graph uses |
+| Reflecting property graphs and migrating them with Alembic | Not available yet: `PropertyGraph` declares a graph and `create_all()` creates it, nothing reads one back | Declare the graph in the models, and never drop a table or column a graph uses |
+| Labels and properties with `OPTIONS (description, synonyms)`, graphs in named schemas | Not supported: the emulator rejects them | Leave them out |
 | Spanner Graph on PostgreSQL-dialect databases | The server rejects the statements | Use a GoogleSQL database |
 | A graph element as a `GRAPH_TABLE` column | Cannot be declared with scalar columns | Return its properties, or `SAFE_TO_JSON(n)` as `JSON` |
 

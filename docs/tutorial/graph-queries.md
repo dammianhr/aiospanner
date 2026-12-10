@@ -6,7 +6,7 @@ This page queries a Spanner Graph with GQL and with `GRAPH_TABLE`, from SQLAlche
 --8<-- "tutorial/graph_queries.py"
 ```
 
-The script creates two node tables, one edge table and the property graph `FinGraph` over them with DDL text. It needs the emulator and `DATABASE_URL` from [First steps](first-steps.md). Declaring graphs with Python objects is not part of aiospanner yet: a graph is created with `CREATE PROPERTY GRAPH`, as the script shows.
+The script creates two node tables, one edge table and the property graph `FinGraph` over them with DDL text. It needs the emulator and `DATABASE_URL` from [First steps](first-steps.md). The graph is created with DDL text here, which keeps the focus on the queries; [Graph schema](graph-schema.md) declares it in Python instead.
 
 ## Run it { #run-it }
 

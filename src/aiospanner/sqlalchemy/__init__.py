@@ -25,6 +25,20 @@ from aiospanner.sqlalchemy.graph import (
 )
 from aiospanner.sqlalchemy.hints import force_index, statement_hint
 from aiospanner.sqlalchemy.postgresql import SpannerPGDialect
+from aiospanner.sqlalchemy.property_graph import (
+    AllColumns,
+    CreatePropertyGraph,
+    DefaultLabel,
+    DropPropertyGraph,
+    EdgeTable,
+    GraphLabel,
+    NodeReference,
+    NodeTable,
+    NoProperties,
+    Properties,
+    PropertyGraph,
+    property_graphs,
+)
 from aiospanner.sqlalchemy.retry import is_aborted, run_transaction
 from aiospanner.sqlalchemy.types import (
     ARRAY,
@@ -63,9 +77,20 @@ __all__ = [
     "STRING",
     "TIMESTAMP",
     "UUID",
+    "AllColumns",
+    "CreatePropertyGraph",
+    "DefaultLabel",
+    "DropPropertyGraph",
+    "EdgeTable",
     "GraphEdgeJSON",
     "GraphElementJSON",
+    "GraphLabel",
     "GraphNodeJSON",
+    "NoProperties",
+    "NodeReference",
+    "NodeTable",
+    "Properties",
+    "PropertyGraph",
     "SpannerDialect",
     "SpannerPGDialect",
     "Vector",
@@ -79,6 +104,7 @@ __all__ = [
     "gql",
     "graph_table",
     "is_aborted",
+    "property_graphs",
     "quote_identifier",
     "run_transaction",
     "statement_hint",
