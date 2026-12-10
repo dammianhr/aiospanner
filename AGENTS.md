@@ -20,7 +20,7 @@ uv run mypy                                # strict, src/aiospanner only
 uv run pytest tests/unit                   # no emulator needed
 docker compose -f docker/compose.yml up -d # Spanner emulator on localhost:9010
 SPANNER_EMULATOR_HOST=localhost:9010 uv run pytest
-uv run mkdocs build --strict
+uv run zensical build --strict
 ```
 
 Integration tests (`tests/integration`, and the runs in `tests/docs`) are skipped when `SPANNER_EMULATOR_HOST` is unset. Tests marked `cloud` run only with `--run-cloud` and need a real instance: never run them without explicit confirmation from a maintainer.

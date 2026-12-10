@@ -66,8 +66,7 @@ lint = [
     "mypy>=2.4.1",
 ]
 docs = [
-    "mkdocs-llmstxt>=0.3",
-    "mkdocs-material>=9.8",
+    "zensical>=0.1.6",
     "mkdocstrings[python]>=1.0.8",
 ]
 dev = [

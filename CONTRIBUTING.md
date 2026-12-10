@@ -35,8 +35,8 @@ That creates `.venv` with every extra and the development tools. `uv.lock` is re
 | Unit tests | `uv run pytest tests/unit` |
 | Start the Spanner emulator | `docker compose -f docker/compose.yml up -d` |
 | All tests | `SPANNER_EMULATOR_HOST=localhost:9010 uv run pytest` |
-| Build the docs | `uv run mkdocs build --strict` |
-| Preview the docs | `uv run mkdocs serve` |
+| Build the docs | `uv run zensical build --strict` |
+| Preview the docs | `uv run zensical serve` |
 
 CI runs the same checks, with the tests on Python 3.11 to 3.14 and a coverage floor of 90%:
 
@@ -87,7 +87,7 @@ A fix for a released version goes through `develop` like any change.
 
 Configure a trusted publisher once in TestPyPI and once in PyPI: project `aiospanner`, owner and repository of this repository, workflow `publish.yml`, and environment `testpypi` or `pypi`.
 
-The documentation site is published by `docs.yml` from `main` only, so it documents the latest release and a push to `develop` does not change it. GitHub Pages serves one site per repository, so `develop` has no site of its own: the `Docs build` check of a pull request tells you that the docs build, and `uv run mkdocs serve` shows them. The edit links of the site open the files on `develop` (`edit_uri` in `mkdocs.yml`), because pull requests target `develop`.
+The documentation site is published by `docs.yml` from `main` only, so it documents the latest release and a push to `develop` does not change it. GitHub Pages serves one site per repository, so `develop` has no site of its own: the `Docs build` check of a pull request tells you that the docs build, and `uv run zensical serve` shows them. The site is built with [Zensical](https://zensical.org/), which reads `mkdocs.yml`; it runs no MkDocs hooks, so the Sphinx roles in docstrings are rewritten by the Griffe extension `docs_ext/sphinx_roles.py` and the version in the site name comes from the `DOCS_SITE_NAME` variable that `docs.yml` sets. The edit links of the site open the files on `develop` (`edit_uri` in `mkdocs.yml`), because pull requests target `develop`.
 
 ## Git
 

@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- The documentation site is built with Zensical instead of Material for MkDocs, which reaches end of life on May 5, 2027. The look, the pages, the search and the `llms.txt` files stay as they were.
+
 ## [0.2.1] - 2026-12-10
 
 ### Fixed
