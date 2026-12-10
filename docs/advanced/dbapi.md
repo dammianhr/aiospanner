@@ -69,7 +69,7 @@ You set `autocommit`, `read_only`, `staleness`, `isolation_level`, `autocommit_d
 
 A cursor fetches the whole result when you call `execute()`, and `fetchone()`, `fetchmany()` and `fetchall()` read it as tuples. `description` has one tuple per column, with the name first and the Spanner type code second, and is `None` after DML. `rowcount` is the number of rows a DML statement changed, or the number a query returned. `await setinputsizes(types)` declares parameter types for the next statement. Set `request_tag` or `single_use_read` on the cursor before the statement they apply to; `single_use_read` runs the next query as a single read outside the open transaction.
 
-The module also has the PEP 249 globals (`apilevel = "2.0"`, `threadsafety = 1`, `paramstyle = "named"`), the type objects `STRING`, `BINARY`, `NUMBER`, `DATETIME` and `ROWID`, and the [exception classes](errors.md). `threadsafety = 1` means threads may share the module but not connections.
+The module also has the PEP 249 globals (`apilevel = "2.0"`, `threadsafety = 1`, `paramstyle = "named"`), the type objects `STRING`, `BINARY`, `NUMBER`, `DATETIME` and `ROWID`, the constructors `Date`, `Time`, `Timestamp`, `Binary`, `DateFromTicks`, `TimeFromTicks` and `TimestampFromTicks`, and the [exception classes](errors.md). `Timestamp` is `datetime.datetime` and a value without a time zone is sent as UTC; the `...FromTicks` functions read seconds since the epoch as UTC. Spanner has no `TIME` type, so `Time` exists for PEP 249 but its values cannot be bound; store a time of day as a string or an integer. `threadsafety = 1` means threads may share the module but not connections.
 
 ## Retry an aborted transaction
 
