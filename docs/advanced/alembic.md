@@ -24,7 +24,7 @@ Set `sqlalchemy.url` in `alembic.ini` to the same URL you give `create_async_eng
 sqlalchemy.url = spanner+aiospanner:///projects/<p>/instances/<i>/databases/<d>
 ```
 
-Add `?dialect=postgresql` for a PostgreSQL-dialect database and `&backend=threaded` for the thread-pool backend. Set `target_metadata` in `env.py` to the `MetaData` of your models, and turn on `compare_type` and `compare_server_default` so that autogenerate notices a widened column or a changed default. The example's `env.py` also reads `DATABASE_URL`, which keeps the URL out of the file:
+Add `?dialect=postgresql` for a PostgreSQL-dialect database and `&backend=threaded` for the thread-pool backend. Set `target_metadata` in `env.py` to the `MetaData` of your models, and turn on `compare_type` and `compare_server_default` so that autogenerate notices a widened column or a changed default. The example's `env.py` also reads `DATABASE_URL`, which keeps the URL out of the file. A small pydantic `Settings` checks it, so a URL that is not a Spanner one stops the command with an error that names the variable:
 
 ```python title="examples/alembic/env.py"
 --8<-- "examples/alembic/env.py"

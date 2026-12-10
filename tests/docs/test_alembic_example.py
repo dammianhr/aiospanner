@@ -70,6 +70,38 @@ def test_offline_mode_writes_the_sql_of_the_example() -> None:
     assert "ALTER COLUMN country STRING(2) NOT NULL" in sql
 
 
+def test_database_url_in_the_environment_overrides_the_ini_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "spanner+aiospanner:///projects/p/instances/i/databases/env")
+    buffer = io.StringIO()
+    with redirect_stdout(buffer):
+        command.upgrade(
+            config("spanner+aiospanner:///projects/p/instances/i/databases/d"), "head", sql=True
+        )
+    assert "CREATE TABLE singers" in buffer.getvalue()
+
+
+def test_an_empty_database_url_counts_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "")
+    buffer = io.StringIO()
+    with redirect_stdout(buffer):
+        command.upgrade(
+            config("spanner+aiospanner:///projects/p/instances/i/databases/d"), "head", sql=True
+        )
+    assert "CREATE TABLE singers" in buffer.getvalue()
+
+
+@pytest.mark.parametrize("value", ["not a url", "postgresql://u@h/db", "spanner+aiospanner://"])
+def test_a_database_url_that_is_not_a_spanner_url_names_the_variable(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", value)
+    cfg = config("spanner+aiospanner:///projects/p/instances/i/databases/d")
+    with pytest.raises(ValueError, match="DATABASE_URL"):
+        command.upgrade(cfg, "head", sql=True)
+
+
 @pytest.mark.integration
 @pytest.mark.parametrize("dialect", ["googlesql", "postgresql"])
 @pytest.mark.parametrize("backend", ["native", "threaded"])
