@@ -57,9 +57,14 @@ async def test_fastapi_example_on_cloud_spanner(
     backend: str, cloud_database_factory: CloudDatabaseFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = await cloud_database_factory(())
-    module = load_module("cloud_examples_fastapi_app", EXAMPLES / "fastapi" / "app.py")
-    monkeypatch.setenv("DATABASE_PATH", str(path))
-    monkeypatch.setenv("AIOSPANNER_BACKEND", backend)
+    sys.path.insert(0, str(EXAMPLES / "fastapi"))
+    sys.modules.pop("config", None)
+    try:
+        module = load_module("cloud_examples_fastapi_app", EXAMPLES / "fastapi" / "app.py")
+    finally:
+        sys.path.remove(str(EXAMPLES / "fastapi"))
+        sys.modules.pop("config", None)
+    monkeypatch.setenv("DATABASE_URL", f"spanner+aiospanner:///{path}?backend={backend}")
     async with module.app.router.lifespan_context(module.app):
         transport = httpx.ASGITransport(app=module.app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -103,11 +108,13 @@ def alembic_example() -> Iterator[Path]:
     directory = EXAMPLES / "alembic"
     sys.path.insert(0, str(directory))
     sys.modules.pop("models", None)
+    sys.modules.pop("config", None)
     try:
         yield directory
     finally:
         sys.path.remove(str(directory))
         sys.modules.pop("models", None)
+        sys.modules.pop("config", None)
 
 
 def _url(path: DatabasePath, backend: str, dialect: str) -> str:

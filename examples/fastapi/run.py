@@ -22,8 +22,7 @@ logging.getLogger("aiospanner.fastapi").setLevel(logging.ERROR)
 
 async def run(backend: str) -> None:
     path = await create_database(())
-    os.environ["DATABASE_PATH"] = str(path)
-    os.environ["AIOSPANNER_BACKEND"] = backend
+    os.environ["DATABASE_URL"] = f"spanner+aiospanner:///{path}?backend={backend}"
     try:
         async with app.router.lifespan_context(app):
             transport = httpx.ASGITransport(app=app)

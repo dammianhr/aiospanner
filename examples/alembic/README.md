@@ -6,6 +6,7 @@ An Alembic project for a Cloud Spanner database, on the aiospanner dialect. It u
 |---|---|
 | `alembic.ini` | the URL of the database and the script location; `%(here)s` makes it work from any directory |
 | `env.py` | Alembic's async template: an `AsyncEngine` and `connection.run_sync`, `compare_type` and `compare_server_default` for autogenerate, `--sql` offline mode, and `DATABASE_URL` as an override of the ini file |
+| `config.py` | the `Settings` that reads and checks `DATABASE_URL` with pydantic |
 | `models.py` | the `MetaData` that autogenerate compares with the database: an interleaved table and an index |
 | `script.py.mako` | the template of a new migration |
 | `versions/0001_create_singers_and_albums.py` | `create_table` with `spanner_interleave_in`, and an index |
@@ -17,7 +18,7 @@ An Alembic project for a Cloud Spanner database, on the aiospanner dialect. It u
 `run.py` creates a database on the emulator for each backend and dialect and drops it at the end.
 
 ```bash
-pip install "aiospanner[alembic]"
+pip install "aiospanner[alembic]" pydantic
 docker compose -f docker/compose.yml up -d
 SPANNER_EMULATOR_HOST=localhost:9010 python examples/alembic/run.py
 ```
