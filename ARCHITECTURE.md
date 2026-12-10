@@ -1,6 +1,6 @@
 # Architecture
 
-aiospanner is a set of layers over the official `google-cloud-spanner` client. Each layer talks only to the one below it, and exactly one layer talks to the client. This document says where things live and which rules hold across the code. [ADR-0001](docs/decisions/0001-architecture.md) records why it is built this way, [ADR-0002](docs/decisions/0002-retry-priority.md) how retries keep their lock priority, [ADR-0003](docs/decisions/0003-postgresql-dialect.md) how the PostgreSQL dialect is added, [ADR-0004](docs/decisions/0004-alembic.md) how Alembic migrations run, and [ADR-0005](docs/decisions/0005-fastapi.md) how the FastAPI integration is packaged.
+aiospanner is a set of layers over the official `google-cloud-spanner` client. Each layer talks only to the one below it, and exactly one layer talks to the client. This document says where things live and which rules hold across the code. [ADR-0001](docs/decisions/0001-architecture.md) records why it is built this way, [ADR-0002](docs/decisions/0002-retry-priority.md) how retries keep their lock priority, [ADR-0003](docs/decisions/0003-postgresql-dialect.md) how the PostgreSQL dialect is added, [ADR-0004](docs/decisions/0004-alembic.md) how Alembic migrations run, [ADR-0005](docs/decisions/0005-fastapi.md) how the FastAPI integration is packaged, and [ADR-0006](docs/decisions/0006-spanner-graph.md) what Spanner Graph does on the emulator and how it is added.
 
 ## Layers
 

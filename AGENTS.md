@@ -6,7 +6,7 @@ aiospanner is an async toolkit for Cloud Spanner: a SQLAlchemy 2.1 asyncio diale
 
 1. `README.md`: what the library does and how to install it.
 2. `ARCHITECTURE.md`: layers, codemap and invariants. Invariants live there only.
-3. `docs/decisions/`: why things are the way they are. `0001-architecture.md` records the design and the emulator findings it rests on; the other records cover retry priority, the PostgreSQL dialect, Alembic and the FastAPI integration.
+3. `docs/decisions/`: why things are the way they are. `0001-architecture.md` records the design and the emulator findings it rests on; the other records cover retry priority, the PostgreSQL dialect, Alembic, the FastAPI integration and Spanner Graph.
 4. `CONTRIBUTING.md`: development setup and the full command list.
 
 ## Commands
