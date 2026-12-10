@@ -244,6 +244,32 @@ class SpannerExecutionContext(default.DefaultExecutionContext):
         elif self.compiled is not None and not self.is_text:
             cursor.statement_kind = StatementKind.QUERY
 
+    def _prepare_set_input_sizes(self) -> list[tuple[str, Any, Any]] | None:
+        """Declare the types of the typed binds of a ``text()`` statement too.
+
+        Workaround for SQLAlchemy 2.1 (private API; the dependency is pinned
+        below 2.2): the base method returns nothing for a plain-text statement,
+        even when a ``bindparam()`` of it has a type, so the cursor inferred
+        every type from the Python value. That sends a serialized ``JSON`` as
+        ``STRING`` and a ``FLOAT32`` vector as ``ARRAY<FLOAT64>``, which
+        ``JSON_TYPE`` and ``COSINE_DISTANCE`` reject. A compiled ``text()`` has
+        its binds in ``compiled.binds`` like any other statement, and a bind
+        with no type (``NullType``) has no DB-API type, so the cursor still
+        infers it. ``exec_driver_sql`` has no compiled statement and keeps
+        inferring everything.
+
+        Returns:
+            The parameter names, DB-API types and SQLAlchemy types, or ``None``.
+        """
+        compiled = self.compiled
+        if not self.is_text or compiled is None or not getattr(compiled, "isplaintext", False):
+            return super()._prepare_set_input_sizes()
+        self.is_text = False  # the only thing that makes the base method return None
+        try:
+            return super()._prepare_set_input_sizes()
+        finally:
+            self.is_text = True
+
     def fire_sequence(self, seq: Any, type_: Any) -> Any:
         return self._execute_scalar(
             "SELECT GET_NEXT_SEQUENCE_VALUE(SEQUENCE "
