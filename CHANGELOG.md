@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- `uv.lock` is resolved for Python 3.11.5 and later (`environments` in `[tool.uv]`), so the development environment gets the releases of `soupsieve`, a dependency of the docs build, that fix its published advisories. The library still supports Python 3.11.0 and later.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added
