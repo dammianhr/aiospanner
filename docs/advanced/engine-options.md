@@ -2,7 +2,7 @@
 
 This page lists everything you can configure on a `spanner+aiospanner` engine: the URL and its options, `connect_args`, the pool, and the execution options that change how a connection or a statement runs.
 
-## Write the URL
+## Write the URL { #write-the-url }
 
 ```text
 spanner+aiospanner:///projects/<project>/instances/<instance>/databases/<database>?<options>
@@ -23,7 +23,7 @@ The query string takes `backend`, `dialect`, `emulator_host`, `database_role` an
 | `the URL asks for dialect=` | The engine serves the other dialect; use the matching URL scheme and `dialect` value. |
 | `the database is a postgresql database` | Add `?dialect=postgresql` to the URL. The check runs on the first connection. |
 
-## Pass credentials and client options
+## Pass credentials and client options { #pass-credentials-and-client-options }
 
 Credentials never go in the URL or its query string: pass them in `connect_args`, for example `create_async_engine(url, connect_args={"credentials": credentials})`. [Connect to Cloud Spanner](cloud.md#authenticate) shows how to build the credentials, including impersonation.
 
@@ -33,7 +33,7 @@ The keys are the settings of [Configuration and execution options](../reference/
 
 A key that is not a `DatabaseConfig` field fails at the first connection with `sqlalchemy.exc.InterfaceError: invalid connection option`.
 
-## Size the connection pool
+## Size the connection pool { #size-the-connection-pool }
 
 A pooled connection is a small object, not a network connection: every connection of an engine shares one Spanner client and its gRPC channel. The pool still limits how many transactions run at once. The SQLAlchemy defaults allow 15 (`pool_size=5` plus `max_overflow=10`), and a checkout that finds the pool empty waits up to 30 seconds (`pool_timeout`) and then fails with `sqlalchemy.exc.TimeoutError`.
 
@@ -47,7 +47,7 @@ Leave `pool_pre_ping` off. It adds a round trip before each checkout and cannot 
 
 With the threaded backend, `max_workers` is a second limit: a statement waits for a free worker thread even when the pool has a connection for it.
 
-## Set execution options
+## Set execution options { #set-execution-options }
 
 Execution options change how a connection or a statement runs. Set connection options on the engine, to derive an engine that shares the pool, or on a connection before its transaction begins:
 
@@ -77,7 +77,7 @@ Set `read_only`, `staleness` and `isolation_level` before a transaction begins o
 
 `single_use_read` reads committed data without the locks of the surrounding transaction, and does not see that transaction's uncommitted writes. Reflection uses it, because Spanner rejects `INFORMATION_SCHEMA` queries in read-write transactions.
 
-## Name bound parameters
+## Name bound parameters { #name-bound-parameters }
 
 GoogleSQL parameter names hold only ASCII letters, digits and underscores, so the dialect renders a column key or `bindparam()` name such as `"my-col"` as `@my_col`: any other character becomes `_`, and a leading digit gets a `_` before it. The keys you pass in Python do not change. When two names end up alike, SQLAlchemy appends `__<n>` to one of them.
 
@@ -86,7 +86,7 @@ Two cases need names made of letters, digits and underscores only:
 - A bound parameter outside `VALUES` in a multi-row `INSERT`, such as one in `RETURNING`. Its escaped name can end up as `<column key>__<n>`, the name SQLAlchemy gives to row `n` of that column, and SQLAlchemy would overwrite its value with the row's. The dialect raises `CompileError` instead.
 - A `bindparam(..., literal_execute=True)`: SQLAlchemy fails with `KeyError` when its name needs escaping.
 
-## Related
+## Related { #related }
 
 - [Configuration and execution options](../reference/configuration.md)
 - [Connect to Cloud Spanner](cloud.md)

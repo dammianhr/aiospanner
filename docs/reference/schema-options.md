@@ -4,7 +4,7 @@ The `spanner_*` keyword arguments that `Table`, `Column`, `ForeignKeyConstraint`
 
 Learn to use them in [Models and tables](../tutorial/models.md) and [Vector indexes](../tutorial/vector-indexes.md).
 
-## Table options
+## Table options { #table-options }
 
 Pass them to `Table(...)`, or in `__table_args__` of a declarative model.
 
@@ -29,17 +29,17 @@ Table(
 )
 ```
 
-## Column options
+## Column options { #column-options }
 
 | Option | Value | GoogleSQL | PostgreSQL dialect |
 |---|---|---|---|
 | `spanner_allow_commit_timestamp` | `True` or `False` (default) | `OPTIONS (allow_commit_timestamp = true)` | The column type becomes `spanner.commit_timestamp`. A column that is not a `DateTime` raises `CompileError` |
 
-## Column defaults
+## Column defaults { #column-defaults }
 
 A plain string `server_default` on an integer, float, numeric or boolean column is read as a value of that type (`server_default="0"` is `DEFAULT (0)`), because Spanner rejects a string literal there. `"true"`, `"false"`, `"1"` and `"0"` are the boolean values. A string that is not a value of the column's type raises `CompileError`. On other column types a string stays a string literal, and `sa.text(...)` writes a SQL expression.
 
-## Foreign key options
+## Foreign key options { #foreign-key-options }
 
 | Option | Value | GoogleSQL | PostgreSQL dialect |
 |---|---|---|---|
@@ -47,7 +47,7 @@ A plain string `server_default` on an integer, float, numeric or boolean column 
 
 `ondelete` takes `CASCADE` or `NO ACTION` on GoogleSQL, and also `SET NULL` on PostgreSQL-dialect databases. Any other action raises `CompileError`, and so does any `ON UPDATE` other than `NO ACTION`, on both dialects.
 
-## Index options
+## Index options { #index-options }
 
 | Option | Value | GoogleSQL | PostgreSQL dialect |
 |---|---|---|---|
@@ -55,7 +55,7 @@ A plain string `server_default` on an integer, float, numeric or boolean column 
 | `spanner_null_filtered` | `True` or `False` (default) | `CREATE NULL_FILTERED INDEX` | `WHERE column IS NOT NULL` for every indexed column. Only plain columns |
 | `spanner_interleave_in` | A table name or a `Table` | `, INTERLEAVE IN parent` | `INTERLEAVE IN parent` |
 
-## Vector index options
+## Vector index options { #vector-index-options }
 
 Add `spanner_vector=True` to an `Index` whose first column is a `Vector`, and the dialect renders `CREATE VECTOR INDEX` on GoogleSQL and `CREATE INDEX ... USING scann` on PostgreSQL-dialect databases.
 
@@ -77,7 +77,7 @@ A vector index follows these rules, and the dialect raises `CompileError` when o
 - An index without `spanner_vector=True` that sets one of the options above, other than `spanner_storing`, raises `CompileError`.
 - A nullable embedding gets `WHERE embedding IS NOT NULL`, which Spanner requires.
 
-## Reflection
+## Reflection { #reflection }
 
 `MetaData.reflect()` and `Inspector.get_table_options()` return the three table options: `spanner_interleave_in`, `spanner_interleave_on_delete_cascade` (only when it is `True`) and `spanner_row_deletion_policy`. A policy comes back as `(column, days)`, and a policy in units other than days is left out.
 

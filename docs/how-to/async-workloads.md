@@ -2,7 +2,7 @@
 
 This recipe shows where to create and dispose an engine or a `Database` in asyncio programs other than a FastAPI app: Starlette, Litestar and aiohttp apps, a long-running worker, a script, and processes that each run their own event loop. The tutorial's [web app chapter](../tutorial/web-app.md) covers FastAPI.
 
-## Follow one rule: one engine per event loop
+## Follow one rule: one engine per event loop { #follow-one-rule-one-engine-per-event-loop }
 
 An engine, a `Database` and the clients behind them belong to the event loop that first uses them. Every pattern on this page applies the same three steps:
 
@@ -12,7 +12,7 @@ An engine, a `Database` and the clients behind them belong to the event loop tha
 
 Never share an engine between threads or between two `asyncio.run()` calls; with the native backend, the second loop fails with `RuntimeError: Event loop is closed`. [Backends](../advanced/backends.md#run-in-more-than-one-event-loop) explains why.
 
-## Starlette
+## Starlette { #starlette }
 
 Starlette runs startup and shutdown code in a lifespan context manager. State it yields is available on `request.state`. This is a pattern, not a complete app:
 
@@ -45,7 +45,7 @@ async def health(request: Request) -> JSONResponse:
 app = Starlette(routes=[Route("/health", health)], lifespan=lifespan)
 ```
 
-## Litestar
+## Litestar { #litestar }
 
 Litestar takes a list of lifespan context managers that receive the app; store the engine on `app.state`. This is a pattern, not a complete app:
 
@@ -79,7 +79,7 @@ app = Litestar(route_handlers=[health], lifespan=[spanner_engine])
 
 Litestar's `on_startup` and `on_shutdown` hooks work too: create the engine in one and dispose it in the other.
 
-## aiohttp
+## aiohttp { #aiohttp }
 
 aiohttp runs the code before `yield` of each `cleanup_ctx` entry at startup and the code after it at cleanup. Store the engine under a typed `web.AppKey`. This is a pattern, not a complete app:
 
@@ -111,7 +111,7 @@ app.cleanup_ctx.append(spanner_engine)
 app.router.add_get("/health", health)
 ```
 
-## A worker that consumes a queue
+## A worker that consumes a queue { #a-worker-that-consumes-a-queue }
 
 A worker process runs one event loop for its whole life: create the engine when it starts, run a fixed number of consumer tasks in an `asyncio.TaskGroup`, and dispose the engine when it stops. Each consumer holds at most one connection at a time, so a pool as large as the number of consumers never makes one wait:
 
@@ -125,7 +125,7 @@ It prints `(20, 21000)`.
 - `run_transaction` retries a job when Spanner aborts its transaction. A job that fails for another reason is logged, and the consumer moves on; without the `try`, the first failure would cancel every consumer in the `TaskGroup`.
 - In a real worker, the producer is a message broker client, and a signal handler puts the stop signals on the queue at shutdown.
 
-## A script or command-line tool
+## A script or command-line tool { #a-script-or-command-line-tool }
 
 A script runs `asyncio.run()` once. Parse the arguments, then create the engine inside the coroutine that `asyncio.run()` starts, and dispose it in `finally`:
 
@@ -137,7 +137,7 @@ A script runs `asyncio.run()` once. Parse the arguments, then create the engine 
 
 `main` takes the arguments as a parameter instead of reading `sys.argv` itself, so tests can call it with their own.
 
-## Processes that start their own event loop
+## Processes that start their own event loop { #processes-that-start-their-own-event-loop }
 
 Each process has its own event loops, and an engine cannot cross a process boundary. Create the engine in the process that uses it, after it starts, never in the parent before forking.
 
@@ -167,7 +167,7 @@ Each process has its own event loops, and an engine cannot cross a process bound
 
 - **A one-off call** where keeping a loop is not worth it can create and dispose the engine inside the coroutine it passes to `asyncio.run()`, as the script above does. Creating an engine costs a client and a channel, so do not do this per request in a busy process.
 
-## Related
+## Related { #related }
 
 - [Async and Spanner](../learn/async.md)
 - [Backends](../advanced/backends.md)

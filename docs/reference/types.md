@@ -2,7 +2,7 @@
 
 How Python and SQLAlchemy types become Spanner column types, and how values travel in both directions. This is the one place that lists the mapping for both dialects: GoogleSQL, the default, and [PostgreSQL-dialect databases](../advanced/postgresql.md).
 
-## Column types
+## Column types { #column-types }
 
 `metadata.create_all()` renders each type as in the table below. The Python annotation on the left is what SQLAlchemy's `Mapped[...]` and SQLModel infer.
 
@@ -33,7 +33,7 @@ Notes:
 - **Long strings on PostgreSQL.** A `String(n)` with `n` above 2,621,440 renders `text`.
 - **Arrays.** The element type follows the same table: `ARRAY(String)` is `ARRAY<STRING(MAX)>` and `character varying[]`.
 
-## Exact Spanner types
+## Exact Spanner types { #exact-spanner-types }
 
 `aiospanner.sqlalchemy` has upper-case types named after Spanner's: `INT64`, `FLOAT32`, `FLOAT64`, `NUMERIC`, `STRING`, `BYTES`, `BOOL`, `DATE`, `TIMESTAMP`, `JSON`, `UUID` and `ARRAY`. Use them when no generic type gives the column you need, or to make the type explicit in the model. `FLOAT32` is the main case: no generic SQLAlchemy type produces it. It renders `FLOAT32` on GoogleSQL and `real` on PostgreSQL.
 
@@ -43,7 +43,7 @@ from aiospanner.sqlalchemy import FLOAT32
 rating: Mapped[float] = mapped_column(FLOAT32)
 ```
 
-## Values read back
+## Values read back { #values-read-back }
 
 Values come back as plain Python:
 
@@ -62,7 +62,7 @@ Values come back as plain Python:
 
 Spanner timestamps are absolute. A naive `datetime` is stored as UTC, and a `DateTime` column without `timezone=True` loads as a naive UTC `datetime`. `aiospanner.sqlalchemy.TIMESTAMP` loads aware UTC values.
 
-## Value conversion
+## Value conversion { #value-conversion }
 
 aiospanner sends every value with the type of its column, so a value that Spanner would reject often needs no change:
 
@@ -74,7 +74,7 @@ The same rules apply to the data API when you declare a parameter type, and to m
 
 On PostgreSQL-dialect databases, a `Decimal` is sent as `PG_NUMERIC` and a `dict` as `PG_JSONB`. A `float` bound to a `numeric` parameter keeps all its digits instead of being rounded to scale 9.
 
-## Types Spanner does not have
+## Types Spanner does not have { #types-spanner-does-not-have }
 
 - **`Time`.** Spanner has no time-of-day type, so a `Time` column fails with `CompileError` when you create the table. Store the time in a `TIMESTAMP`, or as a `STRING` or `INT64`.
 - **`Interval`.** Spanner has no interval type. SQLAlchemy stores an `Interval` as a timestamp that is the offset from 1970-01-01, so the column is a `TIMESTAMP` that holds no calendar date.

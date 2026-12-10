@@ -8,7 +8,7 @@ Before you start:
 - Spanner applies a schema change as a long-running operation and limits what it can change on a table with data. [Make schema updates](https://cloud.google.com/spanner/docs/schema-updates) lists what each change allows.
 - DDL and DML cannot share a transaction: DDL after DML raises `ProgrammingError`; see [Limits and unsupported features](../advanced/limitations.md).
 
-## Add a column and an index
+## Add a column and an index { #add-a-column-and-an-index }
 
 The script starts with a table as an earlier version of the app created it, then brings it up to the model. It adds the column only when reflection shows it is missing, so you can run it again.
 
@@ -29,7 +29,7 @@ How the script works:
 - The two statements inside `engine.begin()` are collected and applied as one schema change when the block commits. If the block raises before the commit, nothing is applied. A rollback does not undo DDL that was already applied.
 - The column is nullable, so the existing rows stay valid. Before you add a `NOT NULL` column, check what Spanner allows in the page linked above.
 
-## Apply DDL without SQLAlchemy
+## Apply DDL without SQLAlchemy { #apply-ddl-without-sqlalchemy }
 
 When you use the [data API](../advanced/data-api.md#change-the-schema) and no engine, `Database.update_ddl` applies a list of statements in order and waits for them to finish:
 
@@ -39,15 +39,15 @@ await db.update_ddl(["ALTER TABLE albums ADD COLUMN label STRING(100)"])
 
 If a statement fails, the ones before it stay applied. Run the statements one at a time when you need to know which one failed.
 
-## Fill the new column
+## Fill the new column { #fill-the-new-column }
 
 A new column is `NULL` in every existing row. To give it a value across a large table, run an `UPDATE` as [partitioned DML](../advanced/isolation.md#update-or-delete-a-whole-table), which is not bound by the mutation limit. Write the statement so that running it twice gives the same result, because Spanner can apply it to a row more than once.
 
-## Track changes yourself
+## Track changes yourself { #track-changes-yourself }
 
 Nothing records which changes ran. Keep each change idempotent, as the script does by checking reflection first, or store a version number in a table of your own and apply the changes above it. For versioned migrations, with a record of what ran and a downgrade path, use [Migrations with Alembic](../advanced/alembic.md).
 
-## Related
+## Related { #related }
 
 - [Migrations with Alembic](../advanced/alembic.md)
 - [Schema options](../reference/schema-options.md)

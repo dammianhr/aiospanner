@@ -2,7 +2,7 @@
 
 This page lists what the dialect does not support, the Spanner behaviors that differ from other databases, and where the emulator behaves differently from Cloud Spanner. Check it before you port code from another database.
 
-## Features the dialect does not support
+## Features the dialect does not support { #features-the-dialect-does-not-support }
 
 | Feature | What happens | Instead |
 |---|---|---|
@@ -16,11 +16,11 @@ This page lists what the dialect does not support, the Spanner behaviors that di
 | Server-side cursors: `AsyncConnection.stream()`, `AsyncSession.stream()` | `InvalidRequestError`; every result is fetched at once | `Database.stream` from the [data API](data-api.md#stream-a-large-result), or `LIMIT` with keyset pagination |
 | Change stream queries | `NotSupportedError` | None |
 
-## Integrations
+## Integrations { #integrations }
 
 Beyond the dialect: `aiospanner.fastapi` covers the lifespan, the session dependencies and the error handlers; it reads no settings, creates no tables and adds no routes or middleware, as [FastAPI integration](fastapi.md) explains. Alembic is supported: see [Migrations with Alembic](alembic.md), which also lists the operations Spanner cannot do.
 
-## Spanner behaviors that surprise
+## Spanner behaviors that surprise { #spanner-behaviors-that-surprise }
 
 - **Reads in a read-write transaction take locks.** A plain connection or session opens a read-write transaction even for `SELECT`. Use `read_only=True` or `AUTOCOMMIT` for work that only reads; see the tutorial's [read-only chapter](../tutorial/reads.md).
 - **Spanner aborts transactions to resolve conflicts** and expects you to run them again. Use `run_transaction`; see [Errors](errors.md#operationalerror-wrapping-transactionabortederror).
@@ -36,11 +36,11 @@ Beyond the dialect: `aiospanner.fastapi` covers the lifespan, the session depend
 - **`NUMERIC` takes 9 decimals.** Binding a `Decimal` with more significant decimals, or a `NaN` or infinite one, raises `DataError` before the statement is sent. This includes data API writes to a PostgreSQL-dialect database, where the `Decimal` is not typed `PG_NUMERIC`: pass it as `str` there. Round it first; trailing zeros are dropped for you.
 - **Sequential keys concentrate writes.** Spanner divides tables by key range, so an increasing key sends every insert to the same key range. Use UUIDs or a bit-reversed sequence; see [Schema design best practices](https://cloud.google.com/spanner/docs/schema-design).
 
-## APIs that take SQL as written
+## APIs that take SQL as written { #apis-that-take-sql-as-written }
 
 The dialect binds every value as a query parameter, but `text()`, `literal_column()`, hints, the data API's SQL methods, the `execute_sql()` family of transactions and the DB-API cursor send your text to Spanner as written. Never build that text from untrusted input; pass values as parameters. [Values and identifiers](../security.md#values-and-identifiers) lists every API and shows how to bind values and check names.
 
-## Where the emulator differs from Cloud Spanner
+## Where the emulator differs from Cloud Spanner { #where-the-emulator-differs-from-cloud-spanner }
 
 Test against the emulator, but know what it cannot tell you:
 
@@ -62,7 +62,7 @@ Test against the emulator, but know what it cannot tell you:
 
 Measure vector recall on Cloud Spanner with your own data; [Measure vector recall](../how-to/vector-recall.md) shows how. [Connect to Cloud Spanner](cloud.md) covers the move from the emulator.
 
-## Related
+## Related { #related }
 
 - [Spanner for SQLAlchemy users](../learn/spanner.md)
 - [Type mapping](../reference/types.md)
