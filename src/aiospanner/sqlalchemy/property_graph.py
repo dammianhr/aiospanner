@@ -25,12 +25,14 @@ from sqlalchemy import MetaData, Table, event, exc, inspect
 from sqlalchemy.engine.default import StrCompileDialect
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.schema import ExecutableDDLElement
-from sqlalchemy.sql import ColumnElement
+from sqlalchemy.sql import ColumnElement, literal_column
 from sqlalchemy.sql.visitors import replacement_traverse
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Connection
     from sqlalchemy.sql.compiler import DDLCompiler
+
+    from aiospanner.sqlalchemy.graph_reflection import ReflectedElement, ReflectedPropertyGraph
 
 __all__ = [
     "AllColumns",
@@ -470,6 +472,48 @@ class PropertyGraph:
         """The names of the tables the graph reads."""
         return frozenset(element.table_name for element in self.elements)
 
+    @classmethod
+    def from_reflected(
+        cls,
+        reflected: ReflectedPropertyGraph,
+        metadata: MetaData | None = None,
+        *,
+        name: str | None = None,
+    ) -> PropertyGraph:
+        """Rebuild a definition from what ``get_property_graph()`` reflected.
+
+        The result creates a graph with the same labels, properties, keys and
+        edges, but is not always written as the original was:
+
+        * Every element gets explicit labels with explicit property lists:
+          ``ALL COLUMNS`` was expanded when the graph was created, and a default
+          label is a label named like the element.
+        * Spanner does not report an alias. An alias is recovered from the names
+          the edges use for their nodes, or from a label named like it. An element
+          that nothing refers to gets its table name, or the table name with a
+          number when a table backs several elements. When the references cannot
+          be matched to node tables with certainty, rebuilding raises rather than
+          guess which node an edge ends at.
+        * Graph options are not reflected, so they are not set.
+        * Derived property expressions are Spanner's text, wrapped in
+          ``literal_column()``.
+
+        Args:
+            reflected: A graph from ``get_property_graph()``.
+            metadata: The ``MetaData`` to register the graph in; tables it holds
+                are used, other tables are named. A new one by default.
+            name: A name for the graph other than the reflected one.
+
+        Returns:
+            The graph, registered in ``metadata``.
+
+        Raises:
+            sqlalchemy.exc.ArgumentError: If an edge's node references cannot be
+                matched to node tables, or the definition is not valid.
+        """
+        metadata = MetaData() if metadata is None else metadata
+        return _rebuild(reflected, metadata, name)
+
     def to_metadata(self, metadata: MetaData, *, name: str | None = None) -> PropertyGraph:
         """Copy the graph into another ``MetaData``, over that metadata's tables.
 
@@ -814,3 +858,137 @@ def _refuse_to_drop_a_table_a_graph_uses(table: Table, connection: Any, **kw: An
                 f"Run DropPropertyGraph({name!r}) first, or metadata.drop_all(), "
                 "which drops the graphs before the tables"
             )
+
+
+# --- rebuilding from reflection ---------------------------------------------------------
+
+
+def _rebuild(
+    reflected: ReflectedPropertyGraph, metadata: MetaData, name: str | None
+) -> PropertyGraph:
+    node_names = _node_names(reflected)
+    used = set(node_names)
+    label_properties = {label["name"]: label["properties"] for label in reflected["labels"]}
+
+    def table_of(table: str) -> Table | str:
+        return metadata.tables.get(table, table)
+
+    nodes = [
+        NodeTable(
+            table_of(element["table"]),
+            key=element["key"] or None,
+            alias=None if node_names[index] == element["table"] else node_names[index],
+            labels=_labels(element, label_properties),
+            dynamic_label=element["dynamic_label"],
+            dynamic_properties=element["dynamic_properties"],
+        )
+        for index, element in enumerate(reflected["node_tables"])
+    ]
+    edges = []
+    for element in reflected["edge_tables"]:
+        edge_name = _unused(element["table"], used)
+        used.add(edge_name)
+        source, destination = element.get("source"), element.get("destination")
+        if source is None or destination is None:
+            raise exc.ArgumentError(
+                f"the edge table {element['table']!r} does not say which nodes it connects"
+            )
+        edges.append(
+            EdgeTable(
+                table_of(element["table"]),
+                key=element["key"] or None,
+                alias=None if edge_name == element["table"] else edge_name,
+                source=NodeReference(
+                    source["node"], source["edge_columns"], source["node_columns"]
+                ),
+                destination=NodeReference(
+                    destination["node"],
+                    destination["edge_columns"],
+                    destination["node_columns"],
+                ),
+                labels=_labels(element, label_properties),
+                dynamic_label=element["dynamic_label"],
+                dynamic_properties=element["dynamic_properties"],
+            )
+        )
+    return PropertyGraph(name or reflected["name"], metadata, nodes, edges)
+
+
+def _unused(name: str, used: set[str]) -> str:
+    candidate, number = name, 1
+    while candidate in used:
+        number += 1
+        candidate = f"{name}_{number}"
+    return candidate
+
+
+def _node_names(reflected: ReflectedPropertyGraph) -> list[str]:
+    """The element name of each node table, in order.
+
+    The names that edges use for their nodes are the only trace of an alias.
+    A reference is matched to the node table of that name, else to the node
+    with a label of that name (a default label is named like the element), else,
+    when one reference and one node are left, to each other.
+    """
+    nodes = reflected["node_tables"]
+    references: list[str] = []
+    for edge in reflected["edge_tables"]:
+        for ends in (edge.get("source"), edge.get("destination")):
+            if ends is not None and ends["node"] not in references:
+                references.append(ends["node"])
+
+    assigned: dict[int, str] = {}
+
+    def match(reference: str, by_table: bool) -> list[int]:
+        return [
+            index
+            for index, node in enumerate(nodes)
+            if index not in assigned
+            and ((node["table"] == reference) if by_table else (reference in node["labels"]))
+        ]
+
+    for by_table in (True, False):
+        for reference in references:
+            if reference in assigned.values():
+                continue
+            found = match(reference, by_table)
+            if len(found) == 1:
+                assigned[found[0]] = reference
+    left_references = [r for r in references if r not in assigned.values()]
+    left_nodes = [index for index in range(len(nodes)) if index not in assigned]
+    if left_references:
+        if len(left_references) != 1 or len(left_nodes) != 1:
+            raise exc.ArgumentError(
+                f"cannot rebuild {reflected['name']!r}: Spanner does not report aliases, and "
+                f"the edges' references {left_references} cannot be matched to the node tables "
+                f"{[nodes[index]['table'] for index in left_nodes]} with certainty"
+            )
+        assigned[left_nodes[0]] = left_references[0]
+    used = set(assigned.values())
+    names = []
+    for index, node in enumerate(nodes):
+        if index not in assigned:
+            assigned[index] = _unused(node["table"], used)
+            used.add(assigned[index])
+        names.append(assigned[index])
+    return names
+
+
+def _labels(element: ReflectedElement, label_properties: dict[str, list[str]]) -> list[GraphLabel]:
+    expressions = {p["name"]: p["expression"] for p in element["properties"]}
+    labels = []
+    for label in element["labels"]:
+        names = label_properties.get(label, [])
+        if not names:
+            labels.append(GraphLabel(label, NoProperties()))
+            continue
+        columns: list[str] = []
+        derived: dict[str, ColumnElement[Any]] = {}
+        for property_name in names:
+            expression = expressions.get(property_name, property_name)
+            if expression in (property_name, f"`{property_name}`"):
+                columns.append(property_name)
+            else:
+                derived[property_name] = literal_column(expression)
+        labels.append(GraphLabel(label, Properties(*columns, **derived)))
+    return labels

@@ -638,6 +638,7 @@ class SpannerPGDialect(SpannerDialect):
     # Reflection: what differs from GoogleSQL (see aiospanner.sqlalchemy.reflection).
     _schema = "'public'"
     _vector_index_type = "ScaNN"
+    _has_property_graphs = False
     _not_managed = "i.SPANNER_IS_MANAGED = 'NO'"
     _sequence_schema, _sequence_name = "SEQUENCE_SCHEMA", "SEQUENCE_NAME"
     _names_ignore_case = False  # unquoted names are folded at creation; quoted ones are exact

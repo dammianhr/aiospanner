@@ -23,6 +23,15 @@ from aiospanner.sqlalchemy.graph import (
     graph_table,
     quote_identifier,
 )
+from aiospanner.sqlalchemy.graph_reflection import (
+    NoSuchPropertyGraphError,
+    ReflectedElement,
+    ReflectedLabel,
+    ReflectedNodeReference,
+    ReflectedProperty,
+    ReflectedPropertyGraph,
+    parse_property_graph,
+)
 from aiospanner.sqlalchemy.hints import force_index, statement_hint
 from aiospanner.sqlalchemy.postgresql import SpannerPGDialect
 from aiospanner.sqlalchemy.property_graph import (
@@ -87,10 +96,16 @@ __all__ = [
     "GraphLabel",
     "GraphNodeJSON",
     "NoProperties",
+    "NoSuchPropertyGraphError",
     "NodeReference",
     "NodeTable",
     "Properties",
     "PropertyGraph",
+    "ReflectedElement",
+    "ReflectedLabel",
+    "ReflectedNodeReference",
+    "ReflectedProperty",
+    "ReflectedPropertyGraph",
     "SpannerDialect",
     "SpannerPGDialect",
     "Vector",
@@ -104,6 +119,7 @@ __all__ = [
     "gql",
     "graph_table",
     "is_aborted",
+    "parse_property_graph",
     "property_graphs",
     "quote_identifier",
     "run_transaction",

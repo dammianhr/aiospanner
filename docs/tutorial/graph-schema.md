@@ -2,7 +2,7 @@
 
 This page declares a property graph in Python and lets `create_all()` and `drop_all()` manage it:
 
-```python title="docs_src/tutorial/graph_schema.py" hl_lines="54-82 87 101-108 121-122"
+```python title="docs_src/tutorial/graph_schema.py" hl_lines="54-82 87 101-108 122-129 133"
 --8<-- "tutorial/graph_schema.py"
 ```
 
@@ -19,6 +19,9 @@ CREATE PROPERTY GRAPH FinGraph NODE TABLES (Person LABEL Person PROPERTIES (id, 
 Owners: [('Ana <ana@example.com>', 'main', 2020)]
 Tables: ['Account', 'Person', 'PersonOwnAccount']
 Graphs: ['FinGraph']
+Labels: ['Account', 'Owns', 'Person']
+Edge: Person -> Account
+CREATE PROPERTY GRAPH FinGraphCopy NODE TABLES (Account KEY (id) LABEL Account PROPERTIES (id, nick), Person KEY (id) LABEL Person PROPERTIES (id, name, concat(name, ' <', email, '>') AS display)) EDGE TABLES (PersonOwnAccount KEY (id, account_id) SOURCE KEY (id) REFERENCES Person (id) DESTINATION KEY (account_id) REFERENCES Account (id) LABEL Owns PROPERTIES (since))
 Graphs after drop_all: []
 ```
 
@@ -45,7 +48,7 @@ Graphs after drop_all: []
 A graph is registered in the `MetaData` of its tables. `metadata.create_all()` creates the tables and then the graphs, in one DDL batch. `metadata.drop_all()` drops the graphs and then the tables:
 
 ```python title="docs_src/tutorial/graph_schema.py"
---8<-- "tutorial/graph_schema.py:121:122"
+--8<-- "tutorial/graph_schema.py:132:133"
 ```
 
 `create_all()` also creates a graph you add to models whose tables exist already: with `checkfirst` (the default) it looks up the tables that are not being created now, and creates the graph with `IF NOT EXISTS` when they are all there. That costs one extra DDL batch. With `checkfirst=False` a graph is created only together with all its tables. A second `create_all()` leaves existing graphs alone. Spanner has no `ALTER PROPERTY GRAPH`: to change a graph, run `CreatePropertyGraph(graph, or_replace=True)`.
@@ -60,6 +63,32 @@ Cloud Spanner refuses to drop a table, rename it, or drop a column that a graph 
 - A lone `table.drop()` of a table that a registered graph uses, and that graph exists, raises `InvalidRequestError` before any DDL is sent.
 - Graphs created with DDL text are unknown to the metadata, so nothing guards their tables. Declare them.
 - `ALL COLUMNS` is expanded when the graph is created, so a column added later is not exposed until `CREATE OR REPLACE`.
+
+## Reflect a graph { #reflect-a-graph }
+
+Spanner describes each graph as one JSON document in `INFORMATION_SCHEMA.PROPERTY_GRAPHS`. The dialect reads it and returns plain dicts (`ReflectedPropertyGraph`, a `TypedDict`), through methods of the dialect, called inside `run_sync` like `get_vector_indexes()`:
+
+```python title="docs_src/tutorial/graph_schema.py"
+--8<-- "tutorial/graph_schema.py:120:129"
+```
+
+| Method | Returns |
+|---|---|
+| `get_property_graph_names()` | The graph names, sorted. Graphs are not tables: `get_table_names()` does not list them. |
+| `has_property_graph(name)` | Whether it exists; the case does not matter. |
+| `get_property_graph(name)` | One `ReflectedPropertyGraph`, or `NoSuchPropertyGraphError` (a `NoSuchTableError`). |
+| `get_property_graphs()` | Every graph, sorted by name. |
+
+A PostgreSQL-dialect database has no graphs: the methods return nothing and send no query. Only the default schema is reflected.
+
+What is in a reflected graph, and what is not:
+
+- **Sorted lists.** Spanner returns elements, labels and properties in no stable order, so the parser sorts them: node and edge tables by table and labels, labels and properties by name. Keys and the columns of a node reference keep the order of the DDL, which is part of their meaning.
+- **No aliases.** An element's `table` is its base table: `AS alias` is not reported. An alias survives only as the name an edge uses for a node (`source["node"]`), and as the name of a default label.
+- **Expanded `ALL COLUMNS`.** Every label lists its properties by name, and every property its SQL expression, as Spanner stores it.
+- **No options.** Graph options (`validate_element_key_uniqueness`...) are not in the document, so they are not reflected.
+
+`PropertyGraph.from_reflected(reflected, metadata=None, name=None)` rebuilds a definition, for a `CREATE` that recreates the graph. The rebuilt graph means the same thing, but is written differently: every element has explicit labels and property lists, derived expressions are Spanner's own text, and an alias is recovered from the edges' references and the labels. When two references cannot be matched to node tables with certainty it raises `ArgumentError` instead of guessing which node an edge ends at. Tables the `metadata` holds are used, and the others are named.
 
 ## Copy a graph to another `MetaData` { #copy-a-graph-to-another-metadata }
 
@@ -77,4 +106,4 @@ graph.to_metadata(target)
 
 - Only GoogleSQL databases and the default schema. On a PostgreSQL-dialect database, compiling a graph statement raises `CompileError`, and so does `create_all()` for a `MetaData` that has graphs. Other dialects, SQLite in your unit tests for example, skip the graphs silently.
 - `OPTIONS (description = ..., synonyms = ...)` on labels and properties is not supported yet: emulator 1.5.60 rejects it, and Cloud was not checked.
-- Reflecting graphs and migrating them with Alembic come later.
+- Migrating graphs with Alembic comes later.
