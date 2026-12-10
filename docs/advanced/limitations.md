@@ -15,6 +15,9 @@ This page lists what the dialect does not support, the Spanner behaviors that di
 | `NOWAIT`, `SKIP LOCKED`, `OF`, `read` and `key_share` on `with_for_update()` | `CompileError`: only a plain `FOR UPDATE` is sent | Use `with_for_update()` with no options |
 | Server-side cursors: `AsyncConnection.stream()`, `AsyncSession.stream()` | `InvalidRequestError`; every result is fetched at once | `Database.stream` from the [data API](data-api.md#stream-a-large-result), or `LIMIT` with keyset pagination |
 | Change stream queries | `NotSupportedError` | None |
+| Declaring property graphs in Python, and reflecting or migrating them | Not available yet: `gql()` and `graph_table()` query a graph that exists | Create graphs with `CREATE PROPERTY GRAPH` text, and never drop a table or column a graph uses |
+| Spanner Graph on PostgreSQL-dialect databases | The server rejects the statements | Use a GoogleSQL database |
+| A graph element as a `GRAPH_TABLE` column | Cannot be declared with scalar columns | Return its properties, or `SAFE_TO_JSON(n)` as `JSON` |
 
 ## Integrations { #integrations }
 
@@ -53,6 +56,9 @@ Test against the emulator, but know what it cannot tell you:
 | Vector indexes and approximate searches | Accepted, and the query shape rules are enforced, but results say nothing about recall | Needs an Enterprise or Enterprise Plus edition instance |
 | `pct_leaves_to_search` | Rejected | Accepted by vector indexes that support it |
 | Statistics tables (`SPANNER_SYS`) | Missing | Available |
+| `ORDER BY` inside GQL | Ignored: rows come back in no order | Sort the rows in Python, or the enclosing SQL over `GRAPH_TABLE` |
+| `WHERE` of the enclosing query on a column of `GRAPH_TABLE` | `Failed to find column`; works in a CTE, a join condition or the `MATCH` | Filter in the `MATCH` or in a CTE. See [Graph queries](../tutorial/graph-queries.md#limits-of-graph-table) |
+| Dropping or renaming a table that a property graph uses, or dropping an exposed column | Aborts the whole emulator process and loses every database in it | Drop the graph first. Cloud Spanner rejects these statements |
 | Data | Kept in memory: restarting the emulator deletes every database | Persistent |
 | Databases per instance | At most 100; a suite that creates one per test must drop them | Limited by Spanner's quotas |
 | Bounded staleness (`max_staleness`, `min_read_timestamp`) | Returns the latest data | May return data up to the bound old |

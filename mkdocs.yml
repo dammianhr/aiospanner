@@ -114,6 +114,7 @@ plugins:
           - tutorial/reads.md
           - tutorial/vector-search.md
           - tutorial/vector-indexes.md
+          - tutorial/graph-queries.md
           - tutorial/data-api.md
           - tutorial/web-app.md
           - tutorial/testing.md
@@ -142,6 +143,7 @@ nav:
           - Read-only and stale reads: tutorial/reads.md
           - Vector search: tutorial/vector-search.md
           - Vector indexes: tutorial/vector-indexes.md
+          - Graph queries: tutorial/graph-queries.md
           - Bulk writes with the data API: tutorial/data-api.md
           - Use it in a web app: tutorial/web-app.md
           - Test with the emulator: tutorial/testing.md
@@ -180,6 +182,7 @@ nav:
           - Options and results: reference/options.md
           - SQLAlchemy dialect: reference/sqlalchemy.md
           - Vector search: reference/vector.md
+          - Graph queries: reference/graph.md
           - Async DB-API: reference/dbapi.md
           - Backends: reference/backends.md
           - Errors: reference/errors.md

@@ -461,6 +461,19 @@ async def test_graph_table_needs_no_alias_and_works_in_a_cte(db: Database) -> No
     assert cte.rows == [(2,)]
 
 
+async def test_where_over_graph_table_columns_fails_on_the_emulator(db: Database) -> None:
+    # A predicate of the enclosing query on a column of GRAPH_TABLE is rejected,
+    # in a plain query and in a subquery. The same predicate in a join condition,
+    # in a CTE's outer query and inside the MATCH works, so a filter goes there.
+    body = "GRAPH_TABLE(FinGraph MATCH (p:Person) RETURN p.id AS id, p.name AS name)"
+    with pytest.raises(ProgrammingError, match="Failed to find column"):
+        await db.execute(f"SELECT id FROM {body} AS t WHERE t.name = 'Ana'")
+    with pytest.raises(ProgrammingError, match="Failed to find column"):
+        await db.execute(f"SELECT * FROM (SELECT id, name FROM {body} AS t) WHERE name = 'Ana'")
+    cte = await db.execute(f"WITH t AS (SELECT * FROM {body}) SELECT id FROM t WHERE name = 'Ana'")
+    assert cte.rows == [(1,)]
+
+
 async def test_graph_table_cannot_return_an_element_on_the_emulator(db: Database) -> None:
     # The reference allows ``RETURN n`` inside GRAPH_TABLE and ``gt.n.name`` outside it.
     with pytest.raises(ProgrammingError, match="Returning graph-typed column is not supported"):

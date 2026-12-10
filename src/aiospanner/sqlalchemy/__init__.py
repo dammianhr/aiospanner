@@ -15,6 +15,14 @@ PostgreSQL interface.
 from __future__ import annotations
 
 from aiospanner.sqlalchemy.dialect import SpannerDialect
+from aiospanner.sqlalchemy.graph import (
+    GraphEdgeJSON,
+    GraphElementJSON,
+    GraphNodeJSON,
+    gql,
+    graph_table,
+    quote_identifier,
+)
 from aiospanner.sqlalchemy.hints import force_index, statement_hint
 from aiospanner.sqlalchemy.postgresql import SpannerPGDialect
 from aiospanner.sqlalchemy.retry import is_aborted, run_transaction
@@ -55,6 +63,9 @@ __all__ = [
     "STRING",
     "TIMESTAMP",
     "UUID",
+    "GraphEdgeJSON",
+    "GraphElementJSON",
+    "GraphNodeJSON",
     "SpannerDialect",
     "SpannerPGDialect",
     "Vector",
@@ -65,7 +76,10 @@ __all__ = [
     "dot_product",
     "euclidean_distance",
     "force_index",
+    "gql",
+    "graph_table",
     "is_aborted",
+    "quote_identifier",
     "run_transaction",
     "statement_hint",
 ]
