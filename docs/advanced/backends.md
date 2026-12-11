@@ -1,5 +1,5 @@
 ---
-title: "Native async and threaded backends for Cloud Spanner"
+title: "Async and threaded backends for Spanner"
 description: "aiospanner runs on the asyncio client of google-cloud-spanner by default, with a threaded fallback behind one URL option."
 ---
 

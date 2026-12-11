@@ -1,5 +1,5 @@
 ---
-title: "Cloud Spanner PostgreSQL dialect with async SQLAlchemy"
+title: "Cloud Spanner PostgreSQL dialect in Python"
 description: "Use Cloud Spanner databases with the PostgreSQL interface from async SQLAlchemy, the DB-API and the data API, with ?dialect=postgresql."
 ---
 

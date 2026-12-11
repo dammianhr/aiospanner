@@ -1,5 +1,5 @@
 ---
-title: "Cloud Spanner mutations, BatchWrite and partitioned DML in Python"
+title: "Cloud Spanner BatchWrite and partitioned DML"
 description: "Load data with mutations split under Spanner's commit limits, BatchWrite and partitioned DML from async Python."
 ---
 
