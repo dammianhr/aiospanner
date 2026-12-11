@@ -19,6 +19,7 @@ It runs on the official `google-cloud-spanner` client and depends only on that p
 - **Fits any asyncio app**: FastAPI, Starlette, Litestar, aiohttp, workers and scripts. Connections of an engine share one client and gRPC channel.
 - **SQLAlchemy 2.1**: Core, ORM, reflection, `THEN RETURN`, sequences, identity columns and SQLModel, on GoogleSQL and PostgreSQL-dialect databases.
 - **Vector search**: a `Vector(n)` column type, exact and approximate distance functions, vector index DDL and reflection, numpy support.
+- **Spanner Graph**: `gql()` and `graph_table()` for GQL queries with bound parameters, `PropertyGraph` to declare a graph next to its tables, reflection, and Alembic operations and autogenerate for graphs (GoogleSQL, Enterprise edition).
 - **Retries that work with Spanner**: `run_transaction` reruns aborted units of work and keeps their lock priority.
 - **Tests without a cloud project**: a pytest plugin and emulator helpers.
 
@@ -38,6 +39,7 @@ Experimental. Releases are published on [PyPI](https://pypi.org/project/aiospann
 | pytest plugin and emulator helpers (`aiospanner.testing`) | Implemented |
 | Vector search helpers: distance functions and vector index DDL | Implemented |
 | PostgreSQL-dialect databases (`?dialect=postgresql`) in the dialect, the DB-API and the data API | Implemented; tested on Cloud Spanner and the emulator (the emulator does not enforce ANN query rules) |
+| Spanner Graph: GQL queries, `PropertyGraph` schema objects, reflection, Alembic operations and autogenerate | Implemented on GoogleSQL; tested on the emulator; reflection and autogenerate of graphs were confirmed on one Cloud Spanner run for the forms of the contract tests |
 | Alembic migrations (`aiospanner[alembic]`): async `env.py`, GoogleSQL and PostgreSQL | Implemented |
 | FastAPI integration (`aiospanner[fastapi]`): lifespan, session dependencies and error handlers | Implemented |
 

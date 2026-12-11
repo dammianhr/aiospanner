@@ -20,7 +20,8 @@ except ImportError as error:  # pragma: no cover - exercised only without the ex
         'aiospanner.alembic needs Alembic: pip install "aiospanner[alembic]"'
     ) from error
 
-from aiospanner.alembic import autogenerate as _autogenerate  # noqa: F401  registers the comparator
+from aiospanner.alembic import autogenerate as _autogenerate  # noqa: F401  registers the comparators
+from aiospanner.alembic import ops as _ops  # noqa: F401  registers the property graph operations
 from aiospanner.alembic.impl import SpannerImpl
 
 __all__ = ["SpannerImpl"]

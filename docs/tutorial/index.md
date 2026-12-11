@@ -41,8 +41,10 @@ The scripts read the database from the `DATABASE_URL` environment variable. [Fir
 5. [Read-only and stale reads](reads.md): read without locks, and read data as it was.
 6. [Vector search](vector-search.md): store embeddings and find the nearest rows.
 7. [Vector indexes](vector-indexes.md): create a vector index and run approximate searches.
-8. [Bulk writes with the data API](data-api.md): load and delete many rows without the ORM.
-9. [Use it in a web app](web-app.md): one engine per app and one session per request in FastAPI.
-10. [Test with the emulator](testing.md): pytest fixtures that give each test a fresh database.
+8. [Graph queries](graph-queries.md): query a Spanner Graph with GQL and `GRAPH_TABLE`.
+9. [Graph schema](graph-schema.md): declare a property graph and let `create_all()` manage it.
+10. [Bulk writes with the data API](data-api.md): load and delete many rows without the ORM.
+11. [Use it in a web app](web-app.md): one engine per app and one session per request in FastAPI.
+12. [Test with the emulator](testing.md): pytest fixtures that give each test a fresh database.
 
 After the tutorial, the [Advanced User Guide](../advanced/index.md) covers backends, engine options, request priority, the async DB-API and the limits of the dialect.

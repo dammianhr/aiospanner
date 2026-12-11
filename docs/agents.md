@@ -24,6 +24,8 @@ Both are generated from these pages when the site is built.
         Vector, cosine_distance, euclidean_distance, dot_product,
         approx_cosine_distance, approx_euclidean_distance, approx_dot_product,
         force_index, statement_hint, run_transaction, is_aborted,
+        gql, graph_table, quote_identifier, PropertyGraph, NodeTable, EdgeTable,
+        NodeReference, GraphLabel, DefaultLabel, AllColumns, NoProperties, Properties, Described,
     )
     from aiospanner.testing import create_database, drop_database
     ```
@@ -45,6 +47,7 @@ Both are generated from these pages when the site is built.
 | A FastAPI app on Spanner | `aiospanner.fastapi` with `aiospanner[fastapi]`: `docs/advanced/fastapi.md` |
 | Nearest neighbors, exact | `order_by(cosine_distance(Model.embedding, query)).limit(k)` |
 | Nearest neighbors, approximate | `force_index(select(...).order_by(approx_cosine_distance(..., num_leaves_to_search=n)).limit(k), Model.__table__, "index_name")` |
+| Query or declare a Spanner Graph | `gql()` and `graph_table()` for queries, `PropertyGraph` for the schema: `docs/tutorial/graph-queries.md`, `docs/tutorial/graph-schema.md` |
 | Tests | `pytest_plugins = ["aiospanner.testing.pytest_plugin"]` and the `spanner_database_path` fixture |
 
 ## Rules
@@ -63,6 +66,8 @@ Both are generated from these pages when the site is built.
 12. **Mutation writes are not atomic as a whole** when they split into several commits. Pass `atomic=True` to require one commit, and use `insert_or_update` for loads you may need to rerun. [Bulk writes with the data API](tutorial/data-api.md)
 13. **`batch_write` can apply a group twice.** Use `insert_or_update` or `replace` in it, never `insert`.
 14. **Partitioned DML must be idempotent.** It can apply the statement to a row more than once.
+15. **Write GQL with `gql()`, never with `text()`.** SQLAlchemy reads the colons of `(:Person)` and `-[:Owns]->` as bind parameters. `gql()` takes `@name` parameters and escapes the rest; `graph_table()` puts a graph query in a `FROM` clause; `quote_identifier()` quotes a label or graph name chosen at run time. Return nodes and edges with `SAFE_TO_JSON`. [Graph queries](tutorial/graph-queries.md)
+16. **Declare graphs with `PropertyGraph`, and drop them before their tables.** `metadata.drop_all()` does; a lone `table.drop()`, `RENAME` or `DROP COLUMN` of something a graph uses is rejected by Cloud Spanner and aborts the emulator. [Graph schema](tutorial/graph-schema.md); in a migration `op.drop_property_graph()` goes before the table operation, and the guards of `op.drop_table`, `op.drop_column` and `op.alter_column` refuse the rest. [Alembic](advanced/alembic.md#property-graphs)
 
 ## Errors and what they mean
 
@@ -72,6 +77,7 @@ Both are generated from these pages when the site is built.
 | `ProgrammingError` about DDL after DML | DDL in a transaction that already wrote | Commit the writes, then run the DDL in its own transaction |
 | `ProgrammingError` on `INSERT`/`UPDATE` or DDL | The connection is read-only | Write and change the schema through the default engine, not the `read_only=True` one |
 | `Value has type ARRAY<FLOAT64> which cannot be inserted into column ...` | A float list sent without the column type | Use a `Vector` column, or declare `param_types` in the data API |
+| `A value is required for bind parameter 'Person'` | GQL with a label or an edge type in `text()` | Build the statement with `gql()` |
 | `InvalidVectorQueryError` | Wrong vector length, zero vector in a cosine distance, NaN, or wrong search options | Fix the query vector or the arguments |
 | `sqlalchemy.exc.CompileError` on `CREATE VECTOR INDEX` | Invalid vector index options | See the rules in [Vector indexes](tutorial/vector-indexes.md) |
 | `ProgrammingError` on an `approx_*` query | The query breaks the ANN shape rules | Follow rule 10 |

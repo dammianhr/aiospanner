@@ -59,6 +59,6 @@ The behavior of the dialect under Alembic was checked on emulator 1.5.60 with Al
 
 - One more optional dependency and one more subpackage; the core still imports without Alembic.
 - A migration is not atomic: its DDL applies in one batch and the version row follows. After a failure the schema can be ahead of `alembic_version`.
-- The first transaction after a schema change can be aborted by Cloud Spanner; the DB-API already retries it once.
+- The first transaction after a schema change can be aborted by Cloud Spanner, at a statement or at the commit; the DB-API retries it once. A commit is replayed only for a transaction that ran DML without `THEN RETURN`, and only commits if each statement affects the same number of rows as before, because the row count is the one result the caller saw that the replay could change. `tests/cloud/test_cloud_replay.py` provokes that abort on Cloud Spanner with wound-wait (an older transaction writes a column the younger one read, and Spanner aborts the younger one at its commit): the replay commits when the counts match and raises the original abort when one differs. The emulator cannot abort a commit on demand.
 - Changing an index option, such as `spanner_storing`, is a drop and a create. Spanner builds the new index in the background, and queries that force the index can fail meanwhile.
 - A column rename needs three steps (add, backfill, drop) in the migration.

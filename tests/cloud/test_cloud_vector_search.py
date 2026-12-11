@@ -200,7 +200,10 @@ async def test_sqlalchemy_ann_matches_raw_sql_and_keeps_recall(
     db: Database, engine: AsyncEngine
 ) -> None:
     recalls = []
-    async with engine.connect() as conn:
+    # Reads only: single-use reads cannot be aborted by a schema change that the module's other
+    # tests make on the shared database, as a read-write transaction can ("Database schema
+    # probably changed during transaction"), and they are how the raw queries below run.
+    async with engine.execution_options(isolation_level="AUTOCOMMIT").connect() as conn:
         for values in QUERIES:
             ann = force_index(
                 select(docs.c.id)

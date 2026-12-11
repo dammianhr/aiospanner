@@ -15,8 +15,40 @@ PostgreSQL interface.
 from __future__ import annotations
 
 from aiospanner.sqlalchemy.dialect import SpannerDialect
+from aiospanner.sqlalchemy.graph import (
+    GraphEdgeJSON,
+    GraphElementJSON,
+    GraphNodeJSON,
+    gql,
+    graph_table,
+    quote_identifier,
+)
+from aiospanner.sqlalchemy.graph_reflection import (
+    NoSuchPropertyGraphError,
+    ReflectedElement,
+    ReflectedLabel,
+    ReflectedNodeReference,
+    ReflectedProperty,
+    ReflectedPropertyGraph,
+    parse_property_graph,
+)
 from aiospanner.sqlalchemy.hints import force_index, statement_hint
 from aiospanner.sqlalchemy.postgresql import SpannerPGDialect
+from aiospanner.sqlalchemy.property_graph import (
+    AllColumns,
+    CreatePropertyGraph,
+    DefaultLabel,
+    Described,
+    DropPropertyGraph,
+    EdgeTable,
+    GraphLabel,
+    NodeReference,
+    NodeTable,
+    NoProperties,
+    Properties,
+    PropertyGraph,
+    property_graphs,
+)
 from aiospanner.sqlalchemy.retry import is_aborted, run_transaction
 from aiospanner.sqlalchemy.types import (
     ARRAY,
@@ -55,6 +87,27 @@ __all__ = [
     "STRING",
     "TIMESTAMP",
     "UUID",
+    "AllColumns",
+    "CreatePropertyGraph",
+    "DefaultLabel",
+    "Described",
+    "DropPropertyGraph",
+    "EdgeTable",
+    "GraphEdgeJSON",
+    "GraphElementJSON",
+    "GraphLabel",
+    "GraphNodeJSON",
+    "NoProperties",
+    "NoSuchPropertyGraphError",
+    "NodeReference",
+    "NodeTable",
+    "Properties",
+    "PropertyGraph",
+    "ReflectedElement",
+    "ReflectedLabel",
+    "ReflectedNodeReference",
+    "ReflectedProperty",
+    "ReflectedPropertyGraph",
     "SpannerDialect",
     "SpannerPGDialect",
     "Vector",
@@ -65,7 +118,12 @@ __all__ = [
     "dot_product",
     "euclidean_distance",
     "force_index",
+    "gql",
+    "graph_table",
     "is_aborted",
+    "parse_property_graph",
+    "property_graphs",
+    "quote_identifier",
     "run_transaction",
     "statement_hint",
 ]

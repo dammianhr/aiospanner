@@ -63,7 +63,7 @@ A DDL string can hold several statements separated by semicolons. Spanner cannot
 
 ## Connection and cursor behavior { #connection-and-cursor-behavior }
 
-You set `autocommit`, `read_only`, `staleness`, `isolation_level`, `autocommit_dml_mode`, `request_priority`, `transaction_tag` and `retry_of` on the connection between transactions; changing `autocommit` or `read_only` while a transaction is pending raises `ProgrammingError`. `autocommit_dml_mode = "partitioned_non_atomic"` runs each autocommit DML statement without `THEN RETURN` as [partitioned DML](isolation.md#update-or-delete-a-whole-table). `in_transaction`, `backend` and `dialect` (`"googlesql"` or `"postgresql"`) are read-only. The [Async DB-API reference](../reference/dbapi.md) lists every attribute and method.
+You set `autocommit`, `read_only`, `staleness`, `isolation_level`, `autocommit_dml_mode`, `request_priority`, `transaction_tag`, `retry_of` and `replay_commit` on the connection between transactions; changing `autocommit` or `read_only` while a transaction is pending raises `ProgrammingError`. `autocommit_dml_mode = "partitioned_non_atomic"` runs each autocommit DML statement without `THEN RETURN` as [partitioned DML](isolation.md#update-or-delete-a-whole-table). `in_transaction`, `backend` and `dialect` (`"googlesql"` or `"postgresql"`) are read-only. The [Async DB-API reference](../reference/dbapi.md) lists every attribute and method.
 
 `async with conn:` closes the connection when the block ends; it does not commit. `close()` rolls back and releases the backend, and is safe to call twice. `terminate()` marks the connection closed without awaiting, for code that cannot await.
 
@@ -73,7 +73,7 @@ The module also has the PEP 249 globals (`apilevel = "2.0"`, `threadsafety = 1`,
 
 ## Retry an aborted transaction { #retry-an-aborted-transaction }
 
-When Spanner aborts the transaction, the statement or `commit()` raises `TransactionAbortedError`, and every later statement raises it again until you call `rollback()`. The one exception is the first read-write statement after the connection applied DDL: Cloud Spanner can abort the first transaction after a schema change, so when that statement opened its transaction the connection retries it once by itself. Roll back, set `retry_of` to the error's `transaction_id`, and run the whole unit of work again:
+When Spanner aborts the transaction, the statement or `commit()` raises `TransactionAbortedError`, and every later statement raises it again until you call `rollback()`. The one exception is the first read-write statement after the connection applied DDL: Cloud Spanner can abort the first transaction after a schema change, so when that statement opened its transaction the connection retries it once by itself. If the commit of that transaction aborts and it ran only DML without `THEN RETURN`, the connection runs those statements again once in a new transaction, and commits only if each one affects the same number of rows as it reported the first time; if one differs, the original `TransactionAbortedError` reaches you. A transaction that read rows is not replayed. Set `replay_commit = False` when your own retry loop counts the attempts; `run_transaction` does. Roll back, set `retry_of` to the error's `transaction_id`, and run the whole unit of work again:
 
 ```python title="docs_src/advanced/dbapi_retry.py" hl_lines="25-35"
 --8<-- "advanced/dbapi_retry.py"

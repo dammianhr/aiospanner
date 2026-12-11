@@ -150,6 +150,20 @@ def test_the_version_table_has_a_generated_key_and_a_unique_version(
     assert "alembic_version_version_num_key" in sql
 
 
+@pytest.mark.parametrize("url", [GOOGLESQL, POSTGRESQL])
+def test_the_version_insert_is_plain_dml(url: str) -> None:
+    """``THEN RETURN`` would stop the DB-API from running the first migration again on an abort."""
+    captured: dict[str, str] = {}
+
+    def insert(op: Operations) -> None:
+        table = op.get_context()._version
+        statement = table.insert().values(version_num="0001")
+        captured["sql"] = str(statement.compile(dialect=op.get_bind().dialect))
+
+    render(url, insert)
+    assert "RETURN" not in captured["sql"].upper()
+
+
 @pytest.mark.parametrize(
     ("raw", "normalized"),
     [

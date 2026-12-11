@@ -1,0 +1,890 @@
+{
+ "Group": {
+  "catalog": "",
+  "labels": [
+   {
+    "name": "Order",
+    "propertyDeclarationNames": [
+     "id",
+     "kind",
+     "props",
+     "age",
+     "name"
+    ]
+   }
+  ],
+  "name": "Group",
+  "nodeTables": [
+   {
+    "baseCatalogName": "",
+    "baseSchemaName": "",
+    "baseTableName": "Person",
+    "keyColumns": [
+     "id"
+    ],
+    "kind": "NODE",
+    "labelNames": [
+     "Order"
+    ],
+    "name": "Person",
+    "propertyDefinitions": [
+     {
+      "propertyDeclarationName": "id",
+      "valueExpressionSql": "id"
+     },
+     {
+      "propertyDeclarationName": "name",
+      "valueExpressionSql": "name"
+     },
+     {
+      "propertyDeclarationName": "age",
+      "valueExpressionSql": "age"
+     },
+     {
+      "propertyDeclarationName": "kind",
+      "valueExpressionSql": "kind"
+     },
+     {
+      "propertyDeclarationName": "props",
+      "valueExpressionSql": "props"
+     }
+    ]
+   }
+  ],
+  "propertyDeclarations": [
+   {
+    "name": "id",
+    "type": "INT64"
+   },
+   {
+    "name": "name",
+    "type": "STRING"
+   },
+   {
+    "name": "age",
+    "type": "INT64"
+   },
+   {
+    "name": "kind",
+    "type": "STRING"
+   },
+   {
+    "name": "props",
+    "type": "JSON"
+   }
+  ],
+  "schema": ""
+ },
+ "g_alias": {
+  "catalog": "",
+  "edgeTables": [
+   {
+    "baseCatalogName": "",
+    "baseSchemaName": "",
+    "baseTableName": "PersonOwnAccount",
+    "destinationNodeTable": {
+     "edgeTableColumns": [
+      "account_id"
+     ],
+     "nodeTableColumns": [
+      "id"
+     ],
+     "nodeTableName": "A"
+    },
+    "keyColumns": [
+     "id",
+     "account_id"
+    ],
+    "kind": "EDGE",
+    "labelNames": [
+     "Owns"
+    ],
+    "name": "PersonOwnAccount",
+    "propertyDefinitions": [
+     {
+      "propertyDeclarationName": "since",
+      "valueExpressionSql": "since"
+     }
+    ],
+    "sourceNodeTable": {
+     "edgeTableColumns": [
+      "id"
+     ],
+     "nodeTableColumns": [
+      "id"
+     ],
+     "nodeTableName": "P"
+    }
+   }
+  ],
+  "labels": [
+   {
+    "name": "Human",
+    "propertyDeclarationNames": [
+     "age",
+     "name"
+    ]
+   },
+   {
+    "name": "A",
+    "propertyDeclarationNames": [
+     "blocked",
+     "nick",
+     "id"
+    ]
+   },
+   {
+    "name": "Owns",
+    "propertyDeclarationNames": [
+     "since"
+    ]
+   }
+  ],
+  "name": "g_alias",
+  "nodeTables": [
+   {
+    "baseCatalogName": "",
+    "baseSchemaName": "",
+    "baseTableName": "Account",
+    "keyColumns": [
+     "id"
+    ],
+    "kind": "NODE",
+    "labelNames": [
+     "A"
+    ],
+    "name": "Account",
+    "propertyDefinitions": [
+     {
+      "propertyDeclarationName": "id",
+      "valueExpressionSql": "id"
+     },
+     {
+      "propertyDeclarationName": "nick",
+      "valueExpressionSql": "nick"
+     },
+     {
+      "propertyDeclarationName": "blocked",
+      "valueExpressionSql": "blocked"
+     }
+    ]
+   },
+   {
+    "baseCatalogName": "",
+    "baseSchemaName": "",
+    "baseTableName": "Person",
+    "keyColumns": [
+     "id"
+    ],
+    "kind": "NODE",
+    "labelNames": [
+     "Human"
+    ],
+    "name": "Person",
+    "propertyDefinitions": [
+     {
+      "propertyDeclarationName": "name",
+      "valueExpressionSql": "name"
+     },
+     {
+      "propertyDeclarationName": "age",
+      "valueExpressionSql": "age"
+     }
+    ]
+   }
+  ],
+  "propertyDeclarations": [
+   {
+    "name": "name",
+    "type": "STRING"
+   },
+   {
+    "name": "age",
+    "type": "INT64"
+   },
+   {
+    "name": "id",
+    "type": "INT64"
+   },
+   {
+    "name": "nick",
+    "type": "STRING"
+   },
+   {
+    "name": "blocked",
+    "type": "BOOL"
+   },
+   {
+    "name": "since",
+    "type": "INT64"
+   }
+  ],
+  "schema": ""
+ },
+ "g_dup2": {
+  "catalog": "",
+  "labels": [
+   {
+    "name": "A",
+    "propertyDeclarationNames": [
+     "props",
+     "kind",
+     "id",
+     "age",
+     "name"
+    ]
+   },
+   {
+    "name": "B",
+    "propertyDeclarationNames": [
+     "age",
+     "id",
+     "props",
+     "kind",
+     "name"
+    ]
+   }
+  ],
+  "name": "g_dup2",
+  "nodeTables": [
+   {
+    "baseCatalogName": "",
+    "baseSchemaName": "",
+    "baseTableName": "Person",
+    "keyColumns": [
+     "id"
+    ],
+    "kind": "NODE",
+    "labelNames": [
+     "A"
+    ],
+    "name": "Person",
+    "propertyDefinitions": [
+     {
+      "propertyDeclarationName": "id",
+      "valueExpressionSql": "id"
+     },
+     {
+      "propertyDeclarationName": "name",
+      "valueExpressionSql": "name"
+     },
+     {
+      "propertyDeclarationName": "age",
+      "valueExpressionSql": "age"
+     },
+     {
+      "propertyDeclarationName": "kind",
+      "valueExpressionSql": "kind"
+     },
+     {
+      "propertyDeclarationName": "props",
+      "valueExpressionSql": "props"
+     }
+    ]
+   },
+   {
+    "baseCatalogName": "",
+    "baseSchemaName": "",
+    "baseTableName": "Person",
+    "keyColumns": [
+     "id"
+    ],
+    "kind": "NODE",
+    "labelNames": [
+     "B"
+    ],
+    "name": "Person",
+    "propertyDefinitions": [
+     {
+      "propertyDeclarationName": "id",
+      "valueExpressionSql": "id"
+     },
+     {
+      "propertyDeclarationName": "name",
+      "valueExpressionSql": "name"
+     },
+     {
+      "propertyDeclarationName": "age",
+      "valueExpressionSql": "age"
+     },
+     {
+      "propertyDeclarationName": "kind",
+      "valueExpressionSql": "kind"
+     },
+     {
+      "propertyDeclarationName": "props",
+      "valueExpressionSql": "props"
+     }
+    ]
+   }
+  ],
+  "propertyDeclarations": [
+   {
+    "name": "id",
+    "type": "INT64"
+   },
+   {
+    "name": "name",
+    "type": "STRING"
+   },
+   {
+    "name": "age",
+    "type": "INT64"
+   },
+   {
+    "name": "kind",
+    "type": "STRING"
+   },
+   {
+    "name": "props",
+    "type": "JSON"
+   }
+  ],
+  "schema": ""
+ },
+ "g_dyn": {
+  "catalog": "",
+  "labels": [
+   {
+    "name": "Person",
+    "propertyDeclarationNames": [
+     "id",
+     "kind",
+     "name",
+     "age",
+     "props"
+    ]
+   }
+  ],
+  "name": "g_dyn",
+  "nodeTables": [
+   {
+    "baseCatalogName": "",
+    "baseSchemaName": "",
+    "baseTableName": "Person",
+    "dynamicLabelExpr": "kind",
+    "dynamicPropertyExpr": "props",
+    "keyColumns": [
+     "id"
+    ],
+    "kind": "NODE",
+    "labelNames": [
+     "Person"
+    ],
+    "name": "Person",
+    "propertyDefinitions": [
+     {
+      "propertyDeclarationName": "id",
+      "valueExpressionSql": "id"
+     },
+     {
+      "propertyDeclarationName": "name",
+      "valueExpressionSql": "name"
+     },
+     {
+      "propertyDeclarationName": "age",
+      "valueExpressionSql": "age"
+     },
+     {
+      "propertyDeclarationName": "kind",
+      "valueExpressionSql": "kind"
+     },
+     {
+      "propertyDeclarationName": "props",
+      "valueExpressionSql": "props"
+     }
+    ]
+   }
+  ],
+  "propertyDeclarations": [
+   {
+    "name": "id",
+    "type": "INT64"
+   },
+   {
+    "name": "name",
+    "type": "STRING"
+   },
+   {
+    "name": "age",
+    "type": "INT64"
+   },
+   {
+    "name": "kind",
+    "type": "STRING"
+   },
+   {
+    "name": "props",
+    "type": "JSON"
+   }
+  ],
+  "schema": ""
+ },
+ "g_expr": {
+  "catalog": "",
+  "labels": [
+   {
+    "name": "Person",
+    "propertyDeclarationNames": [
+     "next_age",
+     "id",
+     "shout"
+    ]
+   }
+  ],
+  "name": "g_expr",
+  "nodeTables": [
+   {
+    "baseCatalogName": "",
+    "baseSchemaName": "",
+    "baseTableName": "Person",
+    "keyColumns": [
+     "id"
+    ],
+    "kind": "NODE",
+    "labelNames": [
+     "Person"
+    ],
+    "name": "Person",
+    "propertyDefinitions": [
+     {
+      "propertyDeclarationName": "shout",
+      "valueExpressionSql": "CONCAT(name, '!')"
+     },
+     {
+      "propertyDeclarationName": "next_age",
+      "valueExpressionSql": "age + 1"
+     },
+     {
+      "propertyDeclarationName": "id",
+      "valueExpressionSql": "id"
+     }
+    ]
+   }
+  ],
+  "propertyDeclarations": [
+   {
+    "name": "shout",
+    "type": "STRING"
+   },
+   {
+    "name": "next_age",
+    "type": "INT64"
+   },
+   {
+    "name": "id",
+    "type": "INT64"
+   }
+  ],
+  "schema": ""
+ },
+ "g_min": {
+  "catalog": "",
+  "edgeTables": [
+   {
+    "baseCatalogName": "",
+    "baseSchemaName": "",
+    "baseTableName": "PersonOwnAccount",
+    "destinationNodeTable": {
+     "edgeTableColumns": [
+      "account_id"
+     ],
+     "nodeTableColumns": [
+      "id"
+     ],
+     "nodeTableName": "Account"
+    },
+    "keyColumns": [
+     "id",
+     "account_id"
+    ],
+    "kind": "EDGE",
+    "labelNames": [
+     "PersonOwnAccount"
+    ],
+    "name": "PersonOwnAccount",
+    "propertyDefinitions": [
+     {
+      "propertyDeclarationName": "id",
+      "valueExpressionSql": "id"
+     },
+     {
+      "propertyDeclarationName": "account_id",
+      "valueExpressionSql": "account_id"
+     },
+     {
+      "propertyDeclarationName": "since",
+      "valueExpressionSql": "since"
+     }
+    ],
+    "sourceNodeTable": {
+     "edgeTableColumns": [
+      "id"
+     ],
+     "nodeTableColumns": [
+      "id"
+     ],
+     "nodeTableName": "Person"
+    }
+   }
+  ],
+  "labels": [
+   {
+    "name": "Person",
+    "propertyDeclarationNames": [
+     "props",
+     "name",
+     "kind",
+     "age",
+     "id"
+    ]
+   },
+   {
+    "name": "Account",
+    "propertyDeclarationNames": [
+     "create_time",
+     "id",
+     "nick",
+     "blocked"
+    ]
+   },
+   {
+    "name": "PersonOwnAccount",
+    "propertyDeclarationNames": [
+     "id",
+     "since",
+     "account_id"
+    ]
+   }
+  ],
+  "name": "g_min",
+  "nodeTables": [
+   {
+    "baseCatalogName": "",
+    "baseSchemaName": "",
+    "baseTableName": "Account",
+    "keyColumns": [
+     "id"
+    ],
+    "kind": "NODE",
+    "labelNames": [
+     "Account"
+    ],
+    "name": "Account",
+    "propertyDefinitions": [
+     {
+      "propertyDeclarationName": "id",
+      "valueExpressionSql": "id"
+     },
+     {
+      "propertyDeclarationName": "nick",
+      "valueExpressionSql": "nick"
+     },
+     {
+      "propertyDeclarationName": "blocked",
+      "valueExpressionSql": "blocked"
+     },
+     {
+      "propertyDeclarationName": "create_time",
+      "valueExpressionSql": "create_time"
+     }
+    ]
+   },
+   {
+    "baseCatalogName": "",
+    "baseSchemaName": "",
+    "baseTableName": "Person",
+    "keyColumns": [
+     "id"
+    ],
+    "kind": "NODE",
+    "labelNames": [
+     "Person"
+    ],
+    "name": "Person",
+    "propertyDefinitions": [
+     {
+      "propertyDeclarationName": "id",
+      "valueExpressionSql": "id"
+     },
+     {
+      "propertyDeclarationName": "name",
+      "valueExpressionSql": "name"
+     },
+     {
+      "propertyDeclarationName": "age",
+      "valueExpressionSql": "age"
+     },
+     {
+      "propertyDeclarationName": "kind",
+      "valueExpressionSql": "kind"
+     },
+     {
+      "propertyDeclarationName": "props",
+      "valueExpressionSql": "props"
+     }
+    ]
+   }
+  ],
+  "propertyDeclarations": [
+   {
+    "name": "id",
+    "type": "INT64"
+   },
+   {
+    "name": "name",
+    "type": "STRING"
+   },
+   {
+    "name": "age",
+    "type": "INT64"
+   },
+   {
+    "name": "kind",
+    "type": "STRING"
+   },
+   {
+    "name": "props",
+    "type": "JSON"
+   },
+   {
+    "name": "nick",
+    "type": "STRING"
+   },
+   {
+    "name": "blocked",
+    "type": "BOOL"
+   },
+   {
+    "name": "create_time",
+    "type": "TIMESTAMP"
+   },
+   {
+    "name": "account_id",
+    "type": "INT64"
+   },
+   {
+    "name": "since",
+    "type": "INT64"
+   }
+  ],
+  "schema": ""
+ },
+ "g_nonodecols": {
+  "catalog": "",
+  "edgeTables": [
+   {
+    "baseCatalogName": "",
+    "baseSchemaName": "",
+    "baseTableName": "PersonOwnAccount",
+    "destinationNodeTable": {
+     "edgeTableColumns": [
+      "account_id"
+     ],
+     "nodeTableColumns": [
+      "id"
+     ],
+     "nodeTableName": "Account"
+    },
+    "keyColumns": [
+     "id",
+     "account_id"
+    ],
+    "kind": "EDGE",
+    "labelNames": [
+     "PersonOwnAccount"
+    ],
+    "name": "PersonOwnAccount",
+    "propertyDefinitions": [
+     {
+      "propertyDeclarationName": "id",
+      "valueExpressionSql": "id"
+     },
+     {
+      "propertyDeclarationName": "account_id",
+      "valueExpressionSql": "account_id"
+     },
+     {
+      "propertyDeclarationName": "since",
+      "valueExpressionSql": "since"
+     }
+    ],
+    "sourceNodeTable": {
+     "edgeTableColumns": [
+      "id"
+     ],
+     "nodeTableColumns": [
+      "id"
+     ],
+     "nodeTableName": "Person"
+    }
+   }
+  ],
+  "labels": [
+   {
+    "name": "Person",
+    "propertyDeclarationNames": [
+     "props",
+     "name",
+     "id",
+     "age",
+     "kind"
+    ]
+   },
+   {
+    "name": "Account",
+    "propertyDeclarationNames": [
+     "nick",
+     "create_time",
+     "id",
+     "blocked"
+    ]
+   },
+   {
+    "name": "PersonOwnAccount",
+    "propertyDeclarationNames": [
+     "id",
+     "since",
+     "account_id"
+    ]
+   }
+  ],
+  "name": "g_nonodecols",
+  "nodeTables": [
+   {
+    "baseCatalogName": "",
+    "baseSchemaName": "",
+    "baseTableName": "Account",
+    "keyColumns": [
+     "id"
+    ],
+    "kind": "NODE",
+    "labelNames": [
+     "Account"
+    ],
+    "name": "Account",
+    "propertyDefinitions": [
+     {
+      "propertyDeclarationName": "id",
+      "valueExpressionSql": "id"
+     },
+     {
+      "propertyDeclarationName": "nick",
+      "valueExpressionSql": "nick"
+     },
+     {
+      "propertyDeclarationName": "blocked",
+      "valueExpressionSql": "blocked"
+     },
+     {
+      "propertyDeclarationName": "create_time",
+      "valueExpressionSql": "create_time"
+     }
+    ]
+   },
+   {
+    "baseCatalogName": "",
+    "baseSchemaName": "",
+    "baseTableName": "Person",
+    "keyColumns": [
+     "id"
+    ],
+    "kind": "NODE",
+    "labelNames": [
+     "Person"
+    ],
+    "name": "Person",
+    "propertyDefinitions": [
+     {
+      "propertyDeclarationName": "id",
+      "valueExpressionSql": "id"
+     },
+     {
+      "propertyDeclarationName": "name",
+      "valueExpressionSql": "name"
+     },
+     {
+      "propertyDeclarationName": "age",
+      "valueExpressionSql": "age"
+     },
+     {
+      "propertyDeclarationName": "kind",
+      "valueExpressionSql": "kind"
+     },
+     {
+      "propertyDeclarationName": "props",
+      "valueExpressionSql": "props"
+     }
+    ]
+   }
+  ],
+  "propertyDeclarations": [
+   {
+    "name": "id",
+    "type": "INT64"
+   },
+   {
+    "name": "name",
+    "type": "STRING"
+   },
+   {
+    "name": "age",
+    "type": "INT64"
+   },
+   {
+    "name": "kind",
+    "type": "STRING"
+   },
+   {
+    "name": "props",
+    "type": "JSON"
+   },
+   {
+    "name": "nick",
+    "type": "STRING"
+   },
+   {
+    "name": "blocked",
+    "type": "BOOL"
+   },
+   {
+    "name": "create_time",
+    "type": "TIMESTAMP"
+   },
+   {
+    "name": "account_id",
+    "type": "INT64"
+   },
+   {
+    "name": "since",
+    "type": "INT64"
+   }
+  ],
+  "schema": ""
+ },
+ "g_noprops": {
+  "catalog": "",
+  "labels": [
+   {
+    "name": "Person"
+   }
+  ],
+  "name": "g_noprops",
+  "nodeTables": [
+   {
+    "baseCatalogName": "",
+    "baseSchemaName": "",
+    "baseTableName": "Person",
+    "keyColumns": [
+     "id"
+    ],
+    "kind": "NODE",
+    "labelNames": [
+     "Person"
+    ],
+    "name": "Person"
+   }
+  ],
+  "schema": ""
+ }
+}

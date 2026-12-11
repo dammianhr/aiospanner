@@ -15,7 +15,7 @@ import enum
 import re
 from collections.abc import Iterable, Iterator
 
-__all__ = ["StatementKind", "classify", "split_statements"]
+__all__ = ["StatementKind", "classify", "find_parameters", "split_statements"]
 
 
 class StatementKind(enum.Enum):
@@ -158,6 +158,53 @@ def _split_on_semicolons(segments: Iterable[tuple[str, bool]]) -> list[str]:
             current.append(text)
     statements.append("".join(current))
     return [statement.strip() for statement in statements if statement.strip()]
+
+
+_PARAMETER_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def find_parameters(sql: str) -> list[tuple[int, int, str]]:
+    """Find the named parameters of GoogleSQL text.
+
+    A parameter is ``@name`` or ``@`name```, written in code. Quoted strings (raw
+    and triple-quoted ones too), quoted identifiers and comments are never read,
+    and neither are a statement hint (``@{...}``) or a system variable (``@@name``).
+    The name of a quoted parameter is returned as written between the backticks,
+    unescaped only for the quotes themselves.
+
+    Args:
+        sql: GoogleSQL text.
+
+    Returns:
+        One ``(start, end, name)`` per parameter, in order: ``sql[start:end]`` is
+        the parameter with its ``@`` and backticks.
+    """
+    pieces: list[tuple[int, str, bool]] = []
+    position = 0
+    for text, literal in _googlesql_segments(sql):
+        pieces.append((position, text, literal))
+        position += len(text)
+
+    found: list[tuple[int, int, str]] = []
+    index = 0
+    while index < len(pieces):
+        start, text, literal = pieces[index]
+        index += 1
+        if literal or text != "@":
+            continue
+        following = pieces[index] if index < len(pieces) else None
+        if following is not None and not following[2] and following[1] in ("@", "{"):
+            index += following[1] == "@"  # @@name is a system variable, @{...} a hint
+        elif following is not None and following[2] and following[1].startswith("`"):
+            quoted = following[1]
+            if len(quoted) >= 2 and quoted.endswith("`"):
+                found.append((start, following[0] + len(quoted), quoted[1:-1].replace("\\`", "`")))
+                index += 1
+        else:
+            match = _PARAMETER_NAME.match(sql, start + 1)
+            if match:
+                found.append((start, match.end(), match.group()))
+    return found
 
 
 def _code_only(sql: str, postgresql: bool) -> str:

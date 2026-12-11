@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import decimal
 import re
+import weakref
 from typing import Any, Literal, cast
 
 from alembic.ddl import base
@@ -24,6 +25,7 @@ from sqlalchemy import (
     String,
     Table,
     UniqueConstraint,
+    event,
     inspect,
     schema,
     text,
@@ -35,6 +37,7 @@ from sqlalchemy.schema import DefaultClause, PrimaryKeyConstraint
 from sqlalchemy.sql.compiler import DDLCompiler
 
 from aiospanner.alembic.autogenerate import is_vector_index
+from aiospanner.alembic.graphs import uses_of
 from aiospanner.sqlalchemy.postgresql import SpannerPGDialect
 
 __all__ = ["SpannerImpl"]
@@ -156,6 +159,32 @@ def _visit_column_default(element: base.ColumnDefault, compiler: DDLCompiler, **
     return f"{table} ALTER COLUMN {column} {action}"
 
 
+_IMPLS_KEY = "aiospanner.alembic.impls"
+
+
+def _forget_graphs_after_ddl(
+    conn: Any,
+    cursor: Any,
+    statement: str,
+    parameters: Any,
+    context: Any,
+    executemany: bool,
+) -> None:
+    """Make every impl of the connection read the graphs again after a statement names one.
+
+    Args:
+        conn: The connection that runs the statement.
+        cursor: The DB-API cursor.
+        statement: The SQL text.
+        parameters: The parameters of the statement.
+        context: The execution context.
+        executemany: Whether the statement runs for several parameter sets.
+    """
+    if "PROPERTY GRAPH" in statement.upper():
+        for impl in tuple(conn.info.get(_IMPLS_KEY, ())):
+            impl._graphs_found = None
+
+
 class SpannerImpl(DefaultImpl):
     """Alembic's DDL implementation for Spanner, GoogleSQL and PostgreSQL alike.
 
@@ -168,6 +197,17 @@ class SpannerImpl(DefaultImpl):
 
     __dialect__ = "spanner"
     transactional_ddl = False
+    _graphs_found: list[Any] | None = None
+
+    def __init__(self, *args: Any, **kw: Any) -> None:
+        super().__init__(*args, **kw)
+        if self.connection is not None and not self.as_sql:
+            impls = self.connection.info.get(_IMPLS_KEY)
+            if impls is None:
+                # One listener per connection, however many contexts are built on it.
+                impls = self.connection.info[_IMPLS_KEY] = weakref.WeakSet()
+                event.listen(self.connection, "before_cursor_execute", _forget_graphs_after_ddl)
+            impls.add(self)
 
     @property
     def _is_postgresql(self) -> bool:
@@ -187,6 +227,9 @@ class SpannerImpl(DefaultImpl):
         in place when it moves a branch to its next revision. The primary key is a
         generated ``row_id`` instead, and a unique index keeps ``version_num`` unique.
         ``version_table_pk`` is ignored: every Spanner table needs a primary key.
+        Alembic never reads the generated key back, so the insert does not ask for it
+        with ``THEN RETURN``: a plain DML statement is one the DB-API can run again when
+        Cloud Spanner aborts the commit of the first migration.
 
         Args:
             version_table: The name of the version table.
@@ -205,6 +248,7 @@ class SpannerImpl(DefaultImpl):
             Column("version_num", String(32), nullable=False),
             UniqueConstraint("version_num", name=f"{version_table}_version_num_key"),
             schema=version_table_schema,
+            implicit_returning=False,
         )
 
     def alter_column(
@@ -254,8 +298,11 @@ class SpannerImpl(DefaultImpl):
             alembic.util.CommandError: To rename a column, set a comment or touch a computed or
                 identity definition, which Spanner cannot do. Also when a change of type lacks
                 ``existing_nullable``, and on GoogleSQL when a change of nullability lacks
-                ``existing_type``: the statement restates them.
+                ``existing_type``: the statement restates them. And when a property graph
+                uses the column and its type changes.
         """
+        if type_ is not None:
+            self._refuse_if_a_graph_uses(table_name, column_name, "change the type of")
         if name is not None:
             raise CommandError(
                 f"Spanner cannot rename column {table_name}.{column_name}: add a column, copy "
@@ -322,6 +369,57 @@ class SpannerImpl(DefaultImpl):
             self._exec(
                 base.ColumnDefault(table_name, column_name, server_default, **default_common)
             )
+
+    def _property_graphs(self) -> list[Any]:
+        """The property graphs of the database, read once until a graph is created or dropped.
+
+        Any query sends the DDL buffered so far as its own schema update, so reading the graphs
+        for every guarded operation would turn one migration into one batch per operation.
+        The graphs change only through DDL that names them. The connection of the migration
+        reports every statement it runs, whether it goes through an operation or through
+        ``op.get_bind()``, so one that names a property graph clears what was read.
+        """
+        if self._graphs_found is None:
+            self._graphs_found = cast(Any, self.dialect).get_property_graphs(self.connection)
+        return self._graphs_found
+
+    def _refuse_if_a_graph_uses(
+        self, table_name: str, column_name: str | None, action: str
+    ) -> None:
+        """Raise before any DDL when a property graph uses the table or column.
+
+        Spanner rejects the statement, and the emulator aborts. The graphs are read from the
+        database, so offline mode (``--sql``) cannot check, and a PostgreSQL-dialect database
+        has none.
+        """
+        if self.as_sql or self._is_postgresql:
+            return
+        names = uses_of(self._property_graphs(), table_name, column_name)
+        if names:
+            what = table_name if column_name is None else f"{table_name}.{column_name}"
+            listed = ", ".join(repr(name) for name in names)
+            drops = "; ".join(f"op.drop_property_graph({name!r})" for name in names)
+            raise CommandError(
+                f"cannot {action} {what}: the property graph {listed} uses it. Drop the graph "
+                f"first ({drops}) and create it again afterwards; autogenerate does both"
+            )
+
+    def drop_column(
+        self, table_name: str, column: Any, *, schema: str | None = None, **kw: Any
+    ) -> None:
+        """Drop a column, unless a property graph uses it.
+
+        Args:
+            table_name: The table.
+            column: The column to drop.
+            schema: The schema of the table.
+            **kw: Options Alembic passes.
+
+        Raises:
+            alembic.util.CommandError: If a property graph uses the column.
+        """
+        self._refuse_if_a_graph_uses(table_name, column.name, "drop")
+        super().drop_column(table_name, column, schema=schema, **kw)
 
     def _restore_default(
         self, table_name: str, column_name: str, default: Any, common: dict[str, Any]
@@ -503,7 +601,11 @@ class SpannerImpl(DefaultImpl):
         Args:
             table: The table to drop.
             **kw: Options of the drop, such as ``if_exists``.
+
+        Raises:
+            alembic.util.CommandError: If a property graph uses the table.
         """
+        self._refuse_if_a_graph_uses(table.name, None, "drop the table")
         if not self.as_sql:
             try:
                 inspector = inspect(self.connection)

@@ -25,6 +25,9 @@ Connection execution options, reset when the connection returns to the pool:
 - ``retry_of``: the ``transaction_id`` of an aborted transaction that the next
   read-write transaction of the connection retries.
   :func:`aiospanner.sqlalchemy.run_transaction` sets it for you.
+- ``replay_commit``: run the DML of the first transaction after DDL again, once,
+  when Cloud Spanner aborts its commit (default ``True``).
+  :func:`aiospanner.sqlalchemy.run_transaction` turns it off: it counts the attempts.
 
 Statement execution options: ``request_tag``, and ``single_use_read`` to run a
 query in its own strong read-only transaction even inside a read-write
@@ -144,6 +147,7 @@ class AsyncAdaptSpannerConnection(AsyncAdapt_terminate, AsyncAdapt_dbapi_connect
     request_priority = _attr("request_priority")
     transaction_tag = _attr("transaction_tag")
     retry_of = _attr("retry_of")
+    replay_commit = _attr("replay_commit")
     isolation_level = _attr("isolation_level")
     autocommit_dml_mode = _attr("autocommit_dml_mode")
     del _attr
@@ -243,6 +247,32 @@ class SpannerExecutionContext(default.DefaultExecutionContext):
             cursor.statement_kind = StatementKind.DML_RETURNING if returning else StatementKind.DML
         elif self.compiled is not None and not self.is_text:
             cursor.statement_kind = StatementKind.QUERY
+
+    def _prepare_set_input_sizes(self) -> list[tuple[str, Any, Any]] | None:
+        """Declare the types of the typed binds of a ``text()`` statement too.
+
+        Workaround for SQLAlchemy 2.1 (private API; the dependency is pinned
+        below 2.2): the base method returns nothing for a plain-text statement,
+        even when a ``bindparam()`` of it has a type, so the cursor inferred
+        every type from the Python value. That sends a serialized ``JSON`` as
+        ``STRING`` and a ``FLOAT32`` vector as ``ARRAY<FLOAT64>``, which
+        ``JSON_TYPE`` and ``COSINE_DISTANCE`` reject. A compiled ``text()`` has
+        its binds in ``compiled.binds`` like any other statement, and a bind
+        with no type (``NullType``) has no DB-API type, so the cursor still
+        infers it. ``exec_driver_sql`` has no compiled statement and keeps
+        inferring everything.
+
+        Returns:
+            The parameter names, DB-API types and SQLAlchemy types, or ``None``.
+        """
+        compiled = self.compiled
+        if not self.is_text or compiled is None or not getattr(compiled, "isplaintext", False):
+            return super()._prepare_set_input_sizes()
+        self.is_text = False  # the only thing that makes the base method return None
+        try:
+            return super()._prepare_set_input_sizes()
+        finally:
+            self.is_text = True
 
     def fire_sequence(self, seq: Any, type_: Any) -> Any:
         return self._execute_scalar(
@@ -445,6 +475,7 @@ class SpannerDialect(SpannerReflectionMixin, default.DefaultDialect):
             "request_priority": _ConnectionAttribute("request_priority", None),
             "transaction_tag": _ConnectionAttribute("transaction_tag", None),
             "retry_of": _ConnectionAttribute("retry_of", None),
+            "replay_commit": _ConnectionAttribute("replay_commit", True),
             "autocommit_dml_mode": _ConnectionAttribute("autocommit_dml_mode", "transactional"),
         }
     )

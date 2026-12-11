@@ -73,7 +73,7 @@ engine = create_async_engine(f"spanner+aiospanner:///{path}?database_role=analys
 db = Database.from_path(path, database_role="analyst")
 ```
 
-Every request of that engine or `Database` then runs as the role. IAM and database roles are the access control; `read_only=True` is not, because the same credentials can still write through another connection. Give a read-only workload a role or IAM permissions that only read. A query on a table the role cannot read raises `ProgrammingError`. To act as two roles, create two engines; they get separate clients, because the role is part of the connection settings.
+Every request of that engine or `Database` then runs as the role. IAM and database roles are the access control; `read_only=True` is not, because the same credentials can still write through another connection. Give a read-only workload a role or IAM permissions that only read. A query on a table the role cannot read raises `ProgrammingError`. A property graph has no privilege of its own: a graph query needs `SELECT` on the tables the graph uses. Reflection reads `INFORMATION_SCHEMA.PROPERTY_GRAPHS`, which lists a graph only for a role that holds `spanner_info_reader` (`GRANT ROLE spanner_info_reader TO ROLE analyst`); under any other role autogenerate takes an existing graph for a missing one and proposes to create it. To act as two roles, create two engines; they get separate clients, because the role is part of the connection settings.
 
 ## Run vector indexes and approximate searches { #run-vector-indexes-and-approximate-searches }
 

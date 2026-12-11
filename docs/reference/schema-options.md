@@ -77,6 +77,17 @@ A vector index follows these rules, and the dialect raises `CompileError` when o
 - An index without `spanner_vector=True` that sets one of the options above, other than `spanner_storing`, raises `CompileError`.
 - A nullable embedding gets `WHERE embedding IS NOT NULL`, which Spanner requires.
 
+## Property graph options { #property-graph-options }
+
+`PropertyGraph` takes two options, written as the `OPTIONS` of `CREATE PROPERTY GRAPH`:
+
+| Argument | Option | Default |
+|---|---|---|
+| `validate_element_key_uniqueness` | `validate_element_key_uniqueness` | Spanner's, true |
+| `allow_view_with_volatile_column` | `allow_view_with_volatile_column` | Spanner's, false |
+
+Cloud Spanner reports the graph options: reflection puts them in `options` of the reflected graph, `from_reflected()` sets the ones that differ from the default, and autogenerate compares them with the defaults filled in. The emulator reports none. `OPTIONS` of labels and properties are rendered only on the default label and on properties, which Cloud Spanner accepts and the emulator rejects. See [Graph schema](../tutorial/graph-schema.md).
+
 ## Reflection { #reflection }
 
 `MetaData.reflect()` and `Inspector.get_table_options()` return the three table options: `spanner_interleave_in`, `spanner_interleave_on_delete_cascade` (only when it is `True`) and `spanner_row_deletion_policy`. A policy comes back as `(column, days)`, and a policy in units other than days is left out.
