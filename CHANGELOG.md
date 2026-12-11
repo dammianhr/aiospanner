@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- A how-to recipe, Semantic search and RAG retrieval, with a tested script that stores text embeddings in a `Vector` column and retrieves the closest chunks of one tenant, and a reading path for Spanner Graph in the Learn section.
+- Search and social metadata for the documentation site: a description and a search-oriented title on the main pages, titles without the version, Open Graph and Twitter tags with a social card, schema.org data on the home page and a `robots.txt` that points to the sitemap.
+
+### Changed
+
+- The package description, the keywords, the project links and the README now name vector search and Spanner Graph, and the README shows badges and one example of each. The site description and `llms.txt` mention Spanner Graph.
+
 ## [0.3.0] - 2026-12-11
 
 Spanner Graph support: GQL queries, property graph schema objects, reflection and Alembic migrations, checked on the emulator and on a Cloud Spanner Enterprise instance.

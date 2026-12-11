@@ -1,3 +1,7 @@
+---
+description: "Find the Cloud Spanner error you see from Python and follow the link to its cause and what to do about it."
+---
+
 # Troubleshoot an error
 
 Find the error you see, then follow the link to the page that explains the cause and what to do. This page only points; each explanation lives in one place. For how the exception classes fit together, see [Errors](../advanced/errors.md).

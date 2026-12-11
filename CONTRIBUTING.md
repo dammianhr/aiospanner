@@ -97,6 +97,12 @@ Configure a trusted publisher once in TestPyPI and once in PyPI: project `aiospa
 
 The documentation site is published by `docs.yml`, which `publish.yml` calls after a release, so it documents the latest release and no other push changes it (`workflow_dispatch` on `main` publishes it again by hand). GitHub Pages serves one site per repository, so `develop` has no site of its own: the `Docs build` check of a pull request tells you that the docs build, and `uv run zensical serve` shows them. The site is built with [Zensical](https://zensical.org/), which reads `mkdocs.yml`; it runs no MkDocs hooks, so the Sphinx roles in docstrings are rewritten by the Griffe extension `docs_ext/sphinx_roles.py` and the version in the site name comes from the `DOCS_SITE_NAME` variable that `docs.yml` sets. The edit links of the site open the files on `develop` (`edit_uri` in `mkdocs.yml`), because pull requests target `develop`.
 
+Search and social metadata:
+
+- A page of the guides starts with front matter: `description`, one or two sentences that say what the page does for someone who searches for it (about 160 characters), and, when the page has a label in `nav`, a `title` that names the task in the words a user would search for, such as "Vector search on Cloud Spanner with Python". Without them the page repeats the description of the site and takes its H1 as the title.
+- `overrides/main.html` builds the `<title>` without the version, the Open Graph and Twitter tags, and the schema.org data of the home page. `docs/assets/brand/social-card.png` is the image of those tags; `docs_ext/social-card.html` is its source, and its first lines give the command that renders it again.
+- `docs/robots.txt` points crawlers to the sitemap.
+
 ## Git
 
 - Branches are named `<type>/<short-description>`, for example `fix/commit-retry`. Never push to `develop` or `main`; open a pull request against `develop` from your fork or from a branch.

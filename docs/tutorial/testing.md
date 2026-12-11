@@ -1,3 +1,8 @@
+---
+title: "Test Cloud Spanner code with the emulator and pytest"
+description: "Give every pytest test a fresh database on the Spanner emulator and run each test on both the native and the threaded backend."
+---
+
 # Test with the emulator
 
 This page sets up pytest so that every test gets a fresh, empty database on the Spanner emulator, and runs each test on both backends:

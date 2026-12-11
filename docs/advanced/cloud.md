@@ -1,3 +1,7 @@
+---
+description: "Move from the Spanner emulator to Cloud Spanner: the environment, the resource name, the credentials and the differences that show up on a real instance."
+---
+
 # Connect to Cloud Spanner
 
 Code that runs against the emulator runs against Cloud Spanner unchanged; what changes is configuration: the environment, the resource name and the credentials. This page walks through the move and the differences that show up on a real instance.

@@ -1,0 +1,58 @@
+{#-
+  Search and social metadata for every page.
+
+  - The <title> names the page and the product, without the version that the docs
+    workflow adds to site_name, so the title of a page does not change on a release.
+  - Open Graph and Twitter tags give a link in a chat or a feed a title, a
+    description and an image. The description is the page's own front matter
+    `description`, or the site's.
+  - The home page declares the package to search engines as schema.org data.
+-#}
+{% extends "base.html" %}
+
+{% set seo_title = (page.meta and page.meta.title) or (page.title | striptags) or "Page not found" %}
+{% set seo_description = (page.meta and page.meta.description) or config.site_description %}
+{% set seo_image = config.site_url ~ "assets/brand/social-card.png" %}
+{% set is_home = page.canonical_url == config.site_url %}
+
+{% block htmltitle %}
+  {% if is_home %}
+    <title>aiospanner: async Cloud Spanner for Python with SQLAlchemy, vector search and Spanner Graph</title>
+  {% else %}
+    <title>{{ seo_title }} - aiospanner</title>
+  {% endif %}
+{% endblock %}
+
+{% block extrahead %}
+  <meta property="og:type" content="{{ 'website' if is_home else 'article' }}">
+  <meta property="og:site_name" content="aiospanner">
+  <meta property="og:title" content="{{ ('aiospanner: async Cloud Spanner for Python' if is_home else seo_title) | e }}">
+  <meta property="og:description" content="{{ seo_description | e }}">
+  {% if page.canonical_url %}
+    <meta property="og:url" content="{{ page.canonical_url }}">
+  {% endif %}
+  <meta property="og:image" content="{{ seo_image }}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="aiospanner: async Cloud Spanner for Python">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ ('aiospanner: async Cloud Spanner for Python' if is_home else seo_title) | e }}">
+  <meta name="twitter:description" content="{{ seo_description | e }}">
+  <meta name="twitter:image" content="{{ seo_image }}">
+  {% if is_home %}
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareSourceCode",
+        "name": "aiospanner",
+        "description": "{{ config.site_description | e }}",
+        "url": "{{ config.site_url }}",
+        "codeRepository": "{{ config.repo_url }}",
+        "programmingLanguage": "Python",
+        "runtimePlatform": "Python 3.11 or later",
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "keywords": "Cloud Spanner, SQLAlchemy, asyncio, vector search, Spanner Graph, GQL, Alembic, FastAPI"
+      }
+    </script>
+  {% endif %}
+{% endblock %}

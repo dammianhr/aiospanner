@@ -1,3 +1,8 @@
+---
+title: "Vector indexes and ANN search on Cloud Spanner"
+description: "Create vector indexes with SQLAlchemy and run approximate nearest neighbor (ANN) searches on Cloud Spanner from async Python."
+---
+
 # Vector indexes
 
 This page creates two vector indexes on the songs from [Vector search](vector-search.md) and runs approximate nearest neighbors (ANN) searches through them:

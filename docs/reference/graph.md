@@ -1,3 +1,7 @@
+---
+description: "API reference for gql(), graph_table() and the PropertyGraph schema objects that query and declare a Spanner Graph."
+---
+
 # Graph queries and schema
 
 The functions that run Spanner Graph queries from SQLAlchemy, and the objects that declare a property graph. Learn them in [Graph queries](../tutorial/graph-queries.md) and [Graph schema](../tutorial/graph-schema.md).

@@ -1,3 +1,7 @@
+---
+description: "Load 30,000 rows with Cloud Spanner mutations, then change, count and delete them with partitioned DML from async Python."
+---
+
 # Bulk writes with the data API
 
 This page loads 30,000 song plays with mutations, changes and counts them, and deletes the old ones with <dfn title="a DELETE or UPDATE that Spanner splits into partitions and applies one by one, outside a single atomic transaction">partitioned DML</dfn>, all through `aiospanner.Database` and without SQLAlchemy:

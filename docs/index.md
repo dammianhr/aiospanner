@@ -1,3 +1,7 @@
+---
+description: "Async Cloud Spanner for Python: a SQLAlchemy 2.1 asyncio dialect, vector search (KNN, ANN), Spanner Graph queries with GQL, bulk writes and emulator fixtures."
+---
+
 # aiospanner
 
 <p class="lead"><strong>Unofficial async Cloud Spanner for Python: a SQLAlchemy 2.1 asyncio dialect, vector search and bulk writes, on the official client.</strong></p>

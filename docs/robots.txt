@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://dammianhr.github.io/aiospanner/sitemap.xml
