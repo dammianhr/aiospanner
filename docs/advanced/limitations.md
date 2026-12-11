@@ -54,7 +54,7 @@ Test against the emulator, but know what it cannot tell you:
 |---|---|---|
 | Conflicting read-write transactions | Aborts one of them at random: sometimes the one holding the lock, sometimes the one asking for it | Aborts by lock priority; a retry that names the aborted transaction gets a higher priority |
 | Two transactions that write the same row without reading it | Aborts one of them | Commits both, one after the other: blind writes do not conflict |
-| First read-write transaction after a schema change | Runs | Can abort with `Database schema probably changed during transaction`. The connection that applied the DDL retries its first read-write statement once, in a new transaction, and runs the DML of that transaction again once when its commit aborts, if it ran nothing that returns rows; other connections need `run_transaction` |
+| First read-write transaction after a schema change | Runs | Can abort with `Database schema probably changed during transaction`. The connection that applied the DDL retries its first read-write statement once, in a new transaction, and runs the DML of that transaction again once when its commit aborts, if it ran nothing that returns rows and each statement affects the same number of rows again; other connections need `run_transaction` |
 | Aborted batch DML statement | Reported as an RPC error | Reported in the response body |
 | Vector indexes and approximate searches | Accepted, and the query shape rules are enforced, but results say nothing about recall | Needs an Enterprise or Enterprise Plus edition instance |
 | `pct_leaves_to_search` | Rejected | Accepted by vector indexes that support it |

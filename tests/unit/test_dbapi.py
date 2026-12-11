@@ -192,9 +192,11 @@ class FakeTransaction:
         *,
         abort_on: str | None = None,
         rollback_error: Exception | None = None,
+        rows: int = 1,
     ) -> None:
         self.transaction_id = transaction_id
         self.abort_on = abort_on
+        self.rows = rows
         self.has_writes = False
 
         self.statements = 0
@@ -208,7 +210,7 @@ class FakeTransaction:
 
     async def execute_update(self, sql, params=None, param_types=None, *, request_tag=None) -> int:
         self._statement()
-        return 1
+        return self.rows
 
     async def execute_sql(
         self, sql, params=None, param_types=None, *, request_tag=None
@@ -218,7 +220,7 @@ class FakeTransaction:
 
     async def batch_update(self, statements) -> list[int]:
         self._statement()
-        return [1] * len(statements)
+        return [self.rows] * len(statements)
 
     async def commit(self) -> None:
         if self.abort_on == "commit":
@@ -731,3 +733,60 @@ class TestReplayAfterDdlCommit:
         with pytest.raises(TransactionAbortedError):
             await conn.commit()
         assert backend.retry_of == [None]
+
+    async def test_a_replay_that_affects_other_rows_does_not_commit(self) -> None:
+        first = FakeTransaction(b"first", abort_on="commit")
+        second = FakeTransaction(b"second", rows=0)
+        backend = DdlBackend(first, second)
+        conn = AsyncConnection(backend)
+        cursor = conn.cursor()
+        await cursor.execute(CREATE)
+        await cursor.execute(UPDATE)
+        assert cursor.rowcount == 1
+        with pytest.raises(TransactionAbortedError) as raised:
+            await conn.commit()
+        assert raised.value.transaction_id == b"first"  # the unit of work retries the aborted one
+        assert second.rolled_back
+        assert backend.retry_of == [None, b"first"]
+        assert not conn.in_transaction
+
+    async def test_any_statement_with_another_count_stops_the_replay(self) -> None:
+        backend = DdlBackend(
+            FakeTransaction(b"first", abort_on="commit"), second := FakeTransaction(b"second")
+        )
+        conn = AsyncConnection(backend)
+        cursor = conn.cursor()
+        await cursor.execute(CREATE)
+        await cursor.execute(UPDATE)
+        second.rows = 1
+        await cursor.execute(UPDATE)
+        second.rows = 2  # the replay runs the first statement with 2 rows: 1 was reported
+        with pytest.raises(TransactionAbortedError):
+            await conn.commit()
+        assert second.statements == 1  # it stopped at the first statement that differed
+
+    async def test_a_batch_with_another_total_does_not_commit(self) -> None:
+        backend = DdlBackend(
+            FakeTransaction(b"first", abort_on="commit"),
+            second := FakeTransaction(b"second", rows=0),
+        )
+        conn = AsyncConnection(backend)
+        cursor = conn.cursor()
+        await cursor.execute(CREATE)
+        await cursor.executemany("UPDATE t SET a = @a WHERE TRUE", [{"a": 1}, {"a": 2}])
+        assert cursor.rowcount == 2
+        with pytest.raises(TransactionAbortedError) as raised:
+            await conn.commit()
+        assert raised.value.transaction_id == b"first"
+        assert second.rolled_back
+
+    async def test_a_batch_with_the_same_total_commits(self) -> None:
+        backend = DdlBackend(
+            FakeTransaction(b"first", abort_on="commit"), FakeTransaction(b"second")
+        )
+        conn = AsyncConnection(backend)
+        cursor = conn.cursor()
+        await cursor.execute(CREATE)
+        await cursor.executemany("UPDATE t SET a = @a WHERE TRUE", [{"a": 1}, {"a": 2}])
+        await conn.commit()
+        assert backend.retry_of == [None, b"first"]
