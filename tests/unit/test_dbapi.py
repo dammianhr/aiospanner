@@ -623,3 +623,111 @@ class TestConnectionSettings:
         with pytest.raises(InterfaceError, match="closed"):
             conn.cursor()
         await conn.rollback()  # a no-op once closed
+
+
+class TestReplayAfterDdlCommit:
+    """Cloud Spanner can also abort the commit of the first transaction after a schema change."""
+
+    async def test_commit_abort_replays_the_dml_once(self) -> None:
+        first = FakeTransaction(b"first", abort_on="commit")
+        second = FakeTransaction(b"second")
+        backend = DdlBackend(first, second)
+        conn = AsyncConnection(backend)
+        cursor = conn.cursor()
+        await cursor.execute(CREATE)
+        await cursor.execute(UPDATE)
+        await cursor.execute(UPDATE)
+        await conn.commit()
+        assert backend.retry_of == [None, b"first"]
+        assert first.rolled_back
+        assert second.statements == 2
+        assert not conn.in_transaction
+
+    async def test_batch_dml_is_replayed(self) -> None:
+        backend = DdlBackend(
+            FakeTransaction(b"first", abort_on="commit"), second := FakeTransaction(b"second")
+        )
+        conn = AsyncConnection(backend)
+        cursor = conn.cursor()
+        await cursor.execute(CREATE)
+        await cursor.executemany("UPDATE t SET a = @a WHERE TRUE", [{"a": 1}, {"a": 2}])
+        await conn.commit()
+        assert second.statements == 1
+
+    async def test_second_commit_abort_reaches_the_caller(self) -> None:
+        backend = DdlBackend(
+            FakeTransaction(b"first", abort_on="commit"),
+            FakeTransaction(b"second", abort_on="commit"),
+        )
+        conn = AsyncConnection(backend)
+        cursor = conn.cursor()
+        await cursor.execute(CREATE)
+        await cursor.execute(UPDATE)
+        with pytest.raises(TransactionAbortedError) as raised:
+            await conn.commit()
+        assert raised.value.transaction_id == b"second"
+        assert backend.retry_of == [None, b"first"]
+        assert not conn.in_transaction
+
+    async def test_abort_without_ddl_is_not_replayed(self) -> None:
+        backend = DdlBackend(FakeTransaction(b"first", abort_on="commit"))
+        conn = AsyncConnection(backend)
+        await conn.cursor().execute(UPDATE)
+        with pytest.raises(TransactionAbortedError):
+            await conn.commit()
+        assert backend.retry_of == [None]
+
+    @pytest.mark.parametrize(
+        "read",
+        ["SELECT a FROM t", "UPDATE t SET a = 1 WHERE TRUE THEN RETURN a"],
+        ids=["query", "dml-returning"],
+    )
+    async def test_a_statement_that_returns_rows_disables_the_replay(self, read: str) -> None:
+        backend = DdlBackend(FakeTransaction(b"first", abort_on="commit"))
+        conn = AsyncConnection(backend)
+        cursor = conn.cursor()
+        await cursor.execute(CREATE)
+        await cursor.execute(UPDATE)
+        await cursor.execute(read)
+        with pytest.raises(TransactionAbortedError):
+            await conn.commit()
+        assert backend.retry_of == [None]
+
+    async def test_only_the_first_transaction_after_ddl_is_replayed(self) -> None:
+        backend = DdlBackend(
+            FakeTransaction(b"first"), FakeTransaction(b"second", abort_on="commit")
+        )
+        conn = AsyncConnection(backend)
+        cursor = conn.cursor()
+        await cursor.execute(CREATE)
+        await cursor.execute(UPDATE)
+        await conn.commit()
+        await cursor.execute(UPDATE)
+        with pytest.raises(TransactionAbortedError):
+            await conn.commit()
+        assert backend.retry_of == [None, None]
+
+    async def test_a_rollback_forgets_the_statements(self) -> None:
+        backend = DdlBackend(
+            FakeTransaction(b"first"), FakeTransaction(b"second", abort_on="commit")
+        )
+        conn = AsyncConnection(backend)
+        cursor = conn.cursor()
+        await cursor.execute(CREATE)
+        await cursor.execute(UPDATE)
+        await conn.rollback()
+        await cursor.execute(UPDATE)
+        with pytest.raises(TransactionAbortedError):
+            await conn.commit()
+        assert backend.retry_of == [None, None]
+
+    async def test_replay_commit_can_be_turned_off(self) -> None:
+        backend = DdlBackend(FakeTransaction(b"first", abort_on="commit"))
+        conn = AsyncConnection(backend)
+        conn.replay_commit = False
+        cursor = conn.cursor()
+        await cursor.execute(CREATE)
+        await cursor.execute(UPDATE)
+        with pytest.raises(TransactionAbortedError):
+            await conn.commit()
+        assert backend.retry_of == [None]

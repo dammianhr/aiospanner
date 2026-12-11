@@ -119,7 +119,7 @@ op.drop_index("albums_by_title", table_name="albums", if_exists=True)
 op.create_index("albums_by_title", "albums", ["title"], if_not_exists=True)
 ```
 
-Spanner applies a schema change as a long-running operation, and Cloud Spanner can abort the first transaction after one. The DB-API retries that transaction once.
+Spanner applies a schema change as a long-running operation, and Cloud Spanner can abort the first transaction after one. The DB-API retries that transaction once, whether the abort comes at a statement or at the commit of a migration that ran only DML.
 
 ## The version table { #the-version-table }
 
