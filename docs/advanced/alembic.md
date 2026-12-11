@@ -164,7 +164,7 @@ op.drop_property_graph("FinGraph", if_exists=True)
 
 Spanner has no `ALTER PROPERTY GRAPH`: a change is `CREATE OR REPLACE`, which `or_replace=True` writes. `if_not_exists` and `or_replace` cannot be combined. On a PostgreSQL-dialect database both operations raise `CommandError`.
 
-**Autogenerate** compares the `PropertyGraph` objects of `target_metadata` (a list of `MetaData` works too) with `INFORMATION_SCHEMA.PROPERTY_GRAPHS`. Both sides are reduced to what Spanner reports before they are compared: `ALL COLUMNS` is expanded, a missing key is the primary key, a missing label is the element's default label, and elements are matched by kind, table and labels, in no particular order. The aliases and the graph options are not reported, so they cannot differ.
+**Autogenerate** compares the `PropertyGraph` objects of `target_metadata` (a list of `MetaData` works too) with `INFORMATION_SCHEMA.PROPERTY_GRAPHS`. Both sides are reduced to what Spanner reports before they are compared: `ALL COLUMNS` is expanded, a missing key is the primary key, a missing label is the element's default label, and elements are matched by kind, table and labels, in no particular order. Aliases are not compared. The graph options (`validate_element_key_uniqueness`, `allow_view_with_volatile_column`), the description and synonyms of a default label and the description of a property are compared when the database reports them, as Cloud Spanner does; the emulator reports none, so it cannot show a difference.
 
 | The graph is | Autogenerate writes |
 |---|---|
@@ -197,7 +197,7 @@ A derived property is written as `sa.literal_column()` with the SQL Spanner repo
 
 - Only the default schema and GoogleSQL databases.
 - `PROPERTY_GRAPHS` is filtered by the database role: under a role that cannot see a graph, autogenerate proposes to create it and `CREATE` fails because it exists. Run autogenerate with a role that can read the schema.
-- Reflection and autogenerate of graphs read the emulator's description of a graph. Cloud Spanner's may differ in details, such as how an expression is written, until a run on Cloud confirms it, so a proposed `or_replace` that changes nothing is possible. Check the generated migration.
+- A Cloud Spanner run confirmed reflection and autogenerate for the forms of the contract tests. A graph that uses other forms may differ in how an expression is written, so a proposed `or_replace` that changes nothing is possible. Check the generated migration.
 
 ## Related { #related }
 

@@ -28,7 +28,7 @@ Graphs after drop_all: []
 ## Declare the graph { #declare-the-graph }
 
 ```python title="docs_src/tutorial/graph_schema.py"
---8<-- "tutorial/graph_schema.py:54:82"
+--8<-- "tutorial/graph_schema.py:53:81"
 ```
 
 - **`NodeTable(table)`** and **`EdgeTable(table, source=, destination=)`** take a `Table` or a table name. A `str` is always a name, never SQL.
@@ -79,7 +79,7 @@ Spanner describes each graph as one JSON document in `INFORMATION_SCHEMA.PROPERT
 | `get_property_graph(name)` | One `ReflectedPropertyGraph`, or `NoSuchPropertyGraphError` (a `NoSuchTableError`). |
 | `get_property_graphs()` | Every graph, sorted by name. |
 
-A PostgreSQL-dialect database has no graphs: the methods return nothing and send no query. Only the default schema is reflected.
+A PostgreSQL-dialect database has no graphs: the methods return nothing and send no query, and `get_property_graph()` raises `NoSuchPropertyGraphError`. Only the default schema is reflected.
 
 What is in a reflected graph, and what is not:
 
@@ -88,7 +88,7 @@ What is in a reflected graph, and what is not:
 - **Expanded `ALL COLUMNS`.** Every label lists its properties by name, and every property its SQL expression, as Spanner stores it.
 - **Options.** Cloud Spanner puts the graph options (`validate_element_key_uniqueness`..., with the defaults filled in) and the label and property options in the document; the emulator does not. A reflected label has `options` (`description`, `synonyms`) and a reflected property has `options` (`description`) when the database reports them; values that are a string or an array of strings are decoded, any other form stays as the text Spanner reported. The graph options come back as a dict in `options` of the reflected graph (`validate_element_key_uniqueness`, `allow_view_with_volatile_column`, `preserve_dynamic_case`), `from_reflected()` sets the two that `PropertyGraph` takes when they are not Spanner's default, and autogenerate compares them with the defaults filled in on both sides. A database that reports none, as the emulator does, is compared as equal.
 
-`PropertyGraph.from_reflected(reflected, metadata=None, name=None)` rebuilds a definition, for a `CREATE` that recreates the graph. The rebuilt graph means the same thing, but is written differently: every element has explicit labels and property lists, derived expressions are Spanner's own text, and an alias is the reported `name` when it differs from the table, and otherwise it is recovered from the edges' references and the labels. When two references cannot be matched to node tables with certainty it raises `ArgumentError` instead of guessing which node an edge ends at. Tables the `metadata` holds are used, and the others are named.
+`PropertyGraph.from_reflected(reflected, metadata=None, *, name=None)` rebuilds a definition, for a `CREATE` that recreates the graph. The rebuilt graph means the same thing, but is written differently: every element has explicit labels and property lists, derived expressions are Spanner's own text, and an alias is the reported `name` when it differs from the table, and otherwise it is recovered from the edges' references and the labels. When two references cannot be matched to node tables with certainty it raises `ArgumentError` instead of guessing which node an edge ends at. Tables the `metadata` holds are used, and the others are named.
 
 ## Copy a graph to another `MetaData` { #copy-a-graph-to-another-metadata }
 
@@ -104,6 +104,6 @@ graph.to_metadata(target)
 
 ## Limits { #limits }
 
-- Only GoogleSQL databases and the default schema. On a PostgreSQL-dialect database, compiling a graph statement raises `CompileError`, and so does `create_all()` for a `MetaData` that has graphs. Other dialects, SQLite in your unit tests for example, skip the graphs silently.
+- Only GoogleSQL databases and the default schema. On a PostgreSQL-dialect database, compiling a graph statement raises `CompileError`, and so does `create_all()` for a `MetaData` that has graphs; `drop_all()` skips them, because no graph can exist there. Other dialects, SQLite in your unit tests for example, skip the graphs silently.
 - `OPTIONS (description = ..., synonyms = ...)` goes on the default label and on properties only, because Cloud Spanner accepts it after `DEFAULT LABEL` and on a property, but not after `LABEL name`. The emulator rejects every form, so a graph with options cannot be created there. A label created with `LABEL name` has no options, and one reported with options is rebuilt as a plain label.
 - Migrations are covered in [Migrations with Alembic](../advanced/alembic.md#property-graphs).

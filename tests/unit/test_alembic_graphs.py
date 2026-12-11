@@ -37,10 +37,13 @@ from aiospanner.alembic.graphs import (
 from aiospanner.alembic.ops import CreatePropertyGraphOp, DropPropertyGraphOp, IrreversibleOp
 from aiospanner.sqlalchemy import (
     CreatePropertyGraph,
+    DefaultLabel,
+    Described,
     EdgeTable,
     GraphLabel,
     NodeReference,
     NodeTable,
+    NoProperties,
     Properties,
     PropertyGraph,
     SpannerDialect,
@@ -437,6 +440,57 @@ def test_a_rendered_create_is_the_graph_again(name: str) -> None:
     assert ddl(again) == ddl(graph)
 
 
+def described_graph() -> PropertyGraph:
+    """Options on the default label and on properties, columns and derived ones."""
+    people = sa.Table(
+        "People", sa.MetaData(), sa.Column("id", sa.BigInteger), sa.Column("n", sa.String)
+    )
+    properties = Properties(
+        Described("id", "the id"),
+        "n",
+        shout=Described(sa.literal_column("upper(n)"), "shouted"),
+        **{
+            "my prop": Described(sa.literal_column("lower(n)"), "it's odd"),
+            "class": sa.literal_column("n"),
+        },
+    )
+    return PropertyGraph(
+        "g_described",
+        people.metadata,
+        [
+            NodeTable(
+                people,
+                key=["id"],
+                labels=[DefaultLabel(properties, description="People", synonyms=["humans", "o'k"])],
+            )
+        ],
+    )
+
+
+def test_a_rendered_create_keeps_the_options() -> None:
+    """A migration records the descriptions and synonyms, not only the signature."""
+    graph = described_graph()
+    text, imports = render(CreatePropertyGraphOp(graph))
+    assert "DefaultLabel(" in text
+    assert "Described('id', 'the id')" in text
+    assert "description='People'" in text
+    assert "synonyms=['humans', \"o'k\"]" in text
+    again = run_rendered(text, imports)
+    assert ddl(again) == ddl(graph)
+
+
+def test_a_rendered_default_label_without_properties_keeps_its_options() -> None:
+    people = sa.Table("People", sa.MetaData(), sa.Column("id", sa.BigInteger))
+    graph = PropertyGraph(
+        "g_nop",
+        people.metadata,
+        [NodeTable(people, key=["id"], labels=[DefaultLabel(NoProperties(), description="d")])],
+    )
+    text, imports = render(CreatePropertyGraphOp(graph))
+    assert "DefaultLabel(NoProperties(), description='d')" in text
+    assert ddl(run_rendered(text, imports)) == ddl(graph)
+
+
 def test_a_rendered_replace_says_so() -> None:
     graph = explicit_graph(models()["g_min"])
     text, _ = render(CreatePropertyGraphOp(graph, or_replace=True, previous=graph))
@@ -569,20 +623,24 @@ def test_a_guard_still_refuses_what_a_cached_graph_uses() -> None:
 )
 def test_a_statement_that_names_a_graph_makes_the_next_guard_read_again(statement: str) -> None:
     from aiospanner.alembic import SpannerImpl
+    from aiospanner.alembic.impl import _IMPLS_KEY, _forget_graphs_after_ddl
 
     impl = SpannerImpl.__new__(SpannerImpl)
     impl._graphs_found = [reflect("g_min")]
+    connection = SimpleNamespace(info={_IMPLS_KEY: {impl}})
     # The connection of the migration reports every statement, whoever sent it.
-    impl._forget_graphs_after_ddl(None, None, statement, None, None, False)
+    _forget_graphs_after_ddl(connection, None, statement, None, None, False)
     assert impl._graphs_found is None
 
 
 def test_another_statement_leaves_the_cache_alone() -> None:
     from aiospanner.alembic import SpannerImpl
+    from aiospanner.alembic.impl import _IMPLS_KEY, _forget_graphs_after_ddl
 
     impl = SpannerImpl.__new__(SpannerImpl)
     impl._graphs_found = [reflect("g_min")]
-    impl._forget_graphs_after_ddl(None, None, "UPDATE t SET a = 1", None, None, False)
+    connection = SimpleNamespace(info={_IMPLS_KEY: {impl}})
+    _forget_graphs_after_ddl(connection, None, "UPDATE t SET a = 1", None, None, False)
     assert impl._graphs_found is not None
 
 
@@ -597,3 +655,69 @@ def test_the_connection_of_a_migration_reports_its_statements_to_the_impl() -> N
         assert impl._graphs_found is not None
         connection.exec_driver_sql("SELECT 'PROPERTY GRAPH'")
         assert impl._graphs_found is None
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("age", True),
+        ("my prop", False),
+        ("class", False),
+        ("1a", False),
+        ("__debug__", False),
+        ("\ufb01x", False),  # NFKC turns it into "fix"
+        ("caf\u00e9", True),
+    ],
+)
+def test_a_property_name_is_a_keyword_argument_only_if_python_reads_it_back(
+    name: str, expected: bool
+) -> None:
+    from aiospanner.alembic.graphs import python_name
+
+    assert python_name(name) is expected
+    if not expected:
+        text, imports = render(
+            CreatePropertyGraphOp(
+                PropertyGraph(
+                    "g",
+                    sa.MetaData(),
+                    [
+                        NodeTable(
+                            "T",
+                            key=["id"],
+                            labels=[GraphLabel("L", Properties(**{name: sa.literal_column("1")}))],
+                        )
+                    ],
+                )
+            )
+        )
+        again = run_rendered(text, imports)
+        assert again.node_tables[0].labels[0].properties.expressions[0][0] == name  # type: ignore[union-attr]
+
+
+def test_the_table_of_a_graph_is_found_in_another_case() -> None:
+    metadata = sa.MetaData()
+    people = sa.Table("People", metadata, sa.Column("id", sa.BigInteger, primary_key=True))
+    graph = PropertyGraph("g", metadata, [NodeTable("people")])
+    assert declared_signature(graph) is not None
+    assert people.name == "People"
+
+
+def test_many_contexts_on_one_connection_share_one_listener() -> None:
+    """Each context used to add a listener that ran on every statement and was never removed."""
+    from sqlalchemy import event
+
+    from aiospanner.alembic import SpannerImpl
+    from aiospanner.alembic.impl import _forget_graphs_after_ddl
+
+    engine = sa.create_engine("sqlite://")
+    with engine.connect() as connection:
+        impls = [
+            SpannerImpl(SpannerDialect(), connection, False, False, None, {}) for _ in range(5)
+        ]
+        assert event.contains(connection, "before_cursor_execute", _forget_graphs_after_ddl)
+        for impl in impls:
+            impl._graphs_found = [reflect("g_min")]
+        connection.exec_driver_sql("SELECT 'DROP PROPERTY GRAPH g'")
+        assert all(impl._graphs_found is None for impl in impls)
+        assert len(connection.dispatch.before_cursor_execute) == 1

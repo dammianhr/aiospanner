@@ -305,3 +305,9 @@ def test_graph_table_refuses_a_body_that_is_not_text() -> None:
 def test_quote_identifier_refuses_an_empty_name() -> None:
     with pytest.raises(ValueError, match="must not be empty"):
         quote_identifier("")
+
+
+@pytest.mark.parametrize("graph", ["", None])
+def test_graph_table_refuses_an_empty_graph_name(graph) -> None:
+    with pytest.raises((ValueError, exc.ArgumentError)):
+        graph_table(graph, "MATCH (n) RETURN 1 AS x", column("x", BigInteger))

@@ -1,7 +1,7 @@
 """Comparing the property graphs of the metadata with the database's, for Alembic.
 
 Spanner reports a graph in a different shape than it is declared: ``ALL COLUMNS`` is
-expanded, a default key is the primary key, an alias is gone (ADR-0006). Both sides
+expanded, a default key is the primary key, an alias is not compared (ADR-0006). Both sides
 are therefore reduced to one *signature*: for every element its table, key, labels,
 properties with their expressions, dynamic columns and the nodes an edge connects,
 in a stable order and with the case of names ignored. Two graphs with the same
@@ -20,6 +20,7 @@ from __future__ import annotations
 import dataclasses
 import keyword
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
@@ -39,6 +40,7 @@ from aiospanner.sqlalchemy.property_graph import (
     NoProperties,
     Properties,
     PropertyGraph,
+    find_table,
 )
 
 __all__ = [
@@ -75,8 +77,8 @@ class ElementSignature:
     """One node or edge table, in the form Spanner reports.
 
     ``labels`` are ``(label, ((property, expression), ...))`` pairs; the properties of a
-    label are those of this element. ``name`` is the element name (its alias or table);
-    Spanner does not report it, so it is meaningful only for a declared graph.
+    label are those of this element. ``name`` is the element name (its alias or table).
+    It is not compared: the emulator reports the table and Cloud Spanner the alias.
     """
 
     kind: str
@@ -395,7 +397,7 @@ def _declared_options(element: NodeTable | EdgeTable) -> tuple[_Options, _Option
 def _table(graph: PropertyGraph, element: NodeTable | EdgeTable) -> Table:
     table = element.table
     if table is None:
-        table = graph.metadata.tables.get(element.table_name)
+        table = find_table(graph.metadata, element.table_name)
     if table is None:
         raise GraphSignatureError(
             f"the property graph {graph.name!r} reads the table {element.table_name!r}, "
@@ -640,5 +642,20 @@ def uses_of(
 
 
 def python_name(name: str) -> bool:
-    """Whether ``name`` can be a keyword argument in rendered code."""
-    return name.isidentifier() and not keyword.iskeyword(name)
+    """Whether ``name`` can be a keyword argument in rendered code.
+
+    Python reads names in NFKC form, so ``"ﬁx"`` would become the keyword ``fix``, and
+    ``__debug__`` cannot be assigned or passed by name.
+
+    Args:
+        name: A property name.
+
+    Returns:
+        ``True`` when ``name`` is written as it is in ``Properties(name=...)``.
+    """
+    return (
+        name.isidentifier()
+        and not keyword.iskeyword(name)
+        and name != "__debug__"
+        and name == unicodedata.normalize("NFKC", name)
+    )

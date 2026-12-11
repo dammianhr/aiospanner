@@ -60,7 +60,7 @@ async with engine.connect() as conn:
 
 Connection options are reset when the connection returns to the pool, so they never leak into the next checkout.
 
-[Configuration and execution options](../reference/configuration.md#execution-options) lists every option with its values: `isolation_level`, `read_only`, `staleness`, `request_priority`, `transaction_tag`, `retry_of` and `autocommit_dml_mode` on a connection, and `request_tag` and `single_use_read` on a statement.
+[Configuration and execution options](../reference/configuration.md#execution-options) lists every option with its values: `isolation_level`, `read_only`, `staleness`, `request_priority`, `transaction_tag`, `retry_of`, `replay_commit` and `autocommit_dml_mode` on a connection, and `request_tag` and `single_use_read` on a statement.
 
 Set statement options on the statement:
 
