@@ -498,6 +498,26 @@ async def test_the_guards_read_again_after_the_migration_changes_the_graphs(
     assert await reflected(engine) == {}
 
 
+async def test_the_guards_see_a_graph_created_through_the_connection(
+    project: tuple[Project, AsyncEngine],
+) -> None:
+    """DDL sent with ``op.get_bind()`` does not pass through the operations, but it counts."""
+    proj, engine = project
+    metadata, _, _ = person_and_account()
+    await create_all(engine, metadata)
+    proj.revision(
+        "0001",
+        None,
+        'op.drop_column("Account", "blocked")\n'  # reads the graphs: there are none yet
+        'op.get_bind().exec_driver_sql("CREATE PROPERTY GRAPH g NODE TABLES (Person)")\n'
+        'op.drop_column("Person", "name")',  # the graph uses every column of Person
+    )
+    with pytest.raises(CommandError, match=r"cannot drop Person\.name") as error:
+        await proj.upgrade()
+    assert "'g'" in str(error.value)
+    assert set(await reflected(engine)) == {"g"}
+
+
 async def test_a_graph_that_cannot_be_rebuilt_still_gets_its_upgrade(
     project: tuple[Project, AsyncEngine],
 ) -> None:

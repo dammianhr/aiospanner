@@ -561,29 +561,20 @@ def test_a_guard_still_refuses_what_a_cached_graph_uses() -> None:
 @pytest.mark.parametrize(
     "statement",
     [
-        lambda: CreatePropertyGraph(explicit_graph(models()["g_min"])),
-        lambda: __import__(
-            "aiospanner.sqlalchemy", fromlist=["DropPropertyGraph"]
-        ).DropPropertyGraph("g"),
-        lambda: sa.text("drop property graph g"),
-        lambda: "CREATE OR REPLACE PROPERTY GRAPH g NODE TABLES (T)",
+        ddl(explicit_graph(models()["g_min"])),
+        "DROP PROPERTY GRAPH g",
+        "drop property graph g",
+        "CREATE OR REPLACE PROPERTY GRAPH g NODE TABLES (T)",
     ],
 )
-def test_a_statement_that_names_a_graph_makes_the_next_guard_read_again(statement: Any) -> None:
+def test_a_statement_that_names_a_graph_makes_the_next_guard_read_again(statement: str) -> None:
     from aiospanner.alembic import SpannerImpl
 
     impl = SpannerImpl.__new__(SpannerImpl)
     impl._graphs_found = [reflect("g_min")]
-    ran: list[Any] = []
-    # DefaultImpl.execute would run the statement: only what happens before it matters here.
-    original = SpannerImpl.__mro__[1].execute
-    SpannerImpl.__mro__[1].execute = lambda self, sql, execution_options=None: ran.append(sql)  # type: ignore[method-assign]
-    try:
-        impl.execute(statement())
-    finally:
-        SpannerImpl.__mro__[1].execute = original  # type: ignore[method-assign]
+    # The connection of the migration reports every statement, whoever sent it.
+    impl._forget_graphs_after_ddl(None, None, statement, None, None, False)
     assert impl._graphs_found is None
-    assert len(ran) == 1
 
 
 def test_another_statement_leaves_the_cache_alone() -> None:
@@ -591,10 +582,18 @@ def test_another_statement_leaves_the_cache_alone() -> None:
 
     impl = SpannerImpl.__new__(SpannerImpl)
     impl._graphs_found = [reflect("g_min")]
-    original = SpannerImpl.__mro__[1].execute
-    SpannerImpl.__mro__[1].execute = lambda self, sql, execution_options=None: None  # type: ignore[method-assign]
-    try:
-        impl.execute(sa.text("UPDATE t SET a = 1"))
-    finally:
-        SpannerImpl.__mro__[1].execute = original  # type: ignore[method-assign]
+    impl._forget_graphs_after_ddl(None, None, "UPDATE t SET a = 1", None, None, False)
     assert impl._graphs_found is not None
+
+
+def test_the_connection_of_a_migration_reports_its_statements_to_the_impl() -> None:
+    from aiospanner.alembic import SpannerImpl
+
+    engine = sa.create_engine("sqlite://")
+    with engine.connect() as connection:
+        impl = SpannerImpl(SpannerDialect(), connection, False, False, None, {})
+        impl._graphs_found = [reflect("g_min")]
+        connection.exec_driver_sql("SELECT 1")
+        assert impl._graphs_found is not None
+        connection.exec_driver_sql("SELECT 'PROPERTY GRAPH'")
+        assert impl._graphs_found is None

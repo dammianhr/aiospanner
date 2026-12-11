@@ -35,6 +35,8 @@ def graph(
     description: str | None = "People",
     synonyms: tuple[str, ...] = ("human", "user"),
     name_description: str | None = "The full name",
+    shout_description: str | None = "Shouted",
+    **options: bool,
 ) -> PropertyGraph:
     metadata = sa.MetaData()
     person = declare(metadata)["Person"]
@@ -50,7 +52,11 @@ def graph(
                     DefaultLabel(
                         Properties(
                             name,
-                            shout=Described(func.concat(person.c.name, "!"), "Shouted"),
+                            shout=(
+                                Described(func.concat(person.c.name, "!"), shout_description)
+                                if shout_description
+                                else func.concat(person.c.name, "!")
+                            ),
                         ),
                         description=description,
                         synonyms=synonyms,
@@ -58,6 +64,7 @@ def graph(
                 ],
             )
         ],
+        **options,
     )
 
 
@@ -323,3 +330,90 @@ def _with_tables() -> sa.MetaData:
     metadata = sa.MetaData()
     declare(metadata)
     return metadata
+
+
+# --- the graph options ----------------------------------------------------------------------
+
+GRAPH_OPTIONS = [
+    {"name": "validate_element_key_uniqueness", "type": "BOOL", "value": "TRUE"},
+    {"name": "allow_view_with_volatile_column", "type": "BOOL", "value": "FALSE"},
+    {"name": "preserve_dynamic_case", "type": "BOOL", "value": "FALSE"},
+]
+
+
+def plain(**options: bool) -> PropertyGraph:
+    """``graph()`` with no description or synonyms, as the documents below report it."""
+    return graph(None, (), None, None, **options)
+
+
+def with_graph_options(options: list[dict[str, str]]) -> dict[str, Any]:
+    document = metadata_document()
+    document["options"] = options
+    return document
+
+
+def test_the_graph_options_of_cloud_spanner_are_decoded() -> None:
+    reflected = parse_property_graph("g", with_graph_options(GRAPH_OPTIONS))
+    assert reflected["options"] == {
+        "allow_view_with_volatile_column": False,
+        "preserve_dynamic_case": False,
+        "validate_element_key_uniqueness": True,
+    }
+    assert "options" not in parse_property_graph("g", metadata_document())
+
+
+def test_a_graph_that_sets_nothing_matches_the_defaults_cloud_spanner_fills_in() -> None:
+    reflected = parse_property_graph("g", with_graph_options(GRAPH_OPTIONS))
+    assert declared_signature(plain()).options == (
+        ("validate_element_key_uniqueness", True),
+        ("allow_view_with_volatile_column", False),
+    )
+    assert declared_signature(plain()) == reflected_signature(reflected)
+    assert declared_signature(plain(validate_element_key_uniqueness=True)) == reflected_signature(
+        reflected
+    )
+
+
+def test_a_changed_graph_option_is_a_difference() -> None:
+    reported = parse_property_graph("g", with_graph_options(GRAPH_OPTIONS))
+    assert declared_signature(plain(validate_element_key_uniqueness=False)) != reflected_signature(
+        reported
+    )
+    assert declared_signature(plain(allow_view_with_volatile_column=True)) != reflected_signature(
+        reported
+    )
+    off = [{**GRAPH_OPTIONS[0], "value": "FALSE"}, *GRAPH_OPTIONS[1:]]
+    assert declared_signature(plain(validate_element_key_uniqueness=False)) == reflected_signature(
+        parse_property_graph("g", with_graph_options(off))
+    )
+    assert declared_signature(plain()) != reflected_signature(
+        parse_property_graph("g", with_graph_options(off))
+    )
+
+
+def test_a_database_that_reports_no_graph_options_matches_any_declaration() -> None:
+    # The emulator reports none: comparing them would be a difference no migration removes.
+    reflected = reflected_signature(parse_property_graph("g", metadata_document()))
+    assert reflected.options is None
+    assert declared_signature(plain(validate_element_key_uniqueness=False)) == reflected
+    assert reflected == declared_signature(plain(allow_view_with_volatile_column=True))
+
+
+def test_a_graph_rebuilt_from_reflection_keeps_the_options_that_are_not_the_default() -> None:
+    off = [{**GRAPH_OPTIONS[0], "value": "FALSE"}, {**GRAPH_OPTIONS[1], "value": "TRUE"}]
+    rebuilt = PropertyGraph.from_reflected(
+        parse_property_graph("g", with_graph_options(off)), sa.MetaData()
+    )
+    assert rebuilt.validate_element_key_uniqueness is False
+    assert rebuilt.allow_view_with_volatile_column is True
+    assert (
+        "OPTIONS (validate_element_key_uniqueness = false, allow_view_with_volatile_column = true)"
+        in ddl(rebuilt)
+    )
+    defaults = PropertyGraph.from_reflected(
+        parse_property_graph("g", with_graph_options(GRAPH_OPTIONS)), sa.MetaData()
+    )
+    assert defaults.validate_element_key_uniqueness is None
+    assert defaults.allow_view_with_volatile_column is None
+    assert not ddl(defaults).endswith(")))")
+    assert "validate_element_key_uniqueness" not in ddl(defaults)
