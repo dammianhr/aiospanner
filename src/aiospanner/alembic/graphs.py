@@ -264,9 +264,14 @@ def declared_signature(graph: PropertyGraph) -> GraphSignature:
         for element in graph.elements
     }
 
+    # Spanner does not tell node names apart by case, and neither does PropertyGraph: a
+    # reference spelled "person" reaches the node "Person".
+    names = {element.name.lower(): element.name for element in graph.elements}
+
     def reference(value: NodeReference) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
-        node_columns = value.node_columns if value.node_columns is not None else keys[value.node]
-        return value.node, value.edge_columns, tuple(node_columns)
+        node = names[value.node.lower()]
+        node_columns = value.node_columns if value.node_columns is not None else keys[node]
+        return node, value.edge_columns, tuple(node_columns)
 
     elements = []
     for element in graph.elements:

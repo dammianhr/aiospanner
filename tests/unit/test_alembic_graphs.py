@@ -143,6 +143,30 @@ def test_a_node_reference_without_node_columns_gets_the_key_of_the_node() -> Non
     assert "DESTINATION KEY (account_id) REFERENCES Account (id)" in text
 
 
+def test_a_reference_spelled_in_another_case_reaches_its_node() -> None:
+    def graph(person: str, account: str) -> PropertyGraph:
+        metadata = sa.MetaData()
+        tables = declare(metadata)
+        return PropertyGraph(
+            "g",
+            metadata,
+            [NodeTable(tables["Person"]), NodeTable(tables["Account"])],
+            [
+                EdgeTable(
+                    tables["PersonOwnAccount"],
+                    source=NodeReference(person, ["id"]),
+                    destination=NodeReference(account, ["account_id"]),
+                )
+            ],
+        )
+
+    lowered = graph("person", "ACCOUNT")
+    assert declared_signature(lowered) == declared_signature(graph("Person", "Account"))
+    text = ddl(explicit_graph(lowered))
+    assert "SOURCE KEY (id) REFERENCES Person (id)" in text
+    assert "DESTINATION KEY (account_id) REFERENCES Account (id)" in text
+
+
 def test_the_signature_ignores_case_spelling_and_order() -> None:
     metadata = sa.MetaData()
     tables = declare(metadata)
