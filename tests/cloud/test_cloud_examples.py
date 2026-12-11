@@ -135,7 +135,10 @@ async def test_alembic_example_on_cloud_spanner(
     url = _url(path, backend, dialect)
     cfg = Config(str(alembic_example / "alembic.ini"))
     cfg.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
-    engine = create_async_engine(url)
+    # Cloud Spanner can abort the first read-write transaction on a connection that did not
+    # apply the schema change. Autocommit runs the INSERT in a retried transaction and the
+    # reads as single-use reads, which a schema change cannot abort.
+    engine = create_async_engine(url, isolation_level="AUTOCOMMIT")
     try:
         await asyncio.to_thread(command.upgrade, cfg, "0001")
         async with engine.begin() as connection:

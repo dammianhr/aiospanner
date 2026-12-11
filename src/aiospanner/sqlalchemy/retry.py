@@ -116,13 +116,12 @@ async def run_transaction(
         try:
             if isinstance(target, AsyncEngine):
                 async with target.connect() as connection:
-                    if retry_of is not None:
-                        await connection.execution_options(retry_of=retry_of)
+                    # This loop counts the attempts: the connection must not replay a commit.
+                    await connection.execution_options(replay_commit=False, retry_of=retry_of)
                     async with connection.begin():
                         return await fn(connection)
             async with target() as session, session.begin():
-                if retry_of is not None:
-                    await _link_retry(session, retry_of)
+                await _link_retry(session, retry_of)
                 return await fn(session)
         except Exception as error:
             aborted = is_aborted(error)
@@ -139,12 +138,14 @@ async def run_transaction(
             retry_of = aborted.transaction_id
 
 
-async def _link_retry(session: AsyncSession, retry_of: bytes) -> None:
+async def _link_retry(session: AsyncSession, retry_of: bytes | None) -> None:
     """Make the transaction the session is about to start a retry of ``retry_of``.
+
+    It also turns off the replay of an aborted commit, which this loop does itself.
 
     The option has to be on the connection before its transaction begins, so
     this takes the session's connection first. A session that routes to several
     engines has no single connection to take, and its retry stays unlinked.
     """
     with contextlib.suppress(exc.UnboundExecutionError):
-        await session.connection(execution_options={"retry_of": retry_of})
+        await session.connection(execution_options={"retry_of": retry_of, "replay_commit": False})

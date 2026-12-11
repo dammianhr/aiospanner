@@ -57,6 +57,7 @@ Execution options change how a connection or a statement runs. Set connection op
 | `request_priority` | Connection | `"low"`, `"medium"`, `"high"` | Priority of the statements and commits of the connection; see [Request priority and tags](../advanced/request-options.md) |
 | `transaction_tag` | Connection | A string | Tag of its read-write transactions |
 | `retry_of` | Connection | The `transaction_id` of an aborted transaction | The next read-write transaction retries it and gets a higher lock priority; `run_transaction` sets it for you |
+| `replay_commit` | Connection | `True` (default) or `False` | Run the DML of the first transaction after DDL again, once, when Cloud Spanner aborts its commit; `run_transaction` turns it off because it counts the attempts |
 | `autocommit_dml_mode` | Connection | `"transactional"` (default) or `"partitioned_non_atomic"` | How DML runs under `AUTOCOMMIT` |
 | `request_tag` | Statement | A string | Tag of one statement |
 | `single_use_read` | Statement | `True` | Run a query as a single read, even inside a read-write transaction |

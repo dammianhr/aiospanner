@@ -50,6 +50,12 @@ _BATCH_DML_CHUNK = 500
 _MAX_RETRY_DELAY = 1.0  # seconds; caps the wait of the retry after DDL
 
 
+async def _wait_for(exc: TransactionAbortedError) -> None:
+    """Wait the delay Spanner asked for before a retry, capped at one second."""
+    if exc.retry_delay:
+        await asyncio.sleep(min(exc.retry_delay, _MAX_RETRY_DELAY))
+
+
 def _named_parameters(
     parameters: Mapping[str, Any] | Sequence[Any] | None, dialect: str
 ) -> dict[str, Any]:
@@ -104,6 +110,9 @@ class AsyncConnection:
         self.autocommit_dml_mode: AutocommitDmlMode = "transactional"
         """How autocommit DML runs: one transaction each, or partitioned DML."""
         self.retry_of: bytes | None = None
+        # Whether commit() runs the DML of the first transaction after DDL again when
+        # Spanner aborts the commit. A retry loop that counts attempts turns it off.
+        self.replay_commit = True
         """Id of an aborted transaction that the next read-write transaction retries.
 
         Set it to :attr:`~aiospanner.TransactionAbortedError.transaction_id`
@@ -120,6 +129,11 @@ class AsyncConnection:
         # Set when DDL was applied and no statement ran since: Cloud Spanner can
         # abort the first transaction after a schema change.
         self._after_ddl = False
+        # The DML of a transaction that opened right after DDL and has run nothing
+        # else, kept to run again if Cloud Spanner aborts its commit. ``None``
+        # once a statement that returns rows ran, or when the transaction did not
+        # open after DDL.
+        self._replay: list[Callable[[ReadWriteTransaction], Awaitable[Any]]] | None = None
         self._closed = False
 
     @property
@@ -227,7 +241,12 @@ class AsyncConnection:
             self._aborted = exc
             raise
 
-    async def _run_read_write(self, statement: Callable[[ReadWriteTransaction], Awaitable[T]]) -> T:
+    async def _run_read_write(
+        self,
+        statement: Callable[[ReadWriteTransaction], Awaitable[T]],
+        *,
+        replayable: bool = False,
+    ) -> T:
         """Run a statement in the read-write transaction.
 
         Cloud Spanner can abort the first transaction after a schema change
@@ -236,13 +255,20 @@ class AsyncConnection:
         applied DDL opened its transaction, nothing was read or written in it
         yet, so an abort is retried once in a new transaction, after the delay
         Spanner asked for. Any other abort reaches the caller.
+
+        Spanner can also abort the commit of that transaction. A transaction
+        that opened after DDL and has run only DML without ``THEN RETURN``
+        (``replayable``) keeps its statements, so :meth:`commit` can run them
+        again once in a new transaction.
         """
         after_ddl, self._after_ddl = self._after_ddl, False
         opens = self._txn is None
+        if opens:
+            self._replay = [] if after_ddl else None
         inherited = self.retry_of
         txn = await self._read_write()
         try:
-            return await self._guard(statement(txn))
+            result = await self._guard(statement(txn))
         except TransactionAbortedError as exc:
             if not (after_ddl and opens):
                 raise
@@ -255,10 +281,15 @@ class AsyncConnection:
             # A statement that began its transaction inline and aborted leaves
             # no id; keep the one the caller asked this unit to retry.
             self.retry_of = exc.transaction_id or inherited
-            if exc.retry_delay:
-                await asyncio.sleep(min(exc.retry_delay, _MAX_RETRY_DELAY))
+            await _wait_for(exc)
             txn = await self._read_write()
-            return await self._guard(statement(txn))
+            result = await self._guard(statement(txn))
+        if self._replay is not None:
+            if replayable:
+                self._replay.append(statement)
+            else:
+                self._replay = None
+        return result
 
     async def flush_ddl(self) -> None:
         """Apply buffered DDL now.
@@ -297,13 +328,43 @@ class AsyncConnection:
             await self.flush_ddl()
             if self._txn is not None:
                 txn, self._txn = self._txn, None
+                replay, self._replay = self._replay, None
                 try:
                     await txn.commit()
                 except TransactionAbortedError as exc:
                     exc.transaction_id = txn.transaction_id
-                    raise
+                    if not replay or not self.replay_commit:
+                        raise
+                    await self._replay_commit(txn, replay, exc)
         finally:
             await self._end()
+
+    async def _replay_commit(
+        self,
+        aborted: ReadWriteTransaction,
+        statements: list[Callable[[ReadWriteTransaction], Awaitable[Any]]],
+        exc: TransactionAbortedError,
+    ) -> None:
+        """Run the DML of a transaction again after Spanner aborted its commit.
+
+        Only a transaction that opened after DDL and ran DML without
+        ``THEN RETURN`` comes here, so the statements do not depend on a result
+        the caller saw. They run once, in a new transaction, after the delay
+        Spanner asked for; a second abort reaches the caller.
+        """
+        with contextlib.suppress(Error):
+            await aborted.rollback()  # the transaction is gone; the retry does not depend on it
+        self.retry_of = exc.transaction_id
+        await _wait_for(exc)
+        txn = await self._read_write()
+        try:
+            for statement in statements:
+                await self._guard(statement(txn))
+            self._txn = None
+            await txn.commit()
+        except TransactionAbortedError as again:
+            again.transaction_id = txn.transaction_id
+            raise
 
     async def rollback(self) -> None:
         """Discard buffered DDL and roll the transaction back."""
@@ -314,6 +375,7 @@ class AsyncConnection:
 
     async def _end(self) -> None:
         self._aborted = None
+        self._replay = None
         self.retry_of = None  # unused by this unit of work: later ones are unrelated
         txn, self._txn = self._txn, None
         cm, self._snapshot_cm = self._snapshot_cm, None
@@ -519,7 +581,8 @@ class AsyncCursor:
             )
         else:
             count = await conn._run_read_write(
-                lambda txn: txn.execute_update(operation, params, types, request_tag=request_tag)
+                lambda txn: txn.execute_update(operation, params, types, request_tag=request_tag),
+                replayable=True,
             )
             result = ResultSet(row_count=count)
         if returning:
@@ -582,7 +645,7 @@ class AsyncCursor:
                 run_batches, conn._transaction_options()
             )
         else:
-            self.rowcount = await conn._run_read_write(run_batches)
+            self.rowcount = await conn._run_read_write(run_batches, replayable=True)
 
     async def fetchone(self) -> tuple[Any, ...] | None:
         """Return the next row, or ``None`` when there are no more."""

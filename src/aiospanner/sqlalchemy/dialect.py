@@ -25,6 +25,9 @@ Connection execution options, reset when the connection returns to the pool:
 - ``retry_of``: the ``transaction_id`` of an aborted transaction that the next
   read-write transaction of the connection retries.
   :func:`aiospanner.sqlalchemy.run_transaction` sets it for you.
+- ``replay_commit``: run the DML of the first transaction after DDL again, once,
+  when Cloud Spanner aborts its commit (default ``True``).
+  :func:`aiospanner.sqlalchemy.run_transaction` turns it off: it counts the attempts.
 
 Statement execution options: ``request_tag``, and ``single_use_read`` to run a
 query in its own strong read-only transaction even inside a read-write
@@ -144,6 +147,7 @@ class AsyncAdaptSpannerConnection(AsyncAdapt_terminate, AsyncAdapt_dbapi_connect
     request_priority = _attr("request_priority")
     transaction_tag = _attr("transaction_tag")
     retry_of = _attr("retry_of")
+    replay_commit = _attr("replay_commit")
     isolation_level = _attr("isolation_level")
     autocommit_dml_mode = _attr("autocommit_dml_mode")
     del _attr
@@ -471,6 +475,7 @@ class SpannerDialect(SpannerReflectionMixin, default.DefaultDialect):
             "request_priority": _ConnectionAttribute("request_priority", None),
             "transaction_tag": _ConnectionAttribute("transaction_tag", None),
             "retry_of": _ConnectionAttribute("retry_of", None),
+            "replay_commit": _ConnectionAttribute("replay_commit", True),
             "autocommit_dml_mode": _ConnectionAttribute("autocommit_dml_mode", "transactional"),
         }
     )
