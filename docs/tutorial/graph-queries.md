@@ -83,6 +83,25 @@ Never build GQL from text you did not write without quoting it, and never put a 
 
 Parameters of the body are bound with `.params()` on the enclosing `select()`, like any parameter, or in the body itself when it is a `gql()` statement with typed `bindparam()` objects. The graph name is quoted for you; pass `schema=` for a graph in a named schema.
 
+## Run GQL without SQLAlchemy { #run-gql-without-sqlalchemy }
+
+`Database.execute()` and the DB-API cursor send their text to Spanner as written, and Spanner reads `@name` as a parameter, so GQL runs on them as it is, with no `gql()` and no escaping:
+
+```python title="docs_src/tutorial/graph_queries_driver.py" hl_lines="27-30 44 52"
+--8<-- "tutorial/graph_queries_driver.py"
+```
+
+```bash
+python docs_src/tutorial/graph_queries_driver.py
+```
+
+```text
+Data API: ['id', 'nick'] [(10, 'ana-main'), (11, 'ana-savings')]
+DB-API: ['id', 'nick'] [(10, 'ana-main'), (11, 'ana-savings')]
+```
+
+The values are plain Python, and `SAFE_TO_JSON(n)` comes back as a `dict` without declaring a type. Both run the query as a single read without locks. Bind every value with `@name`, and quote a name chosen at run time with `quote_identifier()`.
+
 ## Limits of GRAPH_TABLE { #limits-of-graph-table }
 
 - **Return scalars.** `RETURN n` inside `GRAPH_TABLE` and `gt.n.name` outside it cannot be written with declared scalar columns, and the emulator rejects them. Return the properties you need, or `SAFE_TO_JSON(n)`.
