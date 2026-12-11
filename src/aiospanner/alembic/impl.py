@@ -208,6 +208,9 @@ class SpannerImpl(DefaultImpl):
         in place when it moves a branch to its next revision. The primary key is a
         generated ``row_id`` instead, and a unique index keeps ``version_num`` unique.
         ``version_table_pk`` is ignored: every Spanner table needs a primary key.
+        Alembic never reads the generated key back, so the insert does not ask for it
+        with ``THEN RETURN``: a plain DML statement is one the DB-API can run again when
+        Cloud Spanner aborts the commit of the first migration.
 
         Args:
             version_table: The name of the version table.
@@ -226,6 +229,7 @@ class SpannerImpl(DefaultImpl):
             Column("version_num", String(32), nullable=False),
             UniqueConstraint("version_num", name=f"{version_table}_version_num_key"),
             schema=version_table_schema,
+            implicit_returning=False,
         )
 
     def alter_column(
