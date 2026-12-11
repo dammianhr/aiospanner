@@ -564,7 +564,7 @@ class PropertyGraph:
           number when a table backs several elements. When the references cannot
           be matched to node tables with certainty, rebuilding raises rather than
           guess which node an edge ends at.
-        * Graph options are not reflected, so they are not set. The description and
+        * The graph options that differ from Spanner's defaults, the description and
           synonyms of a default label and the description of a property are rebuilt
           when the database reports them (Cloud Spanner does, the emulator does not).
         * Derived property expressions are Spanner's text, wrapped in
@@ -1018,7 +1018,17 @@ def _rebuild(
                 dynamic_properties=element["dynamic_properties"],
             )
         )
-    return PropertyGraph(name or reflected["name"], metadata, nodes, edges)
+    graph_options = reflected.get("options", {})
+    options: dict[str, bool] = {
+        option: graph_options[option]
+        for option, default in (
+            ("validate_element_key_uniqueness", True),
+            ("allow_view_with_volatile_column", False),
+        )
+        # A value that is the default is left out, so the DDL is the one a user would write.
+        if isinstance(graph_options.get(option), bool) and graph_options[option] != default
+    }
+    return PropertyGraph(name or reflected["name"], metadata, nodes, edges, **options)
 
 
 def _unused(name: str, used: set[str]) -> str:
