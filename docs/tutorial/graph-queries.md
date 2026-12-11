@@ -104,7 +104,7 @@ The values are plain Python, and `SAFE_TO_JSON(n)` comes back as a `dict` withou
 
 ## Limits of GRAPH_TABLE { #limits-of-graph-table }
 
-- **Return scalars.** `RETURN n` inside `GRAPH_TABLE` and `gt.n.name` outside it cannot be written with declared scalar columns, and the emulator rejects them. Return the properties you need, or `SAFE_TO_JSON(n)`.
+- **Return scalars.** `RETURN n` inside `GRAPH_TABLE` and `gt.n.name` outside it cannot be written with declared scalar columns, and the emulator rejects them. Cloud Spanner accepts them in plain SQL (`SELECT n.name FROM GRAPH_TABLE(g MATCH (n:Person) RETURN n)`), but not a bare `SELECT n`. Return the properties you need, or `SAFE_TO_JSON(n)`.
 - **Filter in a CTE on the emulator.** Emulator 1.5.60 rejects a `WHERE` of the enclosing query on a column of `GRAPH_TABLE` (`Failed to find column`), but accepts the same predicate in a join condition, in the outer query of a CTE, and inside the `MATCH`. The last query of the script wraps the `GRAPH_TABLE` in a CTE; put the filter in the `MATCH` when you can. Cloud Spanner accepts the predicate in the enclosing query.
 - **Sort outside the GQL.** The emulator ignores `ORDER BY` inside GQL; Cloud Spanner honors it. An `ORDER BY` of the enclosing SQL over `GRAPH_TABLE` works. GQL run directly returns rows in no guaranteed order there, so sort in Python or use `graph_table()`.
 

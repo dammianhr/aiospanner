@@ -53,11 +53,11 @@ The reference says Spanner blocks schema changes that break a graph dependency, 
 
 - `Database.execute` runs GQL unchanged, with native `@name` parameters, a leading `@{hint}`, quantified paths, `ANY SHORTEST`, and also inside a read-write transaction. The result types are the ones the query declares.
 - A graph element cannot be returned: `ProgrammingError` `Returning graph-typed column is not supported`. `SAFE_TO_JSON(n)` returns a `dict` with `identifier`, `kind`, `labels` and `properties`; an edge adds `source_node_identifier` and `destination_node_identifier`; `SAFE_TO_JSON(path)` returns a `list` of nodes and edges. Only the declared `PROPERTIES` appear. `LABELS(n)` is a `list` of `str`, `PATH_LENGTH` an `int`, and `ELEMENT_ID(n)` equals the `identifier` of the JSON.
-- `GRAPH_TABLE(g MATCH ... RETURN ...)` joins with tables, takes parameters, needs no alias and works in a CTE. The reference allows `RETURN n` inside it; the emulator rejects it with the same error as above.
+- `GRAPH_TABLE(g MATCH ... RETURN ...)` joins with tables, takes parameters, needs no alias and works in a CTE. The reference allows `RETURN n` inside it; the emulator rejects it with the same error as above. Cloud Spanner accepts it, and the enclosing query selects `n.name`, `gt.n.name` with an alias and `WHERE n.kind = ...`; only a bare `SELECT n` fails (`Returning expressions of type GRAPH_ELEMENT is not allowed`), so `SAFE_TO_JSON(n)` is the way to select the whole element.
 - **The emulator rejects a `WHERE` of the enclosing query on a column of `GRAPH_TABLE`**: `Failed to find column: $graph_table.name`, with or without an alias and also through a subquery. The same predicate works in a join condition, in the outer query of a CTE, and inside the `MATCH`, so filters go there. The cause looks like a predicate pushdown into `GRAPH_TABLE`. Cloud Spanner accepts the predicate.
 - GQL is not a subquery (`Syntax error`).
 - **The emulator does not honor `ORDER BY` inside GQL**: rows come back in an arbitrary order, with `ASC`, `DESC` and `NEXT`. An `ORDER BY` of the enclosing SQL query over `GRAPH_TABLE` works. Cloud Spanner honors it. Tests sort in SQL or in Python.
-- Graph algorithms (preview) were not verified: `CALL PAGERANK()` is recognized, but the probe used the wrong output names. They are queries, so `classify()` routes them like any GQL.
+- Graph algorithms (preview) are Cloud-only; see "Checked on Cloud Spanner" for how they run. `classify()` routes an `EXPORT DATA` statement as a query, like any GQL.
 
 ### Through SQLAlchemy
 
@@ -76,7 +76,12 @@ The same contract was run against a Cloud Spanner Enterprise instance. What matc
 - **`INFORMATION_SCHEMA` needs a single-use read.** A query in a read-write transaction fails with `Unsupported concurrency mode in query using INFORMATION_SCHEMA`; the emulator accepts it.
 - **GQL.** A `WHERE` of the enclosing query on a column of `GRAPH_TABLE` works, and `ORDER BY` inside GQL is honored. `SAFE_TO_JSON` of a node adds `element_definition_name`.
 - **Cost.** The first `CREATE PROPERTY GRAPH` of a new database took 49 to 59 seconds in two runs; the following ones about five.
-- **Not verified.** Graph algorithms (Cloud requires `EXPORT DATA`), `RETURN n` in `GRAPH_TABLE` (the probe selected the element outside the query, which Cloud rejects), named schemas, views as elements and fine-grained access control.
+- **`RETURN n` in `GRAPH_TABLE`.** Accepted; the earlier probe selected the element outside the query with a bare `SELECT n`, which Cloud rejects as the reference says.
+- **Graph algorithms.** `EXPORT DATA OPTIONS (format = "CLOUD_SPANNER", table = ..., write_mode = ...) AS GRAPH g CALL PageRank(...) YIELD ... RETURN ...` writes the result into a table; `WeaklyConnectedComponents` works the same way. The edge table must be interleaved in its source node table and carry a foreign key to its destination (without it: `Graph algorithm queries only support certain shapes`). Without `EXPORT DATA` the call fails, and `EXPORT DATA` fails in a read-write transaction (`EXPORT DATA can not be used in the context of a write transaction`). That includes the default SQLAlchemy connection, which is a read-write transaction: run it through `Database.execute()` or on a connection with `read_only=True` or `isolation_level="AUTOCOMMIT"`. A read-only snapshot taken before the export does not see its result. The caller needs `spanner.databases.runGraphAlgorithms`.
+- **Views as elements.** `NodeTable(view, key=[...])` renders `AccountView KEY (id)`, and reflection and autogenerate agree with it. A view without `KEY` fails (`graph element table keys must be explicitly defined`); a view whose key Cloud cannot prove unique (a join) raises `IntegrityError` unless the graph sets `validate_element_key_uniqueness=False`; a view cannot be dropped while a graph uses it. Algorithms do not run on elements based on a view.
+- **Named schemas.** Cloud accepts `CREATE PROPERTY GRAPH sch.g` over tables of several schemas, and `INFORMATION_SCHEMA.PROPERTY_GRAPHS` reports `PROPERTY_GRAPH_SCHEMA` and a `baseTableName` with the schema prefix (`sch1.Owns`). The library still refuses a table of a named schema, and reflection reads the default schema only, so a graph in another schema never reaches autogenerate. The emulator rejects them.
+- **Fine-grained access control.** A role with `SELECT` on the input tables runs `GRAPH` and `GRAPH_TABLE` queries; without it the query fails with `PermissionDenied`. `GRANT SELECT ON PROPERTY GRAPH` is a syntax error: a graph has no privilege of its own. Through `INFORMATION_SCHEMA` a role sees no graph unless it holds `spanner_info_reader`, so reflection under such a role lists none and autogenerate proposes `add_property_graph` for a graph that exists.
+- **Still not verified.** Graph algorithms with `Path` outputs and Cloud Storage as the destination, and the preview's other algorithms.
 
 ## Decision
 
@@ -99,7 +104,7 @@ The design is the one in issue #96. Each part is built and its tests pass on the
 
 ## Consequences
 
-- The contract tests fail when an emulator upgrade changes any behavior above, and tell which part of the design to revisit. The three emulator differences (label `OPTIONS`, named schemas, `RETURN n` in `GRAPH_TABLE`) are pinned as differences, so they flip when the emulator catches up.
+- The contract tests fail when an emulator upgrade changes any behavior above, and tell which part of the design to revisit. The three emulator differences (label `OPTIONS`, named schemas, `RETURN n` in `GRAPH_TABLE`) are pinned as differences, so they flip when the emulator catches up; `tests/cloud/test_cloud_graph_features.py` pins the Cloud side of what is listed above.
 - Anyone who runs their own tests against the emulator must drop a graph before the tables it uses, or lose the emulator. The guards of `SpannerImpl` check this in migrations, with one query per guarded operation.
 - The guard tests ran first on a scratch emulator, because a bug in a guard would have aborted the shared one.
 - Graph support is GoogleSQL only and needs the Enterprise edition on Cloud.

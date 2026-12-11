@@ -7,7 +7,7 @@ This page lists what the dialect does not support, the Spanner behaviors that di
 | Feature | What happens | Instead |
 |---|---|---|
 | Savepoints (`begin_nested()`) | Spanner rejects `SAVEPOINT` with a syntax error, raised as `ProgrammingError` | Split the work into separate transactions |
-| Named schemas | Only tables of the default schema are created and reflected | Prefix table names |
+| Named schemas | Only tables of the default schema are created and reflected. Cloud Spanner accepts a property graph in a named schema, but a `PropertyGraph` over such a table raises `ArgumentError` and reflection reads the default schema only | Prefix table names |
 | `TIME` and `INTERVAL` columns | `CompileError`: Spanner has neither type | `TIMESTAMP`, `STRING`, or an `INT64` count of seconds |
 | Comments on tables and columns | `create_all` leaves out `comment=`; an explicit `SetTableComment` or `SetColumnComment` raises `CompileError` | Keep descriptions in your models or docs |
 | `ON UPDATE` on foreign keys | `CompileError`; `ON DELETE CASCADE` and `NO ACTION` work | Update child rows yourself |
@@ -18,9 +18,11 @@ This page lists what the dialect does not support, the Spanner behaviors that di
 | Autogenerate of property graphs | Checked on one Cloud Spanner run for the nine forms of the contract tests: reflection and autogenerate agree with the declarations. Cloud Spanner's description differs from the emulator's in details (the alias as element `name`, the options), so a graph that uses other forms may differ in how an expression is written | Check the generated migration; `include_object` with `type_="property_graph"` leaves graphs out |
 | Dropping or retyping a table or column that a property graph uses | `CommandError` from `op.drop_table`, `op.drop_column` and `op.alter_column` (Cloud Spanner rejects the statement, the emulator aborts: [emulator#429](https://github.com/GoogleCloudPlatform/cloud-spanner-emulator/issues/429)) | `op.drop_property_graph` first; autogenerate writes it |
 | Aliases and options of a reflected property graph | Cloud Spanner reports `AS alias` as the element `name` and the graph, label and property options in the metadata; the emulator reports none of them. `from_reflected()` uses a reported `name`, else recovers the alias from the edges when it can. Reflection reads the graph options, the description and synonyms of a label and the description of a property | Keep the declaration in your models |
-| `OPTIONS (description, synonyms)` on labels and properties, graphs in named schemas | `DefaultLabel(description=, synonyms=)` and `Described()` render them, because Cloud Spanner accepts `OPTIONS` after `DEFAULT LABEL` and on a property, not after `LABEL name`. The emulator rejects every form. Named schemas are not supported and were not checked on Cloud | Leave the options out on the emulator |
+| `OPTIONS (description, synonyms)` on labels and properties, graphs in named schemas | `DefaultLabel(description=, synonyms=)` and `Described()` render them, because Cloud Spanner accepts `OPTIONS` after `DEFAULT LABEL` and on a property, not after `LABEL name`. The emulator rejects every form. | Leave the options out on the emulator |
 | Spanner Graph on PostgreSQL-dialect databases | The server rejects the statements | Use a GoogleSQL database |
-| A graph element as a `GRAPH_TABLE` column | Cannot be declared with scalar columns | Return its properties, or `SAFE_TO_JSON(n)` as `JSON` |
+| A graph element as a `GRAPH_TABLE` column | Cannot be declared with scalar columns; Cloud Spanner accepts `RETURN n` inside `GRAPH_TABLE` and selecting `n.name` outside it in plain SQL, but not a bare `SELECT n` | Return its properties, or `SAFE_TO_JSON(n)` as `JSON` |
+| Graph algorithms (preview) | Only on Cloud Spanner Enterprise, with `EXPORT DATA`. The default SQLAlchemy connection is a read-write transaction, where Cloud rejects `EXPORT DATA` | Run it with `Database.execute()` or on a connection with `read_only=True` or `isolation_level="AUTOCOMMIT"` |
+| Reflection under a database role | `INFORMATION_SCHEMA.PROPERTY_GRAPHS` lists a graph only for a role that holds `spanner_info_reader`, so autogenerate under another role proposes `add_property_graph` for a graph that exists | `GRANT ROLE spanner_info_reader TO ROLE ...`, or run migrations with a role that has it |
 
 ## Integrations { #integrations }
 
