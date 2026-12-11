@@ -8,8 +8,7 @@ plain ``dict`` that tests and migrations can compare. The JSON has quirks
 * ``name`` of an element is its *table* on the emulator: ``AS alias`` is not reported
   there, although the reference describes ``name`` as the element's name. The alias
   survives as the name an edge uses for a node, and as the name of a default label.
-  :class:`ReflectedElement` keeps ``name``, so a database that reports the alias gives
-  it back (not verified on Cloud).
+  :class:`ReflectedElement` keeps ``name``: Cloud Spanner reports the alias there.
 * The order of elements, labels and properties changes between reads. The parser
   sorts them. Key columns and the columns of a node reference keep the order of
   the DDL, because that order is part of their meaning.

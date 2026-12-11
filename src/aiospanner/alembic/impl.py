@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import decimal
 import re
+import weakref
 from typing import Any, Literal, cast
 
 from alembic.ddl import base
@@ -158,6 +159,32 @@ def _visit_column_default(element: base.ColumnDefault, compiler: DDLCompiler, **
     return f"{table} ALTER COLUMN {column} {action}"
 
 
+_IMPLS_KEY = "aiospanner.alembic.impls"
+
+
+def _forget_graphs_after_ddl(
+    conn: Any,
+    cursor: Any,
+    statement: str,
+    parameters: Any,
+    context: Any,
+    executemany: bool,
+) -> None:
+    """Make every impl of the connection read the graphs again after a statement names one.
+
+    Args:
+        conn: The connection that runs the statement.
+        cursor: The DB-API cursor.
+        statement: The SQL text.
+        parameters: The parameters of the statement.
+        context: The execution context.
+        executemany: Whether the statement runs for several parameter sets.
+    """
+    if "PROPERTY GRAPH" in statement.upper():
+        for impl in tuple(conn.info.get(_IMPLS_KEY, ())):
+            impl._graphs_found = None
+
+
 class SpannerImpl(DefaultImpl):
     """Alembic's DDL implementation for Spanner, GoogleSQL and PostgreSQL alike.
 
@@ -175,20 +202,12 @@ class SpannerImpl(DefaultImpl):
     def __init__(self, *args: Any, **kw: Any) -> None:
         super().__init__(*args, **kw)
         if self.connection is not None and not self.as_sql:
-            event.listen(self.connection, "before_cursor_execute", self._forget_graphs_after_ddl)
-
-    def _forget_graphs_after_ddl(
-        self,
-        conn: Any,
-        cursor: Any,
-        statement: str,
-        parameters: Any,
-        context: Any,
-        executemany: bool,
-    ) -> None:
-        """Read the graphs again after any statement that names a property graph."""
-        if "PROPERTY GRAPH" in statement.upper():
-            self._graphs_found = None
+            impls = self.connection.info.get(_IMPLS_KEY)
+            if impls is None:
+                # One listener per connection, however many contexts are built on it.
+                impls = self.connection.info[_IMPLS_KEY] = weakref.WeakSet()
+                event.listen(self.connection, "before_cursor_execute", _forget_graphs_after_ddl)
+            impls.add(self)
 
     @property
     def _is_postgresql(self) -> bool:

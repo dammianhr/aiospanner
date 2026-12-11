@@ -342,3 +342,15 @@ def test_a_reported_alias_is_the_alias_even_where_references_cannot_say() -> Non
 
 def test_an_equal_name_leaves_the_matching_by_references_in_charge() -> None:
     assert "Person AS P KEY (id) LABEL Human" in ddl(rebuilt("g_alias"))
+
+
+def test_a_reference_in_another_case_is_matched_to_its_table() -> None:
+    """Spanner names ignore case, and the document keeps the reference as it was written."""
+    reflected = reflect("g_min")
+    for edge in reflected["edge_tables"]:
+        for end in ("source", "destination"):
+            edge[end]["node"] = edge[end]["node"].lower()  # type: ignore[literal-required]
+    text = ddl(PropertyGraph.from_reflected(reflected))
+    assert "REFERENCES person (" in text or "REFERENCES account (" in text
+    assert " AS person" not in text
+    assert " AS account" not in text

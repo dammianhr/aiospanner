@@ -98,7 +98,7 @@ The dialect builds on SQLAlchemy's PostgreSQL compiler, so `RETURNING`, `ILIKE`,
 
 ## Spanner Graph { #spanner-graph }
 
-Spanner Graph is not available in the PostgreSQL dialect. `CreatePropertyGraph` and `DropPropertyGraph` raise `CompileError`, `op.create_property_graph()` and `op.drop_property_graph()` raise `CommandError`, `metadata.create_all()` skips the graphs of the metadata with their statements, and the reflection methods return nothing and send no query. `gql()` and `graph_table()` are plain constructs and cannot refuse a dialect: a GQL query sent to a PostgreSQL-dialect database fails with the server's error. See [Graph schema](../tutorial/graph-schema.md).
+Spanner Graph is not available in the PostgreSQL dialect. `CreatePropertyGraph` and `DropPropertyGraph` raise `CompileError`, `op.create_property_graph()` and `op.drop_property_graph()` raise `CommandError`, `metadata.create_all()` raises `CompileError` for a `MetaData` that has graphs (other dialects, such as SQLite, skip them), `metadata.drop_all()` skips them because no graph can exist there, and the reflection methods return nothing and send no query, except `get_property_graph()`, which raises `NoSuchPropertyGraphError`. `gql()` and `graph_table()` are plain constructs and cannot refuse a dialect: a GQL query sent to a PostgreSQL-dialect database fails with the server's error. See [Graph schema](../tutorial/graph-schema.md).
 
 ## Reflection { #reflection }
 

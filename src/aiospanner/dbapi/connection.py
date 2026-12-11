@@ -110,9 +110,6 @@ class AsyncConnection:
         self.autocommit_dml_mode: AutocommitDmlMode = "transactional"
         """How autocommit DML runs: one transaction each, or partitioned DML."""
         self.retry_of: bytes | None = None
-        # Whether commit() runs the DML of the first transaction after DDL again when
-        # Spanner aborts the commit. A retry loop that counts attempts turns it off.
-        self.replay_commit = True
         """Id of an aborted transaction that the next read-write transaction retries.
 
         Set it to :attr:`~aiospanner.TransactionAbortedError.transaction_id`
@@ -120,6 +117,13 @@ class AsyncConnection:
         priority of the retry. Set it after rolling back the aborted
         transaction: it is used by the next read-write transaction, and
         cleared when the next commit or rollback ends the unit of work.
+        """
+        self.replay_commit = True
+        """Whether ``commit()`` runs the first transaction after DDL again when Spanner aborts it.
+
+        Only the DML of a transaction that opened after DDL and ran nothing else is run again,
+        once, and only if every statement affects the same number of rows. A retry loop that
+        counts attempts, such as ``run_transaction``, turns it off.
         """
         self._txn: ReadWriteTransaction | None = None
         self._snapshot_cm: AbstractAsyncContextManager[ReadOnlyTransaction] | None = None

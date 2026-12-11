@@ -772,3 +772,61 @@ def test_a_lone_table_drop_is_refused_when_the_graph_exists() -> None:
     untouched = Connection((1,))
     module._refuse_to_drop_a_table_a_graph_uses(unrelated, untouched)
     assert untouched.queries == []
+
+
+# --- table names in another case --------------------------------------------------------------
+
+
+def miscased(metadata: MetaData) -> PropertyGraph:
+    """A graph that names its table ``person``, when the table is ``Person``."""
+    tables(metadata)
+    return PropertyGraph("G", metadata, [NodeTable("person")])
+
+
+def test_a_table_named_in_another_case_is_the_same_table() -> None:
+    metadata = MetaData()
+    miscased(metadata)
+    dropped = statements(metadata, URLS["googlesql"], "drop_all", checkfirst=False)
+    assert dropped[0].startswith("DROP PROPERTY GRAPH IF EXISTS")
+    created = statements(metadata, URLS["googlesql"], "create_all", checkfirst=False)
+    assert any(s.startswith("CREATE PROPERTY GRAPH") for s in created)
+
+
+def test_to_metadata_finds_a_table_in_another_case() -> None:
+    source = MetaData()
+    graph = miscased(source)
+    target = MetaData()
+    tables(target)
+    copy = graph.to_metadata(target)
+    assert copy.node_tables[0].table is target.tables["Person"]
+
+
+def test_the_drop_guard_matches_names_without_regard_to_case(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    metadata = MetaData()
+    miscased(metadata)
+    sent: list[tuple[str, dict]] = []
+
+    class Result:
+        def first(self) -> tuple[int]:
+            return (1,)
+
+    class Connection:
+        dialect = SimpleNamespace(name="spanner", database_dialect="googlesql")
+
+        def execute(self, statement, params=None) -> Result:
+            sent.append((str(statement), params))
+            return Result()
+
+    with pytest.raises(exc.InvalidRequestError, match="uses it"):
+        module._refuse_to_drop_a_table_a_graph_uses(metadata.tables["Person"], Connection())
+    assert "LOWER(PROPERTY_GRAPH_NAME) = LOWER(:name)" in sent[0][0]
+
+
+def test_drop_all_skips_the_graphs_on_a_postgresql_database() -> None:
+    """No graph can exist there, so a teardown has nothing to drop and does not fail."""
+    metadata = MetaData()
+    minimal(metadata)
+    dropped = statements(metadata, URLS["postgresql"], "drop_all", checkfirst=False)
+    assert all("PROPERTY GRAPH" not in s for s in dropped)

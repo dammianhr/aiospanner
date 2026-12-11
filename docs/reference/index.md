@@ -10,6 +10,7 @@ The reference lists every public class and function, generated from the docstrin
 | [Database](database.md) | `aiospanner.Database`, the data API | [Bulk writes with the data API](../tutorial/data-api.md) |
 | [Options and results](options.md) | `DatabaseConfig`, `DatabasePath`, `ReadOptions`, `TransactionOptions`, `BatchLimits`, `Mutation`, `ResultSet` and transaction objects | [Data API in depth](../advanced/data-api.md) |
 | [SQLAlchemy dialect](sqlalchemy.md) | URL and execution options, the GoogleSQL and PostgreSQL dialect classes, Spanner types, `run_transaction`, `is_aborted`, query hints | [Transactions and retries](../tutorial/transactions.md) |
+| [Graph queries and schema](graph.md) | `gql()`, `graph_table()`, `quote_identifier()`, the `PropertyGraph` objects, `CreatePropertyGraph`, reflection and the Alembic operations | [Graph queries](../tutorial/graph-queries.md), [Graph schema](../tutorial/graph-schema.md) |
 | [Vector search](vector.md) | `Vector` and the distance functions | [Vector search](../tutorial/vector-search.md) |
 | [Async DB-API](dbapi.md) | `aiospanner.dbapi.connect`, connections and cursors | [Async DB-API](../advanced/dbapi.md) |
 | [Backends](backends.md) | The `Backend` interface, `NativeBackend`, `ThreadedBackend` | [Backends](../advanced/backends.md) |

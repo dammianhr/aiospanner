@@ -72,8 +72,24 @@ def _name(value: Any, what: str) -> str:
 
 def _is_table_name(metadata: MetaData, name: str) -> bool:
     """Whether ``metadata`` has a table of that name; Spanner names ignore case."""
+    return find_table(metadata, name) is not None
+
+
+def find_table(metadata: MetaData, name: str) -> Table | None:
+    """The table of ``metadata`` with that name; Spanner names ignore case.
+
+    Args:
+        metadata: The ``MetaData`` to look in.
+        name: The name of the table, in any case.
+
+    Returns:
+        The table, preferring an exact match, or ``None`` when there is none.
+    """
+    found = metadata.tables.get(name)
+    if found is not None:
+        return found
     wanted = name.lower()
-    return any(table.lower() == wanted for table in metadata.tables)
+    return next((table for key, table in metadata.tables.items() if key.lower() == wanted), None)
 
 
 def _names(values: Iterable[_NameOrColumn] | str | None, what: str) -> tuple[str, ...]:
@@ -379,8 +395,9 @@ class NodeTable(_Element):
         labels: :class:`GraphLabel` and :class:`DefaultLabel` objects.
         properties: Bare properties, when there are no labels:
             :class:`AllColumns`, :class:`NoProperties` or :class:`Properties`.
-        dynamic_label: A ``STRING`` column that holds the label of each row. A
-            graph has at most one node table with a dynamic label.
+        dynamic_label: A ``STRING`` column that holds the label of each row. A table
+            with a dynamic label must be the only node table (or the only edge table)
+            of the graph: Spanner rejects it next to others, and so does ``PropertyGraph``.
         dynamic_properties: A ``JSON`` column that holds more properties.
 
     Raises:
@@ -558,8 +575,10 @@ class PropertyGraph:
         * Every element gets explicit labels with explicit property lists:
           ``ALL COLUMNS`` was expanded when the graph was created, and a default
           label is a label named like the element.
-        * Spanner does not report an alias. An alias is recovered from the names
-          the edges use for their nodes, or from a label named like it. An element
+        * Cloud Spanner reports an alias as the element ``name``, and it is used when it
+          differs from the table. The emulator does not report it: the alias is then
+          recovered from the names the edges use for their nodes, or from a label
+          named like it. An element
           that nothing refers to gets its table name, or the table name with a
           number when a table backs several elements. When the references cannot
           be matched to node tables with certainty, rebuilding raises rather than
@@ -605,7 +624,7 @@ class PropertyGraph:
         Raises:
             sqlalchemy.exc.ArgumentError: If a table is missing from ``metadata``.
         """
-        missing = sorted(self.table_names - set(metadata.tables))
+        missing = sorted(n for n in self.table_names if find_table(metadata, n) is None)
         if missing:
             raise exc.ArgumentError(f"to_metadata(): the tables {missing} are not in the target")
         nodes = [_retarget(element, metadata) for element in self.node_tables]
@@ -624,7 +643,8 @@ class PropertyGraph:
 
 
 def _retarget(element: Any, metadata: MetaData) -> Any:
-    table = metadata.tables[element.table_name]
+    table = find_table(metadata, element.table_name)
+    assert table is not None  # to_metadata() checked that every table is there
     clone = element._replace_table(table)
 
     def move(clause: _PropertiesClause | None) -> _PropertiesClause | None:
@@ -882,10 +902,10 @@ def _create_graphs_after_the_tables(metadata: MetaData, connection: Connection, 
     if not graphs or not _is_spanner(connection):
         return
     checkfirst = bool(kw.get("checkfirst", True))
-    being_created = {table.name for table in kw.get("tables", ())}
+    being_created = {table.name.lower() for table in kw.get("tables", ())}
     for name in sorted(graphs):
         graph: PropertyGraph = graphs[name]
-        missing = graph.table_names - being_created
+        missing = {n for n in graph.table_names if n.lower() not in being_created}
         if missing:
             if not checkfirst:
                 continue
@@ -893,7 +913,8 @@ def _create_graphs_after_the_tables(metadata: MetaData, connection: Connection, 
             if cast(Any, connection.dialect).has_property_graph(connection, name):
                 continue
             inspector = inspect(connection)
-            if not all(inspector.has_table(table) for table in sorted(missing)):
+            actual = [getattr(find_table(metadata, n), "name", n) for n in sorted(missing)]
+            if not all(inspector.has_table(table) for table in actual):
                 continue
         connection.execute(CreatePropertyGraph(graph, if_not_exists=checkfirst))
 
@@ -904,7 +925,8 @@ def _drop_graphs_before_the_tables(metadata: MetaData, connection: Connection, *
 
     Spanner refuses ``DROP TABLE`` for a table a graph uses, and the emulator
     aborts. The drop is ``IF EXISTS``, in the same DDL batch and before the
-    tables. Connections to other dialects are skipped.
+    tables. Connections to other dialects are skipped, and so are those to a
+    PostgreSQL-dialect database, which has no graphs.
 
     Args:
         metadata: The ``MetaData`` being dropped.
@@ -914,9 +936,11 @@ def _drop_graphs_before_the_tables(metadata: MetaData, connection: Connection, *
     graphs = metadata.info.get(REGISTRY_KEY)
     if not graphs or not _is_spanner(connection):
         return
-    dropping = {table.name for table in kw.get("tables", ())}
+    if getattr(connection.dialect, "database_dialect", None) == "postgresql":
+        return  # no graph can exist there, and a teardown has nothing to drop
+    dropping = {table.name.lower() for table in kw.get("tables", ())}
     for name in sorted(graphs):
-        if graphs[name].table_names & dropping:
+        if {n.lower() for n in graphs[name].table_names} & dropping:
             connection.execute(DropPropertyGraph(graphs[name], if_exists=True))
 
 
@@ -942,14 +966,15 @@ def _refuse_to_drop_a_table_a_graph_uses(table: Table, connection: Any, **kw: An
     if getattr(connection.dialect, "database_dialect", None) == "postgresql":
         return
     for name, graph in sorted(table.metadata.info.get(REGISTRY_KEY, {}).items()):
-        if table.name not in graph.table_names:
+        if table.name.lower() not in {n.lower() for n in graph.table_names}:
             continue
         # Cloud Spanner rejects INFORMATION_SCHEMA queries in a read-write transaction,
         # so the lookup runs as a single-use read, as the reflection queries do.
         found = connection.execute(
             text(
                 "SELECT 1 FROM INFORMATION_SCHEMA.PROPERTY_GRAPHS "
-                "WHERE PROPERTY_GRAPH_SCHEMA = '' AND PROPERTY_GRAPH_NAME = :name"
+                "WHERE PROPERTY_GRAPH_SCHEMA = '' "
+                "AND LOWER(PROPERTY_GRAPH_NAME) = LOWER(:name)"
             ).execution_options(single_use_read=True),
             {"name": name},
         ).first()
@@ -1062,27 +1087,37 @@ def _node_names(reflected: ReflectedPropertyGraph) -> list[str]:
         if node["name"].lower() != node["table"].lower()
     }
 
+    def taken() -> set[str]:
+        return {name.lower() for name in assigned.values()}
+
     def match(reference: str, by_table: bool) -> list[int]:
+        wanted = reference.lower()
         return [
             index
             for index, node in enumerate(nodes)
             if index not in assigned
-            and ((node["table"] == reference) if by_table else (reference in node["labels"]))
+            and (
+                (node["table"].lower() == wanted)
+                if by_table
+                else (wanted in {label.lower() for label in node["labels"]})
+            )
         ]
 
+    # Spanner names ignore case: a reference may spell a table another way. A node found by
+    # its table keeps the table's own spelling, so it needs no alias.
     for by_table in (True, False):
         for reference in references:
-            if reference in assigned.values():
+            if reference.lower() in taken():
                 continue
             found = match(reference, by_table)
             if len(found) == 1:
-                assigned[found[0]] = reference
-    left_references = [r for r in references if r not in assigned.values()]
+                assigned[found[0]] = nodes[found[0]]["table"] if by_table else reference
+    left_references = [r for r in references if r.lower() not in taken()]
     left_nodes = [index for index in range(len(nodes)) if index not in assigned]
     if left_references:
         if len(left_references) != 1 or len(left_nodes) != 1:
             raise exc.ArgumentError(
-                f"cannot rebuild {reflected['name']!r}: Spanner does not report aliases, and "
+                f"cannot rebuild {reflected['name']!r}: the database does not report aliases, and "
                 f"the edges' references {left_references} cannot be matched to the node tables "
                 f"{[nodes[index]['table'] for index in left_nodes]} with certainty"
             )

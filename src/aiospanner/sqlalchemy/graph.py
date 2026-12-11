@@ -168,6 +168,7 @@ def graph_table(
         sqlalchemy.exc.ArgumentError: If no column is given, the body is neither
             a ``str`` nor a ``text()`` (``gql(...).columns()`` is a ``TextualSelect``:
             pass the columns here), or it has parameters that cannot be bound.
+        ValueError: If the graph name or the schema is empty.
     """
     if not columns:
         raise exc.ArgumentError("graph_table() needs at least one column: column(name, type)")

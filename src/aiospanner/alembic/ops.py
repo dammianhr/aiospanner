@@ -31,6 +31,7 @@ from sqlalchemy import MetaData
 from aiospanner.alembic.graphs import python_name
 from aiospanner.sqlalchemy.property_graph import (
     CreatePropertyGraph,
+    DefaultLabel,
     DropPropertyGraph,
     EdgeTable,
     GraphLabel,
@@ -295,7 +296,7 @@ def _element(element: NodeTable | EdgeTable, used: set[str]) -> str:
             "use autogenerate or write the labels"
         )
     if element.labels:
-        labels = ", ".join(_label(label, used) for label in element.labels)  # type: ignore[arg-type]
+        labels = ", ".join(_label(label, element.name, used) for label in element.labels)
         args.append(f"labels=[{labels}]")
     if element.dynamic_label is not None:
         args.append(f"dynamic_label={element.dynamic_label!r}")
@@ -313,30 +314,52 @@ def _reference(reference: NodeReference, used: set[str]) -> str:
     return f"NodeReference({', '.join(args)})"
 
 
-def _label(label: GraphLabel, used: set[str]) -> str:
+def _label(label: GraphLabel | DefaultLabel, element: str, used: set[str]) -> str:
+    """The source of a label: ``GraphLabel(...)``, or ``DefaultLabel(...)`` with its options."""
+    if isinstance(label, DefaultLabel):
+        used.add("DefaultLabel")
+        args = [_properties(label.properties, f"the default label of {element!r}", used)]
+        if label.description is not None:
+            args.append(f"description={label.description!r}")
+        if label.synonyms:
+            args.append(f"synonyms={list(label.synonyms)!r}")
+        return f"DefaultLabel({', '.join(args)})"
     used.add("GraphLabel")
-    properties = label.properties
+    return f"GraphLabel({label.name!r}, {_properties(label.properties, repr(label.name), used)})"
+
+
+def _properties(properties: Any, owner: str, used: set[str]) -> str:
+    """The source of a properties clause; a described property keeps its description."""
     if isinstance(properties, NoProperties):
         used.add("NoProperties")
-        return f"GraphLabel({label.name!r}, NoProperties())"
+        return "NoProperties()"
     if not isinstance(properties, Properties):
         raise CommandError(
-            f"the label {label.name!r} of a migration must name its properties: "
+            f"{owner} of a migration must name its properties: "
             "ALL COLUMNS is not recorded, because a column added later would change the migration"
         )
     used.add("Properties")
-    args = [repr(name) for name in properties.columns]
+    descriptions = dict(properties.descriptions)
+
+    def described(name: str, source: str) -> str:
+        if name not in descriptions:
+            return source
+        used.add("Described")
+        return f"Described({source}, {descriptions[name]!r})"
+
+    args = [described(name, repr(name)) for name in properties.columns]
     plain: list[str] = []
     odd: list[str] = []
     for name, expression in properties.expressions:
         text = expression.name if getattr(expression, "is_literal", False) else None
         if text is None:
             raise CommandError(f"the property {name!r} is not a literal expression")
+        value = described(name, f"sa.literal_column({text!r})")
         if python_name(name):
-            plain.append(f"{name}=sa.literal_column({text!r})")
+            plain.append(f"{name}={value}")
         else:
-            odd.append(f"{name!r}: sa.literal_column({text!r})")
+            odd.append(f"{name!r}: {value}")
     args += plain
     if odd:
         args.append("**{" + ", ".join(odd) + "}")
-    return f"GraphLabel({label.name!r}, Properties({', '.join(args)}))"
+    return f"Properties({', '.join(args)})"

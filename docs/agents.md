@@ -24,6 +24,8 @@ Both are generated from these pages when the site is built.
         Vector, cosine_distance, euclidean_distance, dot_product,
         approx_cosine_distance, approx_euclidean_distance, approx_dot_product,
         force_index, statement_hint, run_transaction, is_aborted,
+        gql, graph_table, quote_identifier, PropertyGraph, NodeTable, EdgeTable,
+        NodeReference, GraphLabel, DefaultLabel, AllColumns, NoProperties, Properties, Described,
     )
     from aiospanner.testing import create_database, drop_database
     ```
@@ -45,6 +47,7 @@ Both are generated from these pages when the site is built.
 | A FastAPI app on Spanner | `aiospanner.fastapi` with `aiospanner[fastapi]`: `docs/advanced/fastapi.md` |
 | Nearest neighbors, exact | `order_by(cosine_distance(Model.embedding, query)).limit(k)` |
 | Nearest neighbors, approximate | `force_index(select(...).order_by(approx_cosine_distance(..., num_leaves_to_search=n)).limit(k), Model.__table__, "index_name")` |
+| Query or declare a Spanner Graph | `gql()` and `graph_table()` for queries, `PropertyGraph` for the schema: `docs/tutorial/graph-queries.md`, `docs/tutorial/graph-schema.md` |
 | Tests | `pytest_plugins = ["aiospanner.testing.pytest_plugin"]` and the `spanner_database_path` fixture |
 
 ## Rules
