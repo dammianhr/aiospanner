@@ -86,7 +86,7 @@ A vector index follows these rules, and the dialect raises `CompileError` when o
 | `validate_element_key_uniqueness` | `validate_element_key_uniqueness` | Spanner's, true |
 | `allow_view_with_volatile_column` | `allow_view_with_volatile_column` | Spanner's, false |
 
-Spanner does not report them, so reflection and autogenerate leave them out. `OPTIONS` of labels and properties are not rendered: the emulator rejects them. See [Graph schema](../tutorial/graph-schema.md).
+Spanner does not report them, so reflection and autogenerate leave them out. `OPTIONS` of labels and properties are rendered only on the default label and on properties, which Cloud Spanner accepts and the emulator rejects. See [Graph schema](../tutorial/graph-schema.md).
 
 ## Reflection { #reflection }
 
