@@ -748,7 +748,7 @@ def test_a_lone_table_drop_is_refused_when_the_graph_exists() -> None:
             self.row = row
             self.queries: list[tuple[str, dict]] = []
 
-        def exec_driver_sql(self, statement, parameters):
+        def execute(self, statement, parameters):
             self.queries.append((statement, parameters))
             return Result(self.row)
 
@@ -756,6 +756,8 @@ def test_a_lone_table_drop_is_refused_when_the_graph_exists() -> None:
     with pytest.raises(exc.InvalidRequestError, match="property graph 'g' uses it"):
         module._refuse_to_drop_a_table_a_graph_uses(metadata.tables["Person"], present)
     assert present.queries[0][1] == {"name": "g"}
+    # Cloud Spanner rejects INFORMATION_SCHEMA in a read-write transaction.
+    assert present.queries[0][0].get_execution_options()["single_use_read"] is True
 
     absent = Connection(None)
     module._refuse_to_drop_a_table_a_graph_uses(metadata.tables["Person"], absent)

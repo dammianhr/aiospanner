@@ -21,7 +21,7 @@ import dataclasses
 from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import MetaData, Table, event, exc, inspect
+from sqlalchemy import MetaData, Table, event, exc, inspect, text
 from sqlalchemy.engine.default import StrCompileDialect
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.schema import ExecutableDDLElement
@@ -862,9 +862,13 @@ def _refuse_to_drop_a_table_a_graph_uses(table: Table, connection: Any, **kw: An
     for name, graph in sorted(table.metadata.info.get(REGISTRY_KEY, {}).items()):
         if table.name not in graph.table_names:
             continue
-        found = connection.exec_driver_sql(
-            "SELECT 1 FROM INFORMATION_SCHEMA.PROPERTY_GRAPHS "
-            "WHERE PROPERTY_GRAPH_SCHEMA = '' AND PROPERTY_GRAPH_NAME = @name",
+        # Cloud Spanner rejects INFORMATION_SCHEMA queries in a read-write transaction,
+        # so the lookup runs as a single-use read, as the reflection queries do.
+        found = connection.execute(
+            text(
+                "SELECT 1 FROM INFORMATION_SCHEMA.PROPERTY_GRAPHS "
+                "WHERE PROPERTY_GRAPH_SCHEMA = '' AND PROPERTY_GRAPH_NAME = :name"
+            ).execution_options(single_use_read=True),
             {"name": name},
         ).first()
         if found is not None:
