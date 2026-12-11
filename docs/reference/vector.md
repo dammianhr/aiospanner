@@ -1,3 +1,7 @@
+---
+description: "API reference for the Vector column type and the distance functions of aiospanner, for vector search on Cloud Spanner."
+---
+
 # Vector search
 
 The vector column type and the distance functions. Learn them in [Vector search](../tutorial/vector-search.md) and [Vector indexes](../tutorial/vector-indexes.md). Vector index options are keyword arguments of `sqlalchemy.Index`, listed in [Schema options](schema-options.md#vector-index-options).

@@ -1,3 +1,7 @@
+---
+description: "How Python and SQLAlchemy types become Cloud Spanner column types, on GoogleSQL and PostgreSQL-dialect databases."
+---
+
 # Type mapping
 
 How Python and SQLAlchemy types become Spanner column types, and how values travel in both directions. This is the one place that lists the mapping for both dialects: GoogleSQL, the default, and [PostgreSQL-dialect databases](../advanced/postgresql.md).

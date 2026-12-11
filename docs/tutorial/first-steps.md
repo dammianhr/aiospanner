@@ -1,3 +1,7 @@
+---
+description: "Start the Cloud Spanner emulator and run your first async SQLAlchemy query against it from Python."
+---
+
 # First steps
 
 By the end of this page the Spanner emulator runs on your machine, it holds a `tutorial` database, and a SQLAlchemy engine runs a query against it:

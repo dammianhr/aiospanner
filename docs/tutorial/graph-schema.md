@@ -1,3 +1,8 @@
+---
+title: "Declare a Spanner Graph in Python"
+description: "Declare a Spanner property graph in Python with PropertyGraph, NodeTable and EdgeTable, and let create_all() and drop_all() manage it."
+---
+
 # Graph schema
 
 This page declares a property graph in Python and lets `create_all()` and `drop_all()` manage it:

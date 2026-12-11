@@ -1,3 +1,7 @@
+---
+description: "Rules, API choice and pitfalls for coding agents that write code with aiospanner, the async Cloud Spanner toolkit for Python."
+---
+
 # Use with coding agents
 
 This page is for coding agents, and for developers who review their output. It packs the rules that prevent most aiospanner bugs into one page. Each rule links to the page that explains it.

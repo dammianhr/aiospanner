@@ -1,3 +1,8 @@
+---
+title: "Native async and threaded backends for Cloud Spanner"
+description: "aiospanner runs on the asyncio client of google-cloud-spanner by default, with a threaded fallback behind one URL option."
+---
+
 # Backends
 
 A backend is the part of aiospanner that calls `google-cloud-spanner`. The SQLAlchemy dialect, the DB-API and the data API all run on one, and both backends give them the same results and the same exceptions. This page shows how to pick a backend, how to share one between an engine and a `Database`, and what happens when your program runs more than one event loop.

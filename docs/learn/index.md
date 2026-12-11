@@ -54,8 +54,19 @@ You store embeddings and look up their nearest neighbors.
 2. [First steps](../tutorial/first-steps.md) and [Models and tables](../tutorial/models.md).
 3. [Vector search](../tutorial/vector-search.md): the column type and the distance functions.
 4. [Vector indexes](../tutorial/vector-indexes.md): approximate searches on large tables.
-5. [Measure vector recall](../how-to/vector-recall.md).
-6. [Connect to Cloud Spanner](../advanced/cloud.md#run-vector-indexes-and-approximate-searches) and [Vector index options](../reference/schema-options.md#vector-index-options).
+5. [Semantic search and RAG retrieval](../how-to/semantic-search.md): store text embeddings and retrieve the closest chunks.
+6. [Measure vector recall](../how-to/vector-recall.md).
+7. [Connect to Cloud Spanner](../advanced/cloud.md#run-vector-indexes-and-approximate-searches) and [Vector index options](../reference/schema-options.md#vector-index-options).
+
+## Query a Spanner Graph { #query-a-spanner-graph }
+
+You have, or want, a property graph in Spanner and you query it from Python with GQL.
+
+1. [First steps](../tutorial/first-steps.md).
+2. [Graph queries](../tutorial/graph-queries.md): `gql()` and `graph_table()` with bound parameters.
+3. [Graph schema](../tutorial/graph-schema.md): declare a property graph in Python and let `create_all()` manage it.
+4. [Migrations with Alembic](../advanced/alembic.md): create and change graphs in migrations.
+5. [Limits and unsupported features](../advanced/limitations.md) and [Graph queries and schema](../reference/graph.md): what holds on Cloud Spanner and what only on the emulator.
 
 ## Test and run CI on the emulator { #test-and-run-ci-on-the-emulator }
 

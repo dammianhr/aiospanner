@@ -1,3 +1,8 @@
+---
+title: "Migrate from the google-cloud-spanner client to async"
+description: "Move code that calls the synchronous google-cloud-spanner client to the async data API of aiospanner."
+---
+
 # Migrate from the google-cloud-spanner client
 
 This recipe moves code that calls the synchronous [google-cloud-spanner](https://cloud.google.com/python/docs/reference/spanner/latest) client (`Client`, `Instance`, `Database`) to aiospanner's [data API](../advanced/data-api.md), `aiospanner.Database`. The two are close: both run SQL, apply mutations, retry aborted transactions and run partitioned DML. What changes is that every call is a coroutine, and that a few calls have no counterpart.

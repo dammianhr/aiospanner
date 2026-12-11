@@ -1,3 +1,8 @@
+---
+title: "Cloud Spanner PostgreSQL dialect with async SQLAlchemy"
+description: "Use Cloud Spanner databases with the PostgreSQL interface from async SQLAlchemy, the DB-API and the data API, with ?dialect=postgresql."
+---
+
 # PostgreSQL-dialect databases
 
 Cloud Spanner can create a database with the PostgreSQL interface instead of GoogleSQL. aiospanner supports both, in every layer: the SQLAlchemy dialect, the DB-API and the data API. The two dialects differ in SQL syntax, types and parameters, so you tell aiospanner which one the database uses.
