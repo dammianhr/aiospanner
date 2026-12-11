@@ -8,3 +8,9 @@ services:
     ports:
       - "127.0.0.1:9010:9010"  # gRPC
       - "127.0.0.1:9020:9020"  # REST
+    # Rotate the logs: the emulator is chatty and the default json-file driver never rotates.
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
