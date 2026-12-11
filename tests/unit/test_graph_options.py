@@ -203,15 +203,21 @@ def test_a_document_without_options_reflects_none() -> None:
     ("text", "value"),
     [
         ("'People'", "People"),
-        ('"People"', "People"),
-        ("'it\\'s'", "it's"),
-        ("'a\\\\b\\n'", "a\\b\n"),
+        ("'it''s'", "it's"),
+        ("''", ""),
+        ("''''", "'"),
+        ("'a'' b'", "a' b"),
+        # Only a quote is doubled: a backslash and a control character come as written.
+        ("'a\\b\n\t'", "a\\b\n\t"),
+        ("""'say "hi"'""", 'say "hi"'),
         ("['human', 'user']", ["human", "user"]),
+        ("['it''s', 'plain']", ["it's", "plain"]),
         ("[]", []),
         ("TRUE", True),
-        # A form that is not read comes back as the text Spanner reported.
+        # A form that was not seen from Cloud Spanner comes back as the text it reported.
         ("r'raw'", "r'raw'"),
-        ("'''triple'''", "'''triple'''"),
+        ('"People"', '"People"'),
+        ("'it\\'s'", "'it\\'s'"),
         ("['unterminated'", "['unterminated'"),
         ("'a' 'b'", "'a' 'b'"),
         ("42", "42"),
