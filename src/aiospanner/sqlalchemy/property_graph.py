@@ -28,6 +28,8 @@ from sqlalchemy.schema import ExecutableDDLElement
 from sqlalchemy.sql import ColumnElement, literal_column
 from sqlalchemy.sql.visitors import replacement_traverse
 
+from aiospanner.sqlalchemy.compiler import render_literal
+
 if TYPE_CHECKING:
     from sqlalchemy.engine import Connection
     from sqlalchemy.sql.compiler import DDLCompiler
@@ -38,6 +40,7 @@ __all__ = [
     "AllColumns",
     "CreatePropertyGraph",
     "DefaultLabel",
+    "Described",
     "DropPropertyGraph",
     "EdgeTable",
     "GraphLabel",
@@ -106,6 +109,32 @@ class NoProperties:
     """Expose no property."""
 
 
+@dataclasses.dataclass(frozen=True)
+class Described:
+    """A property with a description, for :class:`Properties`.
+
+    ``Properties(Described("name", "The full name"), shout=Described(expression, "Shouted"))``
+    gives the property ``name`` and the derived property ``shout`` an
+    ``OPTIONS (description = ...)`` clause. Cloud Spanner accepts it; the emulator
+    rejects it.
+
+    Args:
+        value: A column name or ``Column`` (positional in ``Properties``), or an
+            SQLAlchemy expression (keyword in ``Properties``).
+        description: The description, a ``str`` rendered as a literal.
+
+    Raises:
+        sqlalchemy.exc.ArgumentError: If the description is not a ``str``.
+    """
+
+    value: Any
+    description: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.description, str):
+            raise exc.ArgumentError(f"a description must be a str, got {self.description!r}")
+
+
 @dataclasses.dataclass(frozen=True, eq=False)
 class Properties:
     """Expose chosen columns and derived values as properties.
@@ -113,10 +142,12 @@ class Properties:
     ``Properties("name", Person.age, shout=func.concat(Person.name, "!"))``
     exposes the columns ``name`` and ``age``, and a property ``shout`` whose
     value is an SQLAlchemy expression. A ``str`` is a column name, never SQL.
+    Wrap a property in :class:`Described` to give it a description.
 
     Args:
-        *columns: Column names or ``Column`` objects.
-        **expressions: Property name and the SQLAlchemy expression that gives it.
+        *columns: Column names or ``Column`` objects, or :class:`Described` ones.
+        **expressions: Property name and the SQLAlchemy expression that gives it,
+            or a :class:`Described` one.
 
     Raises:
         sqlalchemy.exc.ArgumentError: If nothing is given, an expression is not
@@ -125,11 +156,21 @@ class Properties:
 
     columns: tuple[str, ...]
     expressions: tuple[tuple[str, ColumnElement[Any]], ...]
+    descriptions: tuple[tuple[str, str], ...]
 
     def __init__(self, /, *columns: _NameOrColumn, **expressions: ColumnElement[Any]) -> None:
-        names = _names(columns, "a property column")
+        plain = [c.value if isinstance(c, Described) else c for c in columns]
+        names = _names(plain, "a property column")
+        described = {
+            name: c.description
+            for name, c in zip(names, columns, strict=True)
+            if isinstance(c, Described)
+        }
         derived: list[tuple[str, ColumnElement[Any]]] = []
         for key, value in expressions.items():
+            if isinstance(value, Described):
+                described[key] = value.description
+                value = value.value
             if not isinstance(value, ColumnElement):
                 raise exc.ArgumentError(
                     f"the property {key!r} must be an SQLAlchemy expression, got {value!r}; "
@@ -143,6 +184,7 @@ class Properties:
             raise exc.ArgumentError(f"Properties() names a property twice: {every}")
         object.__setattr__(self, "columns", names)
         object.__setattr__(self, "expressions", tuple(derived))
+        object.__setattr__(self, "descriptions", tuple(described.items()))
 
 
 _PropertiesClause = AllColumns | NoProperties | Properties
@@ -169,14 +211,31 @@ class GraphLabel:
 class DefaultLabel:
     """The label named like the element, with the properties it exposes.
 
+    Cloud Spanner accepts ``OPTIONS`` after ``DEFAULT LABEL`` but not after
+    ``LABEL name``, so only this label carries a description and synonyms. The
+    emulator rejects them.
+
     Args:
         properties: What the label exposes; all columns by default.
+        description: A description of the label, rendered as a ``str`` literal.
+        synonyms: Other names for the label, rendered as an array of ``str`` literals.
+
+    Raises:
+        sqlalchemy.exc.ArgumentError: If the properties are not a properties clause, the
+            description is not a ``str`` or the synonyms are not a sequence of ``str``.
     """
 
     properties: _PropertiesClause = AllColumns()
+    description: str | None = None
+    synonyms: Sequence[str] = ()
 
     def __post_init__(self) -> None:
         _check_properties(self.properties)
+        if self.description is not None and not isinstance(self.description, str):
+            raise exc.ArgumentError(f"a description must be a str, got {self.description!r}")
+        if isinstance(self.synonyms, str) or not all(isinstance(s, str) for s in self.synonyms):
+            raise exc.ArgumentError(f"synonyms must be a sequence of str, got {self.synonyms!r}")
+        object.__setattr__(self, "synonyms", tuple(self.synonyms))
 
 
 def _check_properties(value: Any) -> None:
@@ -505,7 +564,9 @@ class PropertyGraph:
           number when a table backs several elements. When the references cannot
           be matched to node tables with certainty, rebuilding raises rather than
           guess which node an edge ends at.
-        * Graph options are not reflected, so they are not set.
+        * Graph options are not reflected, so they are not set. The description and
+          synonyms of a default label and the description of a property are rebuilt
+          when the database reports them (Cloud Spanner does, the emulator does not).
         * Derived property expressions are Spanner's text, wrapped in
           ``literal_column()``.
 
@@ -745,8 +806,23 @@ def _label(label: GraphLabel | DefaultLabel, compiler: DDLCompiler) -> str:
         if isinstance(label, DefaultLabel)
         else f"LABEL {compiler.preparer.quote(label.name)}"
     )
+    if isinstance(label, DefaultLabel):
+        options = _options(
+            [
+                ("description", label.description),
+                ("synonyms", list(label.synonyms) if label.synonyms else None),
+            ]
+        )
+        if options:
+            head += " " + options
     properties = _properties(label.properties, compiler, bare=False)
     return f"{head} {properties}" if properties else head
+
+
+def _options(pairs: Iterable[tuple[str, Any]]) -> str:
+    """``OPTIONS (name = literal, ...)`` for the options that are set; empty for none."""
+    items = [f"{name} = {render_literal(value)}" for name, value in pairs if value is not None]
+    return f"OPTIONS ({', '.join(items)})" if items else ""
 
 
 def _properties(clause: _PropertiesClause, compiler: DDLCompiler, *, bare: bool) -> str:
@@ -758,12 +834,18 @@ def _properties(clause: _PropertiesClause, compiler: DDLCompiler, *, bare: bool)
         if not clause.except_:
             return "PROPERTIES ALL COLUMNS" if bare else ""
         return f"PROPERTIES ALL COLUMNS EXCEPT {_columns(compiler, clause.except_)}"
-    items = [quote(name) for name in clause.columns]
+    descriptions = dict(clause.descriptions)
+
+    def described(item: str, name: str) -> str:
+        options = _options([("description", descriptions.get(name))])
+        return f"{item} {options}" if options else item
+
+    items = [described(quote(name), name) for name in clause.columns]
     for key, expression in clause.expressions:
         rendered = compiler.sql_compiler.process(
             expression, include_table=False, literal_binds=True
         )
-        items.append(f"{rendered} AS {quote(key)}")
+        items.append(described(f"{rendered} AS {quote(key)}", key))
     return f"PROPERTIES ({', '.join(items)})"
 
 
@@ -888,6 +970,7 @@ def _rebuild(
     node_names = _node_names(reflected)
     used = set(node_names)
     label_properties = {label["name"]: label["properties"] for label in reflected["labels"]}
+    label_options = {label["name"]: label.get("options", {}) for label in reflected["labels"]}
 
     def table_of(table: str) -> Table | str:
         return metadata.tables.get(table, table)
@@ -897,7 +980,7 @@ def _rebuild(
             table_of(element["table"]),
             key=element["key"] or None,
             alias=None if node_names[index] == element["table"] else node_names[index],
-            labels=_labels(element, label_properties),
+            labels=_labels(element, node_names[index], label_properties, label_options),
             dynamic_label=element["dynamic_label"],
             dynamic_properties=element["dynamic_properties"],
         )
@@ -930,7 +1013,7 @@ def _rebuild(
                     destination["edge_columns"],
                     destination["node_columns"],
                 ),
-                labels=_labels(element, label_properties),
+                labels=_labels(element, edge_name, label_properties, label_options),
                 dynamic_label=element["dynamic_label"],
                 dynamic_properties=element["dynamic_properties"],
             )
@@ -1004,21 +1087,53 @@ def _node_names(reflected: ReflectedPropertyGraph) -> list[str]:
     return names
 
 
-def _labels(element: ReflectedElement, label_properties: dict[str, list[str]]) -> list[GraphLabel]:
+def _labels(
+    element: ReflectedElement,
+    name: str,
+    label_properties: dict[str, list[str]],
+    label_options: dict[str, dict[str, Any]],
+) -> list[GraphLabel | DefaultLabel]:
     expressions = {p["name"]: p["expression"] for p in element["properties"]}
-    labels = []
+    descriptions = {
+        p["name"]: p["options"]["description"]
+        for p in element["properties"]
+        if isinstance(p.get("options", {}).get("description"), str)
+    }
+    labels: list[GraphLabel | DefaultLabel] = []
     for label in element["labels"]:
         names = label_properties.get(label, [])
-        if not names:
-            labels.append(GraphLabel(label, NoProperties()))
-            continue
-        columns: list[str] = []
-        derived: dict[str, ColumnElement[Any]] = {}
-        for property_name in names:
-            expression = expressions.get(property_name, property_name)
-            if expression in (property_name, f"`{property_name}`"):
-                columns.append(property_name)
-            else:
-                derived[property_name] = literal_column(expression)
-        labels.append(GraphLabel(label, Properties(*columns, **derived)))
+        clause: NoProperties | Properties = NoProperties()
+        if names:
+            columns: list[Any] = []
+            derived: dict[str, Any] = {}
+            for property_name in names:
+                expression = expressions.get(property_name, property_name)
+                description = descriptions.get(property_name)
+                plain = expression in (property_name, f"`{property_name}`")
+                value: Any = property_name if plain else literal_column(expression)
+                if description is not None:
+                    value = Described(value, description)
+                if plain:
+                    columns.append(value)
+                else:
+                    derived[property_name] = value
+            clause = Properties(*columns, **derived)
+        options = label_options.get(label, {})
+        description = options.get("description")
+        synonyms = options.get("synonyms")
+        # Cloud Spanner takes OPTIONS only after DEFAULT LABEL, the label named like the element.
+        if label.lower() == name.lower() and (
+            isinstance(description, str) or isinstance(synonyms, list)
+        ):
+            labels.append(
+                DefaultLabel(
+                    clause,
+                    description=description if isinstance(description, str) else None,
+                    synonyms=[s for s in synonyms if isinstance(s, str)]
+                    if isinstance(synonyms, list)
+                    else (),
+                )
+            )
+        else:
+            labels.append(GraphLabel(label, clause))
     return labels
