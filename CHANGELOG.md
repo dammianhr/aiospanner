@@ -19,6 +19,7 @@ All notable changes to this project are documented in this file. The format foll
 
 - The `bindparam()` types of a `text()` statement reach Spanner. SQLAlchemy does not call `setinputsizes` for plain text, so `bindparam("doc", type_=JSON)` was sent as `STRING` and `bindparam("v", type_=Vector(n))` as `ARRAY<FLOAT64>`, and `JSON_TYPE`, `COSINE_DISTANCE` and an `INSERT` into a `FLOAT32` column rejected them. The execution context now declares the typed binds, on both dialects and both backends. A bind with no type, and everything sent through `exec_driver_sql()`, is still inferred from the value.
 - A lone `table.drop()` of a table that a registered graph uses raises `InvalidRequestError` on Cloud Spanner, as it does on the emulator. The lookup of the graph read `INFORMATION_SCHEMA` inside the read-write transaction of the drop, which Cloud Spanner rejects with "Unsupported concurrency mode", so the call failed with a `ProgrammingError`; it now runs as a single-use read.
+- Autogenerate no longer fails with `KeyError` for a property graph whose edge names a node in another case than the node declares and leaves out the node columns, as in `NodeReference("person", ["id"])` over the node `Person`. `PropertyGraph` already treats the two names as one; the signature of a declared graph now resolves the reference the same way and uses the name the node declares.
 
 ## [0.2.7] - 2026-12-10
 
