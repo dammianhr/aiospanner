@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- The titles of the home page and ten other pages of the documentation site are shorter, so a search result does not cut them: each fits in 60 characters.
+
 ## [0.3.1] - 2026-12-11
 
 The package and the documentation are easier to find: they name vector search and Spanner Graph, and the site gets search and social metadata. No change to the library code.

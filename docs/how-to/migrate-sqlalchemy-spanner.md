@@ -1,5 +1,5 @@
 ---
-title: "Migrate from sqlalchemy-spanner to async SQLAlchemy"
+title: "Migrate from sqlalchemy-spanner to async"
 description: "Move an application from sqlalchemy-spanner, Google's synchronous SQLAlchemy dialect, to the aiospanner asyncio dialect for Cloud Spanner."
 ---
 

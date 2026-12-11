@@ -1,5 +1,5 @@
 ---
-title: "Migrate from the google-cloud-spanner client to async"
+title: "Migrate from google-cloud-spanner to async"
 description: "Move code that calls the synchronous google-cloud-spanner client to the async data API of aiospanner."
 ---
 
