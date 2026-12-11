@@ -130,10 +130,12 @@ class AsyncConnection:
         # abort the first transaction after a schema change.
         self._after_ddl = False
         # The DML of a transaction that opened right after DDL and has run nothing
-        # else, kept to run again if Cloud Spanner aborts its commit. ``None``
-        # once a statement that returns rows ran, or when the transaction did not
-        # open after DDL.
-        self._replay: list[Callable[[ReadWriteTransaction], Awaitable[Any]]] | None = None
+        # else, each with the row count it reported, kept to run again if Cloud
+        # Spanner aborts its commit. ``None`` once a statement that returns rows
+        # ran, or when the transaction did not open after DDL.
+        self._replay: list[tuple[Callable[[ReadWriteTransaction], Awaitable[Any]], Any]] | None = (
+            None
+        )
         self._closed = False
 
     @property
@@ -258,8 +260,8 @@ class AsyncConnection:
 
         Spanner can also abort the commit of that transaction. A transaction
         that opened after DDL and has run only DML without ``THEN RETURN``
-        (``replayable``) keeps its statements, so :meth:`commit` can run them
-        again once in a new transaction.
+        (``replayable``) keeps its statements with the row counts they reported,
+        so :meth:`commit` can run them again once in a new transaction.
         """
         after_ddl, self._after_ddl = self._after_ddl, False
         opens = self._txn is None
@@ -286,7 +288,7 @@ class AsyncConnection:
             result = await self._guard(statement(txn))
         if self._replay is not None:
             if replayable:
-                self._replay.append(statement)
+                self._replay.append((statement, result))
             else:
                 self._replay = None
         return result
@@ -342,29 +344,38 @@ class AsyncConnection:
     async def _replay_commit(
         self,
         aborted: ReadWriteTransaction,
-        statements: list[Callable[[ReadWriteTransaction], Awaitable[Any]]],
+        statements: list[tuple[Callable[[ReadWriteTransaction], Awaitable[Any]], Any]],
         exc: TransactionAbortedError,
     ) -> None:
         """Run the DML of a transaction again after Spanner aborted its commit.
 
         Only a transaction that opened after DDL and ran DML without
-        ``THEN RETURN`` comes here, so the statements do not depend on a result
-        the caller saw. They run once, in a new transaction, after the delay
-        Spanner asked for; a second abort reaches the caller.
+        ``THEN RETURN`` comes here. The statements run once, in a new
+        transaction, after the delay Spanner asked for. The caller saw the row
+        count of each one, so a statement that affects another number of rows
+        now does not commit: the transaction is rolled back and the original
+        abort reaches the caller, who runs the unit of work again. A second
+        abort of the commit reaches the caller as well.
         """
         with contextlib.suppress(Error):
             await aborted.rollback()  # the transaction is gone; the retry does not depend on it
         self.retry_of = exc.transaction_id
         await _wait_for(exc)
         txn = await self._read_write()
+        changed = False
         try:
-            for statement in statements:
-                await self._guard(statement(txn))
-            self._txn = None
-            await txn.commit()
+            for statement, seen in statements:
+                if await self._guard(statement(txn)) != seen:
+                    changed = True
+                    break
+            if not changed:
+                self._txn = None
+                await txn.commit()
         except TransactionAbortedError as again:
             again.transaction_id = txn.transaction_id
             raise
+        if changed:
+            raise exc  # the open transaction is rolled back when the unit of work ends
 
     async def rollback(self) -> None:
         """Discard buffered DDL and roll the transaction back."""
