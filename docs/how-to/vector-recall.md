@@ -1,3 +1,8 @@
+---
+title: "Measure the recall of Spanner vector search"
+description: "Measure the recall of an approximate nearest neighbor (ANN) search on Cloud Spanner by comparing each ANN query with the exact KNN result."
+---
+
 # Measure vector recall
 
 An approximate nearest neighbor (ANN) search reads a vector index and can miss some of the true nearest neighbors. Recall is the share of the true neighbors it finds. This recipe measures recall by running each query twice, once as an exact K-nearest neighbors (KNN) search and once as an ANN search, and comparing the results, so you can pick the smallest `num_leaves_to_search` that is good enough for your application.

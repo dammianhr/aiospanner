@@ -1,3 +1,8 @@
+---
+title: "Alembic migrations for Cloud Spanner"
+description: "Run Alembic migrations on Cloud Spanner with an async env.py, on GoogleSQL and PostgreSQL-dialect databases, with autogenerate and Spanner Graph property graphs."
+---
+
 # Migrations with Alembic
 
 aiospanner runs [Alembic](https://alembic.sqlalchemy.org/) migrations on GoogleSQL and PostgreSQL-dialect databases, with the native and the threaded backend. Alembic is synchronous, so the migration environment is Alembic's own async template: it opens an `AsyncEngine` and hands Alembic a synchronous connection with `run_sync`. The [example project](https://github.com/dammianhr/aiospanner/tree/main/examples/alembic) has every file of this page, and its tests run it on both backends and both dialects.

@@ -1,3 +1,8 @@
+---
+title: "Migrate from sqlalchemy-spanner to async SQLAlchemy"
+description: "Move an application from sqlalchemy-spanner, Google's synchronous SQLAlchemy dialect, to the aiospanner asyncio dialect for Cloud Spanner."
+---
+
 # Migrate from sqlalchemy-spanner
 
 This recipe moves an application from [sqlalchemy-spanner](https://github.com/googleapis/google-cloud-python/tree/main/packages/sqlalchemy-spanner), Google's synchronous SQLAlchemy dialect, to aiospanner's asyncio dialect. Your models and most queries stay as they are; what changes is the URL, the engine and session classes, how aborted transactions are retried, and a few execution options.

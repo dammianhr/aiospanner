@@ -1,3 +1,7 @@
+---
+description: "Run Cloud Spanner read-write transactions from async Python with run_transaction, which reruns aborted transactions and keeps their lock priority."
+---
+
 # Transactions and retries
 
 Twenty buyers try to buy tickets for the same concert at the same moment. Spanner aborts some of their transactions to resolve the conflicts, and `run_transaction` runs each aborted one again until every buyer has a ticket:

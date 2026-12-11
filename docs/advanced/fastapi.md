@@ -1,3 +1,8 @@
+---
+title: "FastAPI with Cloud Spanner: lifespan, sessions and error handlers"
+description: "Use Cloud Spanner in a FastAPI app with aiospanner[fastapi]: one engine in the lifespan, a session or read-only reader per request and errors mapped to HTTP status codes."
+---
+
 # FastAPI integration
 
 `aiospanner.fastapi` gives a FastAPI app three things that every app on Spanner needs: a lifespan that opens the engine and the data API, dependencies that give each request a session, and exception handlers that turn database errors into HTTP status codes. It reads no settings, creates no tables and adds no routes or middleware. [Use it in a web app](../tutorial/web-app.md) walks through a complete app, and [ADR-0005](../decisions/0005-fastapi.md) records the design.

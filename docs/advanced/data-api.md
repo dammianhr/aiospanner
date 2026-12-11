@@ -1,3 +1,8 @@
+---
+title: "Cloud Spanner mutations, BatchWrite and partitioned DML in Python"
+description: "Load data with mutations split under Spanner's commit limits, BatchWrite and partitioned DML from async Python."
+---
+
 # Data API in depth
 
 `aiospanner.Database` runs SQL and mutations without an ORM. The tutorial's [data API chapter](../tutorial/data-api.md) shows how to open a database and load rows; this page covers the rest: result sets, streams, snapshots, transactions you control, how large writes are split, `BatchWrite`, partitioned DML and schema changes.

@@ -1,3 +1,8 @@
+---
+title: "SQLModel with Cloud Spanner"
+description: "Use SQLModel models with Cloud Spanner through the spanner+aiospanner asyncio dialect."
+---
+
 # SQLModel
 
 [SQLModel](https://sqlmodel.tiangolo.com/) models work on the `spanner+aiospanner` dialect as they are: SQLModel builds on SQLAlchemy, and the engine is a regular `AsyncEngine`. This page shows a complete program and the two things to know: use SQLModel's `AsyncSession`, and build the session factory for `run_transaction` with `class_=AsyncSession`.

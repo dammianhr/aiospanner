@@ -1,6 +1,6 @@
 # The docs workflow sets DOCS_SITE_NAME to "aiospanner <version>", read from pyproject.toml.
 site_name: !ENV [DOCS_SITE_NAME, aiospanner]
-site_description: Unofficial async Cloud Spanner for Python, with a SQLAlchemy 2.1 asyncio dialect for GoogleSQL and PostgreSQL databases, vector search and a data API for bulk work.
+site_description: Unofficial async Cloud Spanner for Python, with a SQLAlchemy 2.1 asyncio dialect for GoogleSQL and PostgreSQL databases, vector search, Spanner Graph queries and a data API for bulk work.
 site_url: https://dammianhr.github.io/aiospanner/
 repo_url: https://github.com/dammianhr/aiospanner
 repo_name: dammianhr/aiospanner
@@ -14,6 +14,7 @@ validation:
 theme:
   name: material
   variant: classic
+  custom_dir: overrides
   logo: assets/brand/isotype.svg
   favicon: assets/brand/favicon.svg
   icon:
@@ -95,7 +96,7 @@ plugins:
       markdown_description: >
         aiospanner is an unofficial async toolkit for Cloud Spanner: a SQLAlchemy 2.1 asyncio dialect
         (spanner+aiospanner) for GoogleSQL and PostgreSQL-dialect databases, an async DB-API, a data API for mutations, BatchWrite and partitioned
-        DML, vector search helpers and pytest fixtures for the Spanner emulator. Start with the
+        DML, vector search helpers, Spanner Graph (GQL) queries and pytest fixtures for the Spanner emulator. Start with the
         coding-agent guide for the rules that prevent most bugs.
       sections:
         Start here:
@@ -168,6 +169,7 @@ nav:
       - How-to recipes:
           - how-to/index.md
           - Use aiospanner in other async applications: how-to/async-workloads.md
+          - Semantic search and RAG retrieval: how-to/semantic-search.md
           - Measure vector recall: how-to/vector-recall.md
           - Apply schema changes: how-to/schema-changes.md
           - Migrate from sqlalchemy-spanner: how-to/migrate-sqlalchemy-spanner.md

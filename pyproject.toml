@@ -5,13 +5,34 @@ build-backend = "hatchling.build"
 [project]
 name = "aiospanner"
 version = "0.4.0"
-description = "Unofficial async Cloud Spanner toolkit: SQLAlchemy 2.1 asyncio dialect for GoogleSQL and PostgreSQL databases, async DB-API, vector search and a data API for mutations, BatchWrite and partitioned DML."
+description = "Unofficial async Cloud Spanner toolkit for Python: SQLAlchemy 2.1 asyncio dialect for GoogleSQL and PostgreSQL databases, vector search (KNN and ANN), Spanner Graph queries (GQL) and a data API for mutations, BatchWrite and partitioned DML."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "aiospanner contributors" }]
-keywords = ["spanner", "cloud-spanner", "sqlalchemy", "alembic", "fastapi", "asyncio", "dbapi", "postgresql", "vector-search"]
+keywords = [
+    "spanner",
+    "cloud-spanner",
+    "google-cloud-spanner",
+    "sqlalchemy",
+    "sqlalchemy-dialect",
+    "alembic",
+    "fastapi",
+    "asyncio",
+    "async",
+    "dbapi",
+    "postgresql",
+    "vector-search",
+    "vector-database",
+    "embeddings",
+    "knn",
+    "ann",
+    "spanner-graph",
+    "graph-database",
+    "property-graph",
+    "gql",
+]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Framework :: AsyncIO",
@@ -27,6 +48,7 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Topic :: Database",
     "Topic :: Database :: Front-Ends",
+    "Topic :: Software Development :: Libraries :: Python Modules",
     "Typing :: Typed",
 ]
 dependencies = [
@@ -40,6 +62,8 @@ Repository = "https://github.com/dammianhr/aiospanner"
 Issues = "https://github.com/dammianhr/aiospanner/issues"
 Changelog = "https://github.com/dammianhr/aiospanner/blob/main/CHANGELOG.md"
 Documentation = "https://dammianhr.github.io/aiospanner/"
+"Vector search guide" = "https://dammianhr.github.io/aiospanner/tutorial/vector-search/"
+"Spanner Graph guide" = "https://dammianhr.github.io/aiospanner/tutorial/graph-queries/"
 
 [project.optional-dependencies]
 alembic = ["alembic>=1.18,<2"]

@@ -7,7 +7,12 @@
 
 # aiospanner
 
-Unofficial async toolkit for [Cloud Spanner](https://cloud.google.com/spanner). It gives you a SQLAlchemy 2.1 asyncio dialect (`spanner+aiospanner`) for GoogleSQL and PostgreSQL-dialect databases, vector search helpers, and a data API for the bulk work that SQL is a poor fit for: mutations, `BatchWrite`, partitioned DML and schema changes.
+[![PyPI](https://img.shields.io/pypi/v/aiospanner)](https://pypi.org/project/aiospanner/)
+[![Python versions](https://img.shields.io/pypi/pyversions/aiospanner)](https://pypi.org/project/aiospanner/)
+[![CI](https://github.com/dammianhr/aiospanner/actions/workflows/ci.yml/badge.svg)](https://github.com/dammianhr/aiospanner/actions/workflows/ci.yml)
+[![License](https://img.shields.io/pypi/l/aiospanner)](https://github.com/dammianhr/aiospanner/blob/main/LICENSE)
+
+Unofficial async Python toolkit for [Cloud Spanner](https://cloud.google.com/spanner). It gives you a SQLAlchemy 2.1 asyncio dialect (`spanner+aiospanner`) for GoogleSQL and PostgreSQL-dialect databases, **vector search** (a `Vector` column type, KNN and ANN queries, vector indexes), **Spanner Graph** queries with GQL, and a data API for the bulk work that SQL is a poor fit for: mutations, `BatchWrite`, partitioned DML and schema changes.
 
 It runs on the official `google-cloud-spanner` client and depends only on that package and `sqlalchemy[asyncio]`.
 
@@ -134,6 +139,34 @@ engine = create_async_engine(
 ```
 
 The client authenticates with [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials). To pass explicit credentials, use `connect_args={"credentials": credentials}`.
+
+## Vector search and Spanner Graph
+
+Vector search and graph queries are plain SQLAlchemy statements. These snippets are excerpts of tested scripts: [Vector search](https://dammianhr.github.io/aiospanner/tutorial/vector-search/) and [Graph queries](https://dammianhr.github.io/aiospanner/tutorial/graph-queries/) run them end to end on the emulator.
+
+Find the songs closest to an embedding with cosine distance (`mood` is a `Vector(3)` column; real embeddings have hundreds of dimensions):
+
+```python
+from aiospanner.sqlalchemy import cosine_distance
+
+distance = cosine_distance(Song.mood, [1.0, 0.0, 0.6]).label("distance")
+nearest = select(Song.title, distance).where(Song.mood.is_not(None)).order_by(distance).limit(3)
+rows = (await session.execute(nearest)).all()
+```
+
+Query a Spanner Graph with GQL, with bound parameters:
+
+```python
+from aiospanner.sqlalchemy import gql
+
+owned = gql(
+    "GRAPH FinGraph MATCH (:Person {id: @id})-[:Owns]->(a:Account) RETURN a.id AS id, a.nick AS nick",
+    id=1,
+)
+rows = (await conn.execute(owned)).all()
+```
+
+[Vector indexes](https://dammianhr.github.io/aiospanner/tutorial/vector-indexes/) cover approximate nearest neighbors (ANN), [Graph schema](https://dammianhr.github.io/aiospanner/tutorial/graph-schema/) declares a property graph in Python, and [Measure vector recall](https://dammianhr.github.io/aiospanner/how-to/vector-recall/) checks an ANN index against exact search.
 
 ## Before you write transactional code
 

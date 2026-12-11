@@ -1,3 +1,8 @@
+---
+title: "Spanner Graph queries in Python with GQL and SQLAlchemy"
+description: "Run Spanner Graph queries with GQL and GRAPH_TABLE from async SQLAlchemy in Python, with bound parameters and nodes and edges returned as JSON."
+---
+
 # Graph queries
 
 This page queries a Spanner Graph with GQL and with `GRAPH_TABLE`, from SQLAlchemy:

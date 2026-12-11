@@ -1,3 +1,7 @@
+---
+description: "Build a small FastAPI app on Cloud Spanner: one engine, one session per request, retries, error handling, keyset pagination and vector search."
+---
+
 # Use it in a web app
 
 This page walks through a small FastAPI app on the aiospanner SQLAlchemy dialect: one engine for the app, one session per request, a counter that survives aborts, error handling, keyset pagination, bulk loading and a vector search route. The app is the tested example in [`examples/fastapi`](https://github.com/dammianhr/aiospanner/tree/main/examples/fastapi):
