@@ -6,7 +6,7 @@ The functions that run Spanner Graph queries from SQLAlchemy, and the objects th
 from aiospanner.sqlalchemy import gql, graph_table, quote_identifier
 from aiospanner.sqlalchemy import (
     PropertyGraph, NodeTable, EdgeTable, NodeReference,
-    GraphLabel, DefaultLabel, AllColumns, NoProperties, Properties,
+    GraphLabel, DefaultLabel, AllColumns, NoProperties, Properties, Described,
     CreatePropertyGraph, DropPropertyGraph, property_graphs,
 )
 ```
@@ -50,6 +50,8 @@ from aiospanner.sqlalchemy import (
 ::: aiospanner.sqlalchemy.property_graph.NoProperties
 
 ::: aiospanner.sqlalchemy.property_graph.Properties
+
+::: aiospanner.sqlalchemy.property_graph.Described
 
 ::: aiospanner.sqlalchemy.property_graph.property_graphs
 

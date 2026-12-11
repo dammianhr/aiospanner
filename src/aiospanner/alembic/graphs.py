@@ -31,6 +31,7 @@ from aiospanner.sqlalchemy.graph_reflection import ReflectedElement, ReflectedPr
 from aiospanner.sqlalchemy.property_graph import (
     AllColumns,
     DefaultLabel,
+    Described,
     EdgeTable,
     GraphLabel,
     NodeReference,
@@ -53,6 +54,13 @@ __all__ = [
 ]
 
 _TOKEN = re.compile(r"`([^`]+)`|([A-Za-z_][A-Za-z0-9_]*)")
+
+_LABEL_OPTIONS = ("description", "synonyms")
+"""The label options a ``DefaultLabel`` can carry, the ones that take part in a comparison."""
+_PROPERTY_OPTIONS = ("description",)
+"""The property options a ``Described`` property can carry."""
+
+_Options = tuple[tuple[str, tuple[tuple[str, Any], ...]], ...]
 
 
 class GraphSignatureError(Exception):
@@ -77,6 +85,11 @@ class ElementSignature:
     dynamic_properties: str | None
     source: tuple[str, tuple[str, ...], tuple[str, ...]] | None
     destination: tuple[str, tuple[str, ...], tuple[str, ...]] | None
+    label_options: _Options = ()
+    """``(label, ((option, value), ...))`` pairs, names in lower case, for the labels that
+    have options: ``description`` and ``synonyms``."""
+    property_options: _Options = ()
+    """``(property, ((option, value), ...))`` pairs, names in lower case: ``description``."""
 
     @property
     def properties(self) -> dict[str, str]:
@@ -95,6 +108,8 @@ class ElementSignature:
             _lower(self.dynamic_properties),
             _reference(self.source),
             _reference(self.destination),
+            self.label_options,
+            self.property_options,
         )
 
 
@@ -130,6 +145,16 @@ class GraphSignature:
 
 def _lower(value: str | None) -> str | None:
     return None if value is None else value.lower()
+
+
+def _options(owner: str, values: Mapping[str, Any], known: Sequence[str]) -> _Options:
+    """``(owner, options)`` as a one-item tuple, or nothing when no known option is set."""
+    items = tuple(
+        (name, tuple(value) if isinstance(value, list | tuple) else value)
+        for name, value in sorted(values.items())
+        if name in known and value not in (None, (), [])
+    )
+    return ((owner.lower(), items),) if items else ()
 
 
 def _reference(
@@ -195,17 +220,20 @@ def reflected_signature(reflected: ReflectedPropertyGraph) -> GraphSignature:
         Its signature.
     """
     by_label = {label["name"]: label["properties"] for label in reflected["labels"]}
+    options = {label["name"]: label.get("options", {}) for label in reflected["labels"]}
     return GraphSignature(
         reflected["name"],
         tuple(
-            _reflected_element(element, by_label)
+            _reflected_element(element, by_label, options)
             for element in (*reflected["node_tables"], *reflected["edge_tables"])
         ),
     )
 
 
 def _reflected_element(
-    element: ReflectedElement, by_label: Mapping[str, Sequence[str]]
+    element: ReflectedElement,
+    by_label: Mapping[str, Sequence[str]],
+    label_options: Mapping[str, Mapping[str, Any]],
 ) -> ElementSignature:
     expressions = {p["name"]: p["expression"] for p in element["properties"]}
     labels = tuple(
@@ -218,6 +246,16 @@ def _reflected_element(
             ),
         )
         for label in element["labels"]
+    )
+    reflected_label_options = tuple(
+        found
+        for label in element["labels"]
+        for found in _options(label, label_options.get(label, {}), _LABEL_OPTIONS)
+    )
+    reflected_property_options = tuple(
+        found
+        for p in element["properties"]
+        for found in _options(p["name"], p.get("options", {}), _PROPERTY_OPTIONS)
     )
     source = element.get("source")
     destination = element.get("destination")
@@ -239,6 +277,8 @@ def _reflected_element(
             tuple(destination["edge_columns"]),
             tuple(destination["node_columns"]),
         ),
+        label_options=tuple(sorted(reflected_label_options)),
+        property_options=tuple(sorted(reflected_property_options)),
     )
 
 
@@ -276,6 +316,7 @@ def declared_signature(graph: PropertyGraph) -> GraphSignature:
     elements = []
     for element in graph.elements:
         table = tables[element.name]
+        label_options, property_options = _declared_options(element)
         source = destination = None
         if isinstance(element, EdgeTable):
             source, destination = reference(element.source), reference(element.destination)
@@ -290,9 +331,39 @@ def declared_signature(graph: PropertyGraph) -> GraphSignature:
                 dynamic_properties=element.dynamic_properties,
                 source=source,
                 destination=destination,
+                label_options=label_options,
+                property_options=property_options,
             )
         )
     return GraphSignature(graph.name, tuple(elements))
+
+
+def _declared_options(element: NodeTable | EdgeTable) -> tuple[_Options, _Options]:
+    """The label and property options a declared element carries."""
+    labels: list[Any] = []
+    clauses: list[Any] = []
+    for label in element.labels:
+        clauses.append(label.properties)
+        if isinstance(label, DefaultLabel):
+            labels.extend(
+                _options(
+                    element.name,
+                    {"description": label.description, "synonyms": label.synonyms},
+                    _LABEL_OPTIONS,
+                )
+            )
+    if element.properties is not None:
+        clauses.append(element.properties)
+    described: dict[str, str] = {}
+    for clause in clauses:
+        if isinstance(clause, Properties):
+            described.update({name.lower(): text for name, text in clause.descriptions})
+    properties = [
+        found
+        for name, text in described.items()
+        for found in _options(name, {"description": text}, _PROPERTY_OPTIONS)
+    ]
+    return tuple(sorted(labels)), tuple(sorted(properties))
 
 
 def _table(graph: PropertyGraph, element: NodeTable | EdgeTable) -> Table:
@@ -369,10 +440,22 @@ def explicit_graph(graph: PropertyGraph) -> PropertyGraph:
     nodes: list[NodeTable] = []
     edges: list[EdgeTable] = []
     for element in signature.elements:
+        label_options = dict(element.label_options)
+        property_options = {name: dict(items) for name, items in element.property_options}
         common: dict[str, Any] = {
             "key": list(element.key),
             "alias": None if element.name == element.table else element.name,
-            "labels": [_explicit_label(label, props) for label, props in element.labels],
+            "labels": [
+                _explicit_label(
+                    label,
+                    props,
+                    dict(label_options.get(label.lower(), ()))
+                    if label.lower() == element.name.lower()
+                    else {},
+                    property_options,
+                )
+                for label, props in element.labels
+            ],
             "dynamic_label": element.dynamic_label,
             "dynamic_properties": element.dynamic_properties,
         }
@@ -399,17 +482,33 @@ def explicit_graph(graph: PropertyGraph) -> PropertyGraph:
     )
 
 
-def _explicit_label(label: str, properties: Iterable[tuple[str, str]]) -> GraphLabel:
-    columns: list[str] = []
+def _explicit_label(
+    label: str,
+    properties: Iterable[tuple[str, str]],
+    options: Mapping[str, Any],
+    property_options: Mapping[str, Mapping[str, Any]],
+) -> GraphLabel | DefaultLabel:
+    columns: list[Any] = []
     derived: dict[str, Any] = {}
     for name, expression in properties:
+        description = property_options.get(name.lower(), {}).get("description")
+
+        def described(value: Any, description: str | None = description) -> Any:
+            return value if description is None else Described(value, description)
+
         if _squeeze(expression) == _squeeze(name):
-            columns.append(name)
+            columns.append(described(name))
         else:
-            derived[name] = literal_column(expression)
-    if not columns and not derived:
-        return GraphLabel(label, NoProperties())
-    return GraphLabel(label, Properties(*columns, **derived))
+            derived[name] = described(literal_column(expression))
+    clause: NoProperties | Properties = (
+        Properties(*columns, **derived) if columns or derived else NoProperties()
+    )
+    if options:
+        # Only a default label takes OPTIONS, and it is the label named like its element.
+        return DefaultLabel(
+            clause, description=options.get("description"), synonyms=options.get("synonyms", ())
+        )
+    return GraphLabel(label, clause)
 
 
 def previous_graph(reflected: ReflectedPropertyGraph) -> PropertyGraph | None:

@@ -14,7 +14,10 @@ plain ``dict`` that tests and migrations can compare. The JSON has quirks
   sorts them. Key columns and the columns of a node reference keep the order of
   the DDL, because that order is part of their meaning.
 * ``ALL COLUMNS`` comes back expanded, and ``NO PROPERTIES`` leaves keys out.
-* Graph, label and property options are not reported at all.
+* The emulator does not report label and property options, or any graph option.
+  Cloud Spanner reports them as ``{"name", "type", "value"}`` entries whose value is the
+  SQL literal, such as ``'People'`` or ``['human', 'user']``. :func:`parse_property_graph`
+  decodes the ones with a simple literal and keeps the text of the others.
 """
 
 from __future__ import annotations
@@ -55,6 +58,8 @@ class ReflectedProperty(TypedDict):
     name: str
     expression: str
     """The expression as Spanner stores it: the column name for a plain column."""
+    options: NotRequired[dict[str, Any]]
+    """The options of the property, such as ``description``; absent when there are none."""
 
 
 class ReflectedElement(TypedDict):
@@ -85,6 +90,8 @@ class ReflectedLabel(TypedDict):
     name: str
     properties: list[str]
     """Sorted; empty for ``NO PROPERTIES``."""
+    options: NotRequired[dict[str, Any]]
+    """The options of the label (``description``, ``synonyms``); absent when there are none."""
 
 
 class ReflectedPropertyGraph(TypedDict):
@@ -124,12 +131,7 @@ def parse_property_graph(name: str, metadata: Mapping[str, Any] | str) -> Reflec
         key=lambda e: (e["table"], e["labels"]),
     )
     labels = sorted(
-        (
-            ReflectedLabel(
-                name=raw["name"], properties=sorted(raw.get("propertyDeclarationNames", []))
-            )
-            for raw in document.get("labels", [])
-        ),
+        (_label(raw) for raw in document.get("labels", [])),
         key=lambda label: label["name"],
     )
     types = {
@@ -145,15 +147,89 @@ def parse_property_graph(name: str, metadata: Mapping[str, Any] | str) -> Reflec
     )
 
 
+def _label(raw: Mapping[str, Any]) -> ReflectedLabel:
+    label = ReflectedLabel(
+        name=raw["name"], properties=sorted(raw.get("propertyDeclarationNames", []))
+    )
+    options = _options(raw)
+    if options:
+        label["options"] = options
+    return label
+
+
+def _property(definition: Mapping[str, Any]) -> ReflectedProperty:
+    reflected = ReflectedProperty(
+        name=definition["propertyDeclarationName"],
+        expression=definition["valueExpressionSql"],
+    )
+    options = _options(definition)
+    if options:
+        reflected["options"] = options
+    return reflected
+
+
+def _options(raw: Mapping[str, Any]) -> dict[str, Any]:
+    """The ``options`` of a label or a property definition, by name, sorted."""
+    found = {
+        option["name"]: _option_value(str(option.get("value", "")))
+        for option in raw.get("options") or []
+    }
+    return dict(sorted(found.items()))
+
+
+def _option_value(text: str) -> Any:
+    """Decode an option value that is a string, a boolean or an array of them.
+
+    Any other form, or one that does not parse, comes back as the text Spanner reported.
+    """
+    try:
+        value, rest = _read_literal(text.strip())
+    except ValueError:
+        return text
+    return value if not rest.strip() else text
+
+
+_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", "'": "'", '"': '"', "`": "`"}
+
+
+def _read_literal(text: str) -> tuple[Any, str]:
+    if not text:
+        raise ValueError("empty literal")
+    if text[0] in "'\"" and not text.startswith(("'''", '"""')):
+        quote, index = text[0], 1
+        out: list[str] = []
+        while index < len(text):
+            char = text[index]
+            if char == quote:
+                return "".join(out), text[index + 1 :]
+            if char == "\\" and index + 1 < len(text):
+                out.append(_ESCAPES.get(text[index + 1], text[index + 1]))
+                index += 2
+                continue
+            out.append(char)
+            index += 1
+        raise ValueError("unterminated string")
+    if text[0] == "[":
+        items: list[Any] = []
+        rest = text[1:].lstrip()
+        while not rest.startswith("]"):
+            value, rest = _read_literal(rest)
+            items.append(value)
+            rest = rest.lstrip()
+            if rest.startswith(","):
+                rest = rest[1:].lstrip()
+            elif not rest.startswith("]"):
+                raise ValueError("unterminated array")
+        return items, rest[1:]
+    for word, value in (("TRUE", True), ("FALSE", False)):
+        if text[: len(word)].upper() == word and not text[len(word) :][:1].isalnum():
+            return value, text[len(word) :]
+    raise ValueError("unsupported literal")
+
+
 def _element(raw: Mapping[str, Any]) -> ReflectedElement:
     properties = sorted(
-        (
-            ReflectedProperty(
-                name=definition["propertyDeclarationName"],
-                expression=definition["valueExpressionSql"],
-            )
-            for definition in raw.get("propertyDefinitions", [])
-        ),
+        (_property(definition) for definition in raw.get("propertyDefinitions", [])),
         key=lambda p: p["name"],
     )
     element = ReflectedElement(
