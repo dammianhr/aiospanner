@@ -62,6 +62,9 @@ _PROPERTY_OPTIONS = ("description",)
 
 _Options = tuple[tuple[str, tuple[tuple[str, Any], ...]], ...]
 
+_GRAPH_OPTIONS = {"validate_element_key_uniqueness": True, "allow_view_with_volatile_column": False}
+"""The graph options a ``PropertyGraph`` can set, with the value Spanner uses when one is not."""
+
 
 class GraphSignatureError(Exception):
     """A declared graph cannot be compared: a table it reads is not in its metadata."""
@@ -119,6 +122,9 @@ class GraphSignature:
 
     name: str
     elements: tuple[ElementSignature, ...]
+    options: tuple[tuple[str, bool], ...] | None = None
+    """The graph options with their defaults filled in, or ``None`` when a database does not
+    report them (the emulator). A signature without options matches whatever the other has."""
 
     @property
     def labels(self) -> dict[str, tuple[str, ...]]:
@@ -137,7 +143,11 @@ class GraphSignature:
         )
 
     def __eq__(self, other: object) -> bool:
-        return isinstance(other, GraphSignature) and self.comparable() == other.comparable()
+        return (
+            isinstance(other, GraphSignature)
+            and self.comparable() == other.comparable()
+            and (self.options is None or other.options is None or self.options == other.options)
+        )
 
     def __hash__(self) -> int:
         return hash(self.comparable())
@@ -221,11 +231,19 @@ def reflected_signature(reflected: ReflectedPropertyGraph) -> GraphSignature:
     """
     by_label = {label["name"]: label["properties"] for label in reflected["labels"]}
     options = {label["name"]: label.get("options", {}) for label in reflected["labels"]}
+    reported = reflected.get("options")
     return GraphSignature(
         reflected["name"],
         tuple(
             _reflected_element(element, by_label, options)
             for element in (*reflected["node_tables"], *reflected["edge_tables"])
+        ),
+        None
+        if reported is None
+        else tuple(
+            (name, value if isinstance(value, bool) else default)
+            for name, default in _GRAPH_OPTIONS.items()
+            for value in [reported.get(name, default)]
         ),
     )
 
@@ -335,7 +353,15 @@ def declared_signature(graph: PropertyGraph) -> GraphSignature:
                 property_options=property_options,
             )
         )
-    return GraphSignature(graph.name, tuple(elements))
+    declared: dict[str, bool | None] = {
+        "validate_element_key_uniqueness": graph.validate_element_key_uniqueness,
+        "allow_view_with_volatile_column": graph.allow_view_with_volatile_column,
+    }
+    options: list[tuple[str, bool]] = []
+    for option, default in _GRAPH_OPTIONS.items():
+        value = declared[option]
+        options.append((option, default if value is None else value))
+    return GraphSignature(graph.name, tuple(elements), tuple(options))
 
 
 def _declared_options(element: NodeTable | EdgeTable) -> tuple[_Options, _Options]:

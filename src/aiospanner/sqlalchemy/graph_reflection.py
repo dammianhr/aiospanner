@@ -14,7 +14,7 @@ plain ``dict`` that tests and migrations can compare. The JSON has quirks
   sorts them. Key columns and the columns of a node reference keep the order of
   the DDL, because that order is part of their meaning.
 * ``ALL COLUMNS`` comes back expanded, and ``NO PROPERTIES`` leaves keys out.
-* The emulator does not report label and property options, or any graph option.
+* The emulator does not report graph, label or property options.
   Cloud Spanner reports them as ``{"name", "type", "value"}`` entries whose value is the
   SQL literal, such as ``'People'`` or ``['human', 'user']``. :func:`parse_property_graph`
   decodes the ones with a simple literal and keeps the text of the others.
@@ -105,6 +105,9 @@ class ReflectedPropertyGraph(TypedDict):
     """Sorted by name."""
     property_types: dict[str, str]
     """The Spanner type of each property name, such as ``STRING`` or ``INT64``."""
+    options: NotRequired[dict[str, Any]]
+    """The graph options, such as ``validate_element_key_uniqueness``, with the defaults
+    Cloud Spanner fills in; absent when the database reports none, as the emulator does."""
 
 
 def parse_property_graph(name: str, metadata: Mapping[str, Any] | str) -> ReflectedPropertyGraph:
@@ -138,13 +141,17 @@ def parse_property_graph(name: str, metadata: Mapping[str, Any] | str) -> Reflec
         declaration["name"]: str(declaration["type"])
         for declaration in document.get("propertyDeclarations", [])
     }
-    return ReflectedPropertyGraph(
+    graph = ReflectedPropertyGraph(
         name=name,
         node_tables=nodes,
         edge_tables=edges,
         labels=labels,
         property_types=dict(sorted(types.items())),
     )
+    options = _options(document)
+    if options:
+        graph["options"] = options
+    return graph
 
 
 def _label(raw: Mapping[str, Any]) -> ReflectedLabel:
