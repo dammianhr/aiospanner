@@ -187,7 +187,8 @@ def _options(raw: Mapping[str, Any]) -> dict[str, Any]:
 def _option_value(text: str) -> Any:
     """Decode an option value that is a string, a boolean or an array of them.
 
-    Any other form, or one that does not parse, comes back as the text Spanner reported.
+    Only the forms Cloud Spanner was seen to write are read; any other, or one that does not
+    parse, comes back as the text Spanner reported.
     """
     try:
         value, rest = _read_literal(text.strip())
@@ -196,23 +197,22 @@ def _option_value(text: str) -> Any:
     return value if not rest.strip() else text
 
 
-_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", "'": "'", '"': '"', "`": "`"}
-
-
 def _read_literal(text: str) -> tuple[Any, str]:
     if not text:
         raise ValueError("empty literal")
-    if text[0] in "'\"" and not text.startswith(("'''", '"""')):
-        quote, index = text[0], 1
+    if text[0] == "'":
+        # Cloud Spanner writes a string between single quotes, doubles a quote inside it and
+        # leaves everything else as it is: a backslash, a newline or a tab is not escaped.
+        index = 1
         out: list[str] = []
         while index < len(text):
             char = text[index]
-            if char == quote:
+            if char == "'":
+                if text[index + 1 : index + 2] == "'":
+                    out.append("'")
+                    index += 2
+                    continue
                 return "".join(out), text[index + 1 :]
-            if char == "\\" and index + 1 < len(text):
-                out.append(_ESCAPES.get(text[index + 1], text[index + 1]))
-                index += 2
-                continue
             out.append(char)
             index += 1
         raise ValueError("unterminated string")
