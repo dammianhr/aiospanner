@@ -24,6 +24,7 @@ from sqlalchemy import (
     String,
     Table,
     UniqueConstraint,
+    event,
     inspect,
     schema,
     text,
@@ -37,7 +38,6 @@ from sqlalchemy.sql.compiler import DDLCompiler
 from aiospanner.alembic.autogenerate import is_vector_index
 from aiospanner.alembic.graphs import uses_of
 from aiospanner.sqlalchemy.postgresql import SpannerPGDialect
-from aiospanner.sqlalchemy.property_graph import CreatePropertyGraph, DropPropertyGraph
 
 __all__ = ["SpannerImpl"]
 
@@ -171,6 +171,24 @@ class SpannerImpl(DefaultImpl):
     __dialect__ = "spanner"
     transactional_ddl = False
     _graphs_found: list[Any] | None = None
+
+    def __init__(self, *args: Any, **kw: Any) -> None:
+        super().__init__(*args, **kw)
+        if self.connection is not None and not self.as_sql:
+            event.listen(self.connection, "before_cursor_execute", self._forget_graphs_after_ddl)
+
+    def _forget_graphs_after_ddl(
+        self,
+        conn: Any,
+        cursor: Any,
+        statement: str,
+        parameters: Any,
+        context: Any,
+        executemany: bool,
+    ) -> None:
+        """Read the graphs again after any statement that names a property graph."""
+        if "PROPERTY GRAPH" in statement.upper():
+            self._graphs_found = None
 
     @property
     def _is_postgresql(self) -> bool:
@@ -334,24 +352,13 @@ class SpannerImpl(DefaultImpl):
 
         Any query sends the DDL buffered so far as its own schema update, so reading the graphs
         for every guarded operation would turn one migration into one batch per operation.
-        The graphs change only through DDL that names them, which :meth:`execute` sees.
+        The graphs change only through DDL that names them. The connection of the migration
+        reports every statement it runs, whether it goes through an operation or through
+        ``op.get_bind()``, so one that names a property graph clears what was read.
         """
         if self._graphs_found is None:
             self._graphs_found = cast(Any, self.dialect).get_property_graphs(self.connection)
         return self._graphs_found
-
-    def execute(self, sql: Any, execution_options: dict[str, Any] | None = None) -> None:
-        """Run a statement; the graphs are read again after one that creates or drops a graph.
-
-        Args:
-            sql: The statement, or its text.
-            execution_options: Options of the execution.
-        """
-        if isinstance(sql, CreatePropertyGraph | DropPropertyGraph) or (
-            "PROPERTY GRAPH" in str(sql).upper()
-        ):
-            self._graphs_found = None
-        super().execute(sql, execution_options)
 
     def _refuse_if_a_graph_uses(
         self, table_name: str, column_name: str | None, action: str
