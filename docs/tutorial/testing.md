@@ -1,5 +1,5 @@
 ---
-title: "Test Cloud Spanner code with the emulator and pytest"
+title: "Test Cloud Spanner with the emulator and pytest"
 description: "Give every pytest test a fresh database on the Spanner emulator and run each test on both the native and the threaded backend."
 ---
 

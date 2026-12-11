@@ -1,5 +1,5 @@
 ---
-title: "FastAPI with Cloud Spanner: lifespan, sessions and error handlers"
+title: "FastAPI with Cloud Spanner and SQLAlchemy"
 description: "Use Cloud Spanner in a FastAPI app with aiospanner[fastapi]: one engine in the lifespan, a session or read-only reader per request and errors mapped to HTTP status codes."
 ---
 

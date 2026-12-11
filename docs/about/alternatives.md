@@ -1,5 +1,5 @@
 ---
-title: "aiospanner vs google-cloud-spanner and sqlalchemy-spanner"
+title: "Compare aiospanner with sqlalchemy-spanner"
 description: "Compare aiospanner with google-cloud-spanner, its AsyncClient and sqlalchemy-spanner: what each does well and when to pick it for async Python."
 ---
 

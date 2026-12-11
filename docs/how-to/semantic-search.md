@@ -1,5 +1,5 @@
 ---
-title: "Semantic search and RAG retrieval on Cloud Spanner with Python"
+title: "Semantic search and RAG on Cloud Spanner"
 description: "Store text embeddings in Cloud Spanner and retrieve the closest chunks for a question, filtered by tenant, from async Python: the retrieval step of a RAG app."
 ---
 
