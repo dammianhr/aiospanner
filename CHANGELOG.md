@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
+Spanner Graph support: GQL queries, property graph schema objects, reflection and Alembic migrations, checked on the emulator and on a Cloud Spanner Enterprise instance.
+
 ### Added
 
 - Alembic support for Spanner Graph property graphs. `op.create_property_graph()` (with `or_replace` and `if_not_exists`) and `op.drop_property_graph()` take the objects of the graph schema; autogenerate compares the `PropertyGraph` objects of `target_metadata` with the database as Spanner reports them (`ALL COLUMNS` expanded, default keys and labels filled in, elements matched by kind, table and labels), creates a missing graph after the table operations, drops a graph the metadata lacks before them (following `include_name` and `include_object` with `type_="property_graph"`), replaces a changed one with `CREATE OR REPLACE` whose downgrade restores the previous definition, and drops and recreates a graph around a table or column the upgrade drops or retypes. A migration records every label and property explicitly. `op.drop_table`, `op.drop_column` and `op.alter_column(type_=...)` raise `CommandError` before any DDL when a graph uses the table or column: Cloud Spanner rejects the statement and the emulator aborts. GoogleSQL only; the operations raise `CommandError` on PostgreSQL. See Migrations with Alembic and ADR-0006, which is now Accepted.
@@ -301,7 +305,8 @@ No change to the library: the package has the same code as 0.2.2.
 - Opening a database now raises `ConfigurationError` when `SPANNER_EMULATOR_HOST` would override the configuration: when the variable is set, even to an empty value, and the configuration has no emulator host, or when it is non-empty and differs from the configured `emulator_host`. google-cloud-spanner reads the variable itself and ignores any other host, so `emulator_host=None` still reached the emulator, a different `emulator_host` was silently ignored, and an empty value failed with "Failed to create channel to ''". `DatabaseConfig` treats an empty variable as unset.
 - Change stream queries raise `NotSupportedError`, with the original `OverflowError` as `__cause__`, instead of an `OverflowError` outside the PEP 249 hierarchy: google-cloud-spanner cannot decode their result metadata ([googleapis/google-cloud-python#19127](https://github.com/googleapis/google-cloud-python/issues/19127)).
 
-[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.2.7...HEAD
+[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/dammianhr/aiospanner/compare/v0.2.7...v0.3.0
 [0.2.7]: https://github.com/dammianhr/aiospanner/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/dammianhr/aiospanner/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/dammianhr/aiospanner/compare/v0.2.4...v0.2.5
