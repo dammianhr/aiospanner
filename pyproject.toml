@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aiospanner"
-version = "0.4.0"
+version = "0.3.1"
 description = "Unofficial async Cloud Spanner toolkit for Python: SQLAlchemy 2.1 asyncio dialect for GoogleSQL and PostgreSQL databases, vector search (KNN and ANN), Spanner Graph queries (GQL) and a data API for mutations, BatchWrite and partitioned DML."
 readme = "README.md"
 requires-python = ">=3.11"

@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-11
+
+The package and the documentation are easier to find: they name vector search and Spanner Graph, and the site gets search and social metadata. No change to the library code.
+
 ### Added
 
 - A how-to recipe, Semantic search and RAG retrieval, with a tested script that stores text embeddings in a `Vector` column and retrieves the closest chunks of one tenant, and a reading path for Spanner Graph in the Learn section.
@@ -315,7 +319,8 @@ No change to the library: the package has the same code as 0.2.2.
 - Opening a database now raises `ConfigurationError` when `SPANNER_EMULATOR_HOST` would override the configuration: when the variable is set, even to an empty value, and the configuration has no emulator host, or when it is non-empty and differs from the configured `emulator_host`. google-cloud-spanner reads the variable itself and ignores any other host, so `emulator_host=None` still reached the emulator, a different `emulator_host` was silently ignored, and an empty value failed with "Failed to create channel to ''". `DatabaseConfig` treats an empty variable as unset.
 - Change stream queries raise `NotSupportedError`, with the original `OverflowError` as `__cause__`, instead of an `OverflowError` outside the PEP 249 hierarchy: google-cloud-spanner cannot decode their result metadata ([googleapis/google-cloud-python#19127](https://github.com/googleapis/google-cloud-python/issues/19127)).
 
-[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/dammianhr/aiospanner/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/dammianhr/aiospanner/compare/v0.2.7...v0.3.0
 [0.2.7]: https://github.com/dammianhr/aiospanner/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/dammianhr/aiospanner/compare/v0.2.5...v0.2.6
