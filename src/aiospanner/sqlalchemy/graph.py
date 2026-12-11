@@ -12,7 +12,7 @@ it would find the parameters ``Person``, ``Owns`` and ``Account``.
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 from sqlalchemy import exc, func, text
 from sqlalchemy.sql.elements import ColumnClause, TextClause
@@ -36,21 +36,28 @@ class GraphNodeJSON(TypedDict):
     """A node as ``SAFE_TO_JSON(node)`` returns it.
 
     Only the properties the graph declares for the node are present.
+    ``element_definition_name`` names the node table of the graph that the node comes
+    from; Cloud Spanner returns it and the emulator does not.
     """
 
     identifier: str
     kind: Literal["node"]
     labels: list[str]
     properties: dict[str, Any]
+    element_definition_name: NotRequired[str]
 
 
 class GraphEdgeJSON(TypedDict):
-    """An edge as ``SAFE_TO_JSON(edge)`` returns it."""
+    """An edge as ``SAFE_TO_JSON(edge)`` returns it.
+
+    ``element_definition_name`` is the one of :class:`GraphNodeJSON`.
+    """
 
     identifier: str
     kind: Literal["edge"]
     labels: list[str]
     properties: dict[str, Any]
+    element_definition_name: NotRequired[str]
     source_node_identifier: str
     destination_node_identifier: str
 
