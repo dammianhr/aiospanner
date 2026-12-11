@@ -86,7 +86,7 @@ Parameters of the body are bound with `.params()` on the enclosing `select()`, l
 ## Limits of GRAPH_TABLE { #limits-of-graph-table }
 
 - **Return scalars.** `RETURN n` inside `GRAPH_TABLE` and `gt.n.name` outside it cannot be written with declared scalar columns, and the emulator rejects them. Return the properties you need, or `SAFE_TO_JSON(n)`.
-- **Filter in a CTE on the emulator.** Emulator 1.5.60 rejects a `WHERE` of the enclosing query on a column of `GRAPH_TABLE` (`Failed to find column`), but accepts the same predicate in a join condition, in the outer query of a CTE, and inside the `MATCH`. The last query of the script wraps the `GRAPH_TABLE` in a CTE; put the filter in the `MATCH` when you can. Cloud Spanner was not checked.
-- **Sort outside the GQL.** The emulator ignores `ORDER BY` inside GQL. An `ORDER BY` of the enclosing SQL over `GRAPH_TABLE` works. GQL run directly returns rows in no guaranteed order there, so sort in Python or use `graph_table()`.
+- **Filter in a CTE on the emulator.** Emulator 1.5.60 rejects a `WHERE` of the enclosing query on a column of `GRAPH_TABLE` (`Failed to find column`), but accepts the same predicate in a join condition, in the outer query of a CTE, and inside the `MATCH`. The last query of the script wraps the `GRAPH_TABLE` in a CTE; put the filter in the `MATCH` when you can. Cloud Spanner accepts the predicate in the enclosing query.
+- **Sort outside the GQL.** The emulator ignores `ORDER BY` inside GQL; Cloud Spanner honors it. An `ORDER BY` of the enclosing SQL over `GRAPH_TABLE` works. GQL run directly returns rows in no guaranteed order there, so sort in Python or use `graph_table()`.
 
 [ADR-0006](../decisions/0006-spanner-graph.md) records what the emulator accepts and rejects. Spanner Graph needs the Enterprise edition on Cloud Spanner and a GoogleSQL database: on a PostgreSQL-dialect database the server rejects the statements.

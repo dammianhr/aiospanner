@@ -84,9 +84,9 @@ A PostgreSQL-dialect database has no graphs: the methods return nothing and send
 What is in a reflected graph, and what is not:
 
 - **Sorted lists.** Spanner returns elements, labels and properties in no stable order, so the parser sorts them: node and edge tables by table and labels, labels and properties by name. Keys and the columns of a node reference keep the order of the DDL, which is part of their meaning.
-- **Aliases.** An element's `table` is its base table. Its `name` is what Spanner reports as the element's name: the reference says it is the alias, but emulator 1.5.60 returns the table, so there `AS alias` is not reported, and the alias survives only as the name an edge uses for a node (`source["node"]`) and as the name of a default label. When `name` differs from `table`, `from_reflected()` uses it as the alias. Not verified on Cloud.
+- **Aliases.** An element's `table` is its base table. Its `name` is what Spanner reports as the element's name: Cloud Spanner returns the alias, but emulator 1.5.60 returns the table, so there `AS alias` is not reported, and the alias survives only as the name an edge uses for a node (`source["node"]`) and as the name of a default label. When `name` differs from `table`, `from_reflected()` uses it as the alias.
 - **Expanded `ALL COLUMNS`.** Every label lists its properties by name, and every property its SQL expression, as Spanner stores it.
-- **No options.** Graph options (`validate_element_key_uniqueness`...) are not in the document, so they are not reflected.
+- **No options yet.** Cloud Spanner puts the graph options (`validate_element_key_uniqueness`..., with the defaults filled in) and the label and property options in the document; the emulator does not. Reflection does not read them.
 
 `PropertyGraph.from_reflected(reflected, metadata=None, name=None)` rebuilds a definition, for a `CREATE` that recreates the graph. The rebuilt graph means the same thing, but is written differently: every element has explicit labels and property lists, derived expressions are Spanner's own text, and an alias is the reported `name` when it differs from the table, and otherwise it is recovered from the edges' references and the labels. When two references cannot be matched to node tables with certainty it raises `ArgumentError` instead of guessing which node an edge ends at. Tables the `metadata` holds are used, and the others are named.
 
@@ -105,5 +105,5 @@ graph.to_metadata(target)
 ## Limits { #limits }
 
 - Only GoogleSQL databases and the default schema. On a PostgreSQL-dialect database, compiling a graph statement raises `CompileError`, and so does `create_all()` for a `MetaData` that has graphs. Other dialects, SQLite in your unit tests for example, skip the graphs silently.
-- `OPTIONS (description = ..., synonyms = ...)` on labels and properties is not supported yet: emulator 1.5.60 rejects it, and Cloud was not checked.
+- `OPTIONS (description = ..., synonyms = ...)` on labels and properties is not supported yet. Cloud Spanner accepts it after `DEFAULT LABEL` and on a property, but not after `LABEL name`; emulator 1.5.60 rejects every form.
 - Migrations are covered in [Migrations with Alembic](../advanced/alembic.md#property-graphs).

@@ -201,7 +201,7 @@ class IrreversibleOp(MigrateOperation):
 
     Autogenerate writes ``raise NotImplementedError(message)`` in its place, so the
     rest of the migration is generated and a downgrade that reaches it stops with the
-    message instead of doing half of the work.
+    message. The operations that come before it in the downgrade have already run.
 
     Args:
         message: What to do by hand.

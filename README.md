@@ -39,7 +39,7 @@ Experimental. Releases are published on [PyPI](https://pypi.org/project/aiospann
 | pytest plugin and emulator helpers (`aiospanner.testing`) | Implemented |
 | Vector search helpers: distance functions and vector index DDL | Implemented |
 | PostgreSQL-dialect databases (`?dialect=postgresql`) in the dialect, the DB-API and the data API | Implemented; tested on Cloud Spanner and the emulator (the emulator does not enforce ANN query rules) |
-| Spanner Graph: GQL queries, `PropertyGraph` schema objects, reflection, Alembic operations and autogenerate | Implemented on GoogleSQL; tested on the emulator; reflection and autogenerate of graphs are provisional until a run on Cloud Spanner confirms them |
+| Spanner Graph: GQL queries, `PropertyGraph` schema objects, reflection, Alembic operations and autogenerate | Implemented on GoogleSQL; tested on the emulator; reflection and autogenerate of graphs were confirmed on one Cloud Spanner run for the forms of the contract tests |
 | Alembic migrations (`aiospanner[alembic]`): async `env.py`, GoogleSQL and PostgreSQL | Implemented |
 | FastAPI integration (`aiospanner[fastapi]`): lifespan, session dependencies and error handlers | Implemented |
 

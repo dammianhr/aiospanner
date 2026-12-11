@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. The last pull request of [issue #96](https://github.com/dammianhr/aiospanner/issues/96) built the Alembic part. Reflection and autogenerate stay provisional until an approved run on Cloud confirms the metadata JSON.
+Accepted. The last pull request of [issue #96](https://github.com/dammianhr/aiospanner/issues/96) built the Alembic part. A run on Cloud Spanner then confirmed the metadata JSON for the forms of the contract tests; see [Checked on Cloud Spanner](#checked-on-cloud-spanner).
 
 ## Date
 
@@ -12,7 +12,7 @@ Accepted. The last pull request of [issue #96](https://github.com/dammianhr/aios
 
 aiospanner has no Spanner Graph support. Some of it works by accident, because `GRAPH g MATCH ...` is classified as a query and `CREATE/DROP PROPERTY GRAPH` as DDL, and `JSON` results already decode to `dict` and `list`. The rest fails: `text()` reads the colon of `(:Person)` as a bind, a graph blocks `DROP TABLE` on Cloud, and neither reflection nor Alembic knows graphs. The proposal is tracked in issue #96.
 
-The behavior below was checked on emulator 1.5.60 with `google-cloud-spanner` 3.72.2, SQLAlchemy 2.1.10 and Alembic 1.20.1, on both backends (the results were the same), and is pinned in `tests/integration/test_graph_contract.py`. The reference documentation was used where the emulator could not answer; Cloud Spanner itself was not run.
+The behavior below was checked on emulator 1.5.60 with `google-cloud-spanner` 3.72.2, SQLAlchemy 2.1.10 and Alembic 1.20.1, on both backends (the results were the same), and is pinned in `tests/integration/test_graph_contract.py`. The reference documentation was used where the emulator could not answer. A later run on Cloud Spanner is recorded in [Checked on Cloud Spanner](#checked-on-cloud-spanner), and it changes some of the results below.
 
 ### DDL
 
@@ -21,7 +21,7 @@ The behavior below was checked on emulator 1.5.60 with `google-cloud-spanner` 3.
 | `NODE TABLES`/`EDGE TABLES`, `KEY`, `AS alias`, `LABEL` (several per element), `DEFAULT LABEL`, `PROPERTIES (...)`, `PROPERTIES ALL COLUMNS [EXCEPT]`, `NO PROPERTIES`, expressions in `PROPERTIES`, `DYNAMIC LABEL`, `DYNAMIC PROPERTIES`, graph `OPTIONS`, `IF NOT EXISTS`, `OR REPLACE`, reserved words in backticks, a reference without node columns, one table behind two aliased elements, a view with `KEY` | Accepted |
 | `OR REPLACE` with `IF NOT EXISTS` | `ProgrammingError`: cannot be used with other existence modifiers |
 | One table twice without an alias; a graph named like a table; a graph that exists; `DROP` of a missing graph | `ProgrammingError` |
-| `OPTIONS` on a label or a property | `ProgrammingError`. The reference documents `description` and `synonyms`; the emulator does not parse them |
+| `OPTIONS` on a label or a property | `ProgrammingError`. The reference documents `description` and `synonyms`; the emulator does not parse them, and Cloud Spanner accepts them only after `DEFAULT LABEL` and on a property |
 | A graph in a named schema | `NotSupportedError` (501): `GetPropertyGraph is not implemented yet` |
 | A view as an element without `KEY` | `ProgrammingError`: keys must be explicitly defined |
 | PostgreSQL-dialect database | `CREATE PROPERTY GRAPH` is a syntax error and `information_schema.property_graphs` does not exist |
@@ -44,7 +44,7 @@ The reference says Spanner blocks schema changes that break a graph dependency, 
 
 - The columns are `PROPERTY_GRAPH_CATALOG`, `PROPERTY_GRAPH_SCHEMA` (empty for the default schema), `PROPERTY_GRAPH_NAME` and `PROPERTY_GRAPH_METADATA_JSON`. The last one has type `JSON` and arrives as a `dict` on both backends. Graphs are not listed in `INFORMATION_SCHEMA.TABLES`, so table reflection never sees them.
 - The metadata keeps the keys of the reference (`nodeTables`, `edgeTables`, `labels`, `propertyDeclarations`, and per element `name`, `baseTableName`, `keyColumns`, `kind`, `labelNames`, `propertyDefinitions`, `dynamicLabelExpr`, `dynamicPropertyExpr`, `sourceNodeTable`, `destinationNodeTable`) and has no field for graph options, so they cannot be reflected. A real graph, recorded as it is, is in `tests/fixtures/property_graphs.json`.
-- **The alias is not an element name.** `name` is the table. For `Person AS P`, the alias shows only as `nodeTableName` in the references of the edges and, for `DEFAULT LABEL`, as the label. Two elements of one table both have the table's name, and only their labels tell them apart. Elements therefore cannot be matched by name: match them by kind, table and labels.
+- **The alias is not an element name.** `name` is the table. For `Person AS P`, the alias shows only as `nodeTableName` in the references of the edges and, for `DEFAULT LABEL`, as the label. Two elements of one table both have the table's name, and only their labels tell them apart. Elements therefore cannot be matched by name: match them by kind, table and labels. Cloud Spanner reports the alias as `name`.
 - `NO PROPERTIES` leaves out `propertyDefinitions`, `propertyDeclarations` and the `propertyDeclarationNames` of the label. A parser has to accept missing keys.
 - `ALL COLUMNS` comes back expanded. Expressions come back as written, without the `AS name`: `CONCAT(name, '!')`, `age + 1`.
 - The order of `nodeTables`, `edgeTables`, `labels`, `propertyDeclarations`, `propertyDefinitions`, `labelNames` and of the property names of a label changes between runs. `keyColumns` and the column lists of a reference keep the order of the DDL. A comparison has to ignore the first kind of order and respect the second.
@@ -54,9 +54,9 @@ The reference says Spanner blocks schema changes that break a graph dependency, 
 - `Database.execute` runs GQL unchanged, with native `@name` parameters, a leading `@{hint}`, quantified paths, `ANY SHORTEST`, and also inside a read-write transaction. The result types are the ones the query declares.
 - A graph element cannot be returned: `ProgrammingError` `Returning graph-typed column is not supported`. `SAFE_TO_JSON(n)` returns a `dict` with `identifier`, `kind`, `labels` and `properties`; an edge adds `source_node_identifier` and `destination_node_identifier`; `SAFE_TO_JSON(path)` returns a `list` of nodes and edges. Only the declared `PROPERTIES` appear. `LABELS(n)` is a `list` of `str`, `PATH_LENGTH` an `int`, and `ELEMENT_ID(n)` equals the `identifier` of the JSON.
 - `GRAPH_TABLE(g MATCH ... RETURN ...)` joins with tables, takes parameters, needs no alias and works in a CTE. The reference allows `RETURN n` inside it; the emulator rejects it with the same error as above.
-- **The emulator rejects a `WHERE` of the enclosing query on a column of `GRAPH_TABLE`**: `Failed to find column: $graph_table.name`, with or without an alias and also through a subquery. The same predicate works in a join condition, in the outer query of a CTE, and inside the `MATCH`, so filters go there. The cause looks like a predicate pushdown into `GRAPH_TABLE`; Cloud was not checked.
+- **The emulator rejects a `WHERE` of the enclosing query on a column of `GRAPH_TABLE`**: `Failed to find column: $graph_table.name`, with or without an alias and also through a subquery. The same predicate works in a join condition, in the outer query of a CTE, and inside the `MATCH`, so filters go there. The cause looks like a predicate pushdown into `GRAPH_TABLE`. Cloud Spanner accepts the predicate.
 - GQL is not a subquery (`Syntax error`).
-- **The emulator does not honor `ORDER BY` inside GQL**: rows come back in an arbitrary order, with `ASC`, `DESC` and `NEXT`. An `ORDER BY` of the enclosing SQL query over `GRAPH_TABLE` works. Tests sort in SQL or in Python.
+- **The emulator does not honor `ORDER BY` inside GQL**: rows come back in an arbitrary order, with `ASC`, `DESC` and `NEXT`. An `ORDER BY` of the enclosing SQL query over `GRAPH_TABLE` works. Cloud Spanner honors it. Tests sort in SQL or in Python.
 - Graph algorithms (preview) were not verified: `CALL PAGERANK()` is recognized, but the probe used the wrong output names. They are queries, so `classify()` routes them like any GQL.
 
 ### Through SQLAlchemy
@@ -64,6 +64,19 @@ The reference says Spanner blocks schema changes that break a graph dependency, 
 - `text("GRAPH g MATCH (:Person)...")` fails with `A value is required for bind parameter 'Person'`: the statement sent contains `@Person`. `(p:Person)` is safe only because a word character precedes the colon.
 - Escaped as `\:`, the same text runs and returns rows. A colon that touches a parameter, `{id\::id}`, is neither bound nor unescaped: Spanner answers `Syntax error: Expected ":" but got "\"`. A literal such as `' :foo'` is read as a bind when its colon is not escaped.
 - **A typed bind of a `text()` is sent with an inferred type.** `bindparam("j", type_=JSON)` reaches Spanner as `STRING` (`JSON_TYPE(@j)` rejects it), and a `Vector(2)` bind as `ARRAY<FLOAT64>` (`COSINE_DISTANCE(FLOAT32 column, @v)` rejects it). Invariant 10 of `ARCHITECTURE.md` describes this; GQL that compares an embedding is where it bites.
+
+### Checked on Cloud Spanner
+
+The same contract was run against a Cloud Spanner Enterprise instance. What matched the emulator is not repeated; what differs:
+
+- **The alias is the element `name`.** `Person AS P` reports `name` `P`, and one table behind two aliased elements reports `A1` and `A2`. The emulator reports the table. `from_reflected()` uses a reported `name` as the alias, and a graph rebuilt from reflection and reflected again gives the same description.
+- **The metadata carries options.** `options` lists the graph options with the defaults filled in (`validate_element_key_uniqueness`, `allow_view_with_volatile_column`, `preserve_dynamic_case`); labels carry `options` (`description`, `synonyms`) and property definitions carry `options` (`description`).
+- **`OPTIONS` grammar.** Accepted after `DEFAULT LABEL ... OPTIONS (...)` and after a property; a syntax error after `LABEL name`, before or after `PROPERTIES` and without it.
+- **Statements a graph blocks fail with `ProgrammingError`** that lists the dependent graphs, where the emulator aborts: `DROP TABLE`, `DROP COLUMN` of an exposed column and `RENAME TABLE`.
+- **`INFORMATION_SCHEMA` needs a single-use read.** A query in a read-write transaction fails with `Unsupported concurrency mode in query using INFORMATION_SCHEMA`; the emulator accepts it.
+- **GQL.** A `WHERE` of the enclosing query on a column of `GRAPH_TABLE` works, and `ORDER BY` inside GQL is honored. `SAFE_TO_JSON` of a node adds `element_definition_name`.
+- **Cost.** The first `CREATE PROPERTY GRAPH` of a new database took 49 to 59 seconds in two runs; the following ones about five.
+- **Not verified.** Graph algorithms (Cloud requires `EXPORT DATA`), `RETURN n` in `GRAPH_TABLE` (the probe selected the element outside the query, which Cloud rejects), named schemas, views as elements and fine-grained access control.
 
 ## Decision
 
@@ -74,7 +87,7 @@ The design is the one in issue #96. Each part is built and its tests pass on the
 3. **Schema.** Immutable definitions (`PropertyGraph`, `NodeTable`, `EdgeTable`, ...) registered in `metadata.info`, `CreatePropertyGraph` and `DropPropertyGraph` DDL constructs that reject PostgreSQL, and `MetaData` hooks: create after the tables, drop before them, and never drop a graph because a table is dropped on its own. Label and property `OPTIONS` are not rendered yet: the emulator rejects them, so they could not be tested, and where they go in the grammar was not checked on Cloud.
 4. **Reflection** reads `PROPERTY_GRAPHS` for the default schema, parses the JSON with the quirks above, and returns nothing on PostgreSQL. Graph options and aliases are not reflected, so the comparison in step 5 leaves them out. `PropertyGraph.from_reflected()` writes every element with explicit labels and property lists, recovers an alias from the names the edges use for their nodes, and refuses to guess when they cannot be matched to node tables: a wrong guess would point an edge at the wrong node. A rebuilt graph is checked on the emulator by creating it under another name and reflecting it again: the two descriptions are equal.
 5. **Alembic.** `create_property_graph` and `drop_property_graph` operations, a schema-level comparator that matches elements by kind, table and labels and ignores list order, `CREATE OR REPLACE` when a graph changes or an `ALL COLUMNS` table gains a column, and `CommandError` guards in `drop_table`, `drop_column` and `alter_column`. The guards also keep the emulator alive. Both sides of a comparison are reduced to one *signature* (kind, table, key, labels, properties with their expressions, dynamic columns, the nodes an edge connects; names compared without regard to case, expressions without regard to case and spaces outside string literals). A graph the upgrade touches is dropped before the table operations and created after them; a graph only in the database follows `include_name` and `include_object`, unless the upgrade touches it. A migration records every label and property explicitly, so a column added later does not change what it did; the downgrade of a replace or a drop rebuilds the old graph with `from_reflected()`, and when that cannot be done generating it fails. The columns a graph uses are read from the expanded reflection by name, which errs on the side of "used". Derived expressions are written as `sa.literal_column()` instead of `sa.text()`, because a property is a column expression. A review of the implementation added: the guards read the graphs once per migration and again after a statement that names a property graph; `create_all()` asks `has_property_graph()` and sends no DDL for a graph that exists; a dynamic-label table must be the only table of its kind (documented, and pinned on the emulator, which says "Cannot define more than one node table when using dynamic labels"); when a graph cannot be rebuilt the downgrade is a `raise NotImplementedError` and the upgrade is still generated; graph names and element names ignore case; the reflected element `name` is kept, because the reference describes it as the element's name (the alias) while the emulator returns the table. That last point is one more thing for the approved `cloud` run to confirm.
-6. **Order of the pull requests:** this record and its tests, declared bind types, queries, schema, reflection, Alembic. Reflection and autogenerate are documented as provisional until an approved run on Cloud confirms the metadata JSON.
+6. **Order of the pull requests:** this record and its tests, declared bind types, queries, schema, reflection, Alembic. Reflection and autogenerate were documented as provisional until a run on Cloud confirmed the metadata JSON, which it did for the forms of the contract tests.
 
 ## Alternatives considered
 

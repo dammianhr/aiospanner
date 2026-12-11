@@ -15,10 +15,10 @@ This page lists what the dialect does not support, the Spanner behaviors that di
 | `NOWAIT`, `SKIP LOCKED`, `OF`, `read` and `key_share` on `with_for_update()` | `CompileError`: only a plain `FOR UPDATE` is sent | Use `with_for_update()` with no options |
 | Server-side cursors: `AsyncConnection.stream()`, `AsyncSession.stream()` | `InvalidRequestError`; every result is fetched at once | `Database.stream` from the [data API](data-api.md#stream-a-large-result), or `LIMIT` with keyset pagination |
 | Change stream queries | `NotSupportedError` | None |
-| Autogenerate of property graphs | Provisional: it compares the emulator's description of a graph, and Cloud Spanner's may differ in details such as how an expression is written | Check the generated migration; `include_object` with `type_="property_graph"` leaves graphs out |
+| Autogenerate of property graphs | Checked on one Cloud Spanner run for the nine forms of the contract tests: reflection and autogenerate agree with the declarations. Cloud Spanner's description differs from the emulator's in details (the alias as element `name`, the options), so a graph that uses other forms may differ in how an expression is written | Check the generated migration; `include_object` with `type_="property_graph"` leaves graphs out |
 | Dropping or retyping a table or column that a property graph uses | `CommandError` from `op.drop_table`, `op.drop_column` and `op.alter_column` (Cloud Spanner rejects the statement, the emulator aborts: [emulator#429](https://github.com/GoogleCloudPlatform/cloud-spanner-emulator/issues/429)) | `op.drop_property_graph` first; autogenerate writes it |
-| Aliases and options of a reflected property graph | The emulator does not report `AS alias` (the reference says Cloud Spanner does, as the element `name`; not verified), nor graph options: `from_reflected()` uses a reported `name`, else recovers the alias from the edges when it can | Keep the declaration in your models |
-| Labels and properties with `OPTIONS (description, synonyms)`, graphs in named schemas | Not supported: the emulator rejects them | Leave them out |
+| Aliases and options of a reflected property graph | Cloud Spanner reports `AS alias` as the element `name` and the graph, label and property options in the metadata; the emulator reports none of them. `from_reflected()` uses a reported `name`, else recovers the alias from the edges when it can. Reflection does not read the options yet | Keep the declaration in your models |
+| Labels and properties with `OPTIONS (description, synonyms)`, graphs in named schemas | Not supported. Cloud Spanner accepts `OPTIONS` after `DEFAULT LABEL` and on a property, not after `LABEL name`; the emulator rejects every form. Named schemas were not checked on Cloud | Leave them out |
 | Spanner Graph on PostgreSQL-dialect databases | The server rejects the statements | Use a GoogleSQL database |
 | A graph element as a `GRAPH_TABLE` column | Cannot be declared with scalar columns | Return its properties, or `SAFE_TO_JSON(n)` as `JSON` |
 
@@ -59,8 +59,8 @@ Test against the emulator, but know what it cannot tell you:
 | Vector indexes and approximate searches | Accepted, and the query shape rules are enforced, but results say nothing about recall | Needs an Enterprise or Enterprise Plus edition instance |
 | `pct_leaves_to_search` | Rejected | Accepted by vector indexes that support it |
 | Statistics tables (`SPANNER_SYS`) | Missing | Available |
-| `ORDER BY` inside GQL | Ignored: rows come back in no order | Sort the rows in Python, or the enclosing SQL over `GRAPH_TABLE` |
-| `WHERE` of the enclosing query on a column of `GRAPH_TABLE` | `Failed to find column`; works in a CTE, a join condition or the `MATCH` | Filter in the `MATCH` or in a CTE. See [Graph queries](../tutorial/graph-queries.md#limits-of-graph-table) |
+| `ORDER BY` inside GQL | Ignored on the emulator: rows come back in no order. Cloud Spanner honors it | On the emulator, sort the rows in Python, or in the enclosing SQL over `GRAPH_TABLE` |
+| `WHERE` of the enclosing query on a column of `GRAPH_TABLE` | The emulator answers `Failed to find column`; it works in a CTE, a join condition or the `MATCH`. Cloud Spanner accepts it | On the emulator, filter in the `MATCH` or in a CTE. See [Graph queries](../tutorial/graph-queries.md#limits-of-graph-table) |
 | Dropping or renaming a table that a property graph uses, or dropping an exposed column | Aborts the whole emulator process and loses every database in it | Drop the graph first. Cloud Spanner rejects these statements |
 | Data | Kept in memory: restarting the emulator deletes every database | Persistent |
 | Databases per instance | At most 100; a suite that creates one per test must drop them | Limited by Spanner's quotas |

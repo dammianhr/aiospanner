@@ -10,8 +10,9 @@ drop it with ``op.drop_index``.
 
 A second comparator, for the schema, compares the property graphs declared in the
 metadata (``PropertyGraph``) with the ones the database reports; see
-:func:`_compare_property_graphs`. Reflection and comparison are provisional until
-Cloud Spanner's description of a graph has been confirmed against the emulator's.
+:func:`_compare_property_graphs`. A run on Cloud Spanner confirmed the comparison for
+the forms of the contract tests; Cloud Spanner reports details the emulator does not,
+such as the alias as the element ``name`` and the options.
 """
 
 from __future__ import annotations
