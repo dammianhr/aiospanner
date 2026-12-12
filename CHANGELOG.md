@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file. The format foll
 ### Changed
 
 - The titles of the home page and ten other pages of the documentation site are shorter, so a search result does not cut them: each fits in 60 characters.
+- The documentation site names itself after the latest release tag instead of the `version` in `pyproject.toml`, so a manual deploy of the site from `main` after a release no longer shows the next development version.
 
 ## [0.3.1] - 2026-12-11
 
