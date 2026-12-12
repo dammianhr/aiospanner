@@ -1,4 +1,4 @@
-# The docs workflow sets DOCS_SITE_NAME to "aiospanner <version>", read from pyproject.toml.
+# The docs workflow sets DOCS_SITE_NAME to "aiospanner <version>", read from the latest release tag.
 site_name: !ENV [DOCS_SITE_NAME, aiospanner]
 site_description: Unofficial async Cloud Spanner for Python, with a SQLAlchemy 2.1 asyncio dialect for GoogleSQL and PostgreSQL databases, vector search, Spanner Graph queries and a data API for bulk work.
 site_url: https://dammianhr.github.io/aiospanner/

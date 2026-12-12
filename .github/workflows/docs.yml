@@ -32,10 +32,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the tags give the version of the site name
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --all-extras
-      - name: Name the site after the version
-        run: echo "DOCS_SITE_NAME=aiospanner $(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')" >> "${GITHUB_ENV}"
+      # The site documents the latest release, so it takes its version from the
+      # latest tag, not from pyproject.toml: after a release main carries the
+      # next development version, and a manual run would name the site after a
+      # version that is not on PyPI.
+      - name: Name the site after the latest release
+        run: |
+          tag=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
+          test -n "${tag}" || { echo "no release tag found" >&2; exit 1; }
+          echo "DOCS_SITE_NAME=aiospanner ${tag#v}" >> "${GITHUB_ENV}"
       - run: uv run zensical build --strict
       - if: vars.PAGES_DEPLOY == 'true' && github.ref == 'refs/heads/main'
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
