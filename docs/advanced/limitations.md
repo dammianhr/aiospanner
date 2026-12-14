@@ -1,3 +1,7 @@
+---
+description: "What the aiospanner dialect does not support, the Cloud Spanner behaviors that differ from other databases and where the emulator differs from Cloud Spanner."
+---
+
 # Limits and unsupported features
 
 This page lists what the dialect does not support, the Spanner behaviors that differ from other databases, and where the emulator behaves differently from Cloud Spanner. Check it before you port code from another database.

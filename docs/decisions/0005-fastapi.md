@@ -1,3 +1,7 @@
+---
+description: "ADR-0005: why aiospanner ships a small FastAPI integration made of a lifespan, session dependencies and error handlers."
+---
+
 # ADR-0005: A small FastAPI integration: lifespan, dependencies and error handlers
 
 ## Status

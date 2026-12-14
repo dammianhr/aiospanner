@@ -1,3 +1,7 @@
+---
+description: "Insert, read, update, delete and upsert rows on Cloud Spanner with an aiospanner AsyncSession, using singers and albums."
+---
+
 # Insert and query
 
 This page adds singers and an album, reads them back, changes and deletes rows, and inserts or updates in one statement, all with an `AsyncSession`:

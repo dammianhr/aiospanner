@@ -1,6 +1,6 @@
 ---
 title: "Alembic migrations for Cloud Spanner"
-description: "Run Alembic migrations on Cloud Spanner with an async env.py, on GoogleSQL and PostgreSQL-dialect databases, with autogenerate and Spanner Graph property graphs."
+description: "Run Alembic migrations on Cloud Spanner with an async env.py, on GoogleSQL and PostgreSQL-dialect databases, with autogenerate and Spanner Graph."
 ---
 
 # Migrations with Alembic

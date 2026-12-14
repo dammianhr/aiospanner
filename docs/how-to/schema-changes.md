@@ -1,3 +1,7 @@
+---
+description: "Add a column and an index to a Cloud Spanner table that holds data, apply DDL without SQLAlchemy and fill the new column from your own code."
+---
+
 # Apply schema changes
 
 This recipe adds a column and an index to a table that already holds data, and shows how to check the result. It runs the DDL from your own code and keeps no record of applied changes. For versioned migrations that keep that record, use [Alembic](../advanced/alembic.md).

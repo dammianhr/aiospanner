@@ -1,6 +1,6 @@
 ---
 title: "Vector search on Cloud Spanner with Python"
-description: "Store embeddings in a Vector column and find the nearest neighbors with exact KNN search on Cloud Spanner, using cosine, Euclidean and dot-product distance from SQLAlchemy."
+description: "Store embeddings in a Vector column and run exact KNN search on Cloud Spanner with cosine, Euclidean and dot-product distance from SQLAlchemy."
 ---
 
 # Vector search

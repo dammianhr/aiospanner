@@ -1,3 +1,7 @@
+---
+description: "Advanced guides for aiospanner: backends, engine and pool options, isolation, errors, query hints, Alembic, FastAPI, PostgreSQL and the data API."
+---
+
 # Advanced User Guide
 
 These pages assume you finished the [tutorial](../tutorial/index.md): you can create an engine, define models, run transactions with `run_transaction` and load rows with the data API. Each page covers one topic in depth and stands on its own, so read the ones your application needs, in any order.

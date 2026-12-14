@@ -1,3 +1,7 @@
+---
+description: "Reference for the aiospanner configuration, request options, write objects, results and transaction options used by the data API."
+---
+
 # Options and results
 
 Configuration, per-request options and the objects the data API returns. Learn them in [Data API in depth](../advanced/data-api.md) and [Request priority and tags](../advanced/request-options.md).
