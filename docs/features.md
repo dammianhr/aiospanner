@@ -1,5 +1,6 @@
 ---
-description: "Everything aiospanner does for Cloud Spanner in Python: async SQLAlchemy, vector search, Spanner Graph, Alembic, FastAPI, retries, bulk writes and emulator tests."
+title: "aiospanner features for Cloud Spanner"
+description: "What aiospanner does for Cloud Spanner in Python: async SQLAlchemy, vector search, Spanner Graph, Alembic, FastAPI, retries, bulk writes and emulator tests."
 ---
 
 # Features

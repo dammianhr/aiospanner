@@ -1,3 +1,7 @@
+---
+description: "ADR-0003: why PostgreSQL-dialect Cloud Spanner databases are a configuration of aiospanner and not a second library."
+---
+
 # ADR-0003: PostgreSQL-dialect databases are a configuration, not a second library
 
 ## Status

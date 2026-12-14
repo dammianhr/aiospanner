@@ -1,3 +1,7 @@
+---
+description: "The aiospanner isotype, its colors and the rules for using them in articles, diagrams and sites that link to the project, which is independent of Google."
+---
+
 # Brand
 
 The isotype, the colors and the rules for using them. Use this page when you write about aiospanner, build a diagram for it or style a site that links to it.

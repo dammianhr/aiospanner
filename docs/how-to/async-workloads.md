@@ -1,3 +1,7 @@
+---
+description: "Create and dispose an aiospanner engine in Starlette, Litestar and aiohttp apps, queue workers, scripts and processes with their own event loops."
+---
+
 # Use aiospanner in other async applications
 
 This recipe shows where to create and dispose an engine or a `Database` in asyncio programs other than a FastAPI app: Starlette, Litestar and aiohttp apps, a long-running worker, a script, and processes that each run their own event loop. The tutorial's [web app chapter](../tutorial/web-app.md) covers FastAPI.

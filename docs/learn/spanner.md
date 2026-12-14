@@ -1,3 +1,7 @@
+---
+description: "Cloud Spanner rules for SQLAlchemy users: three kinds of transaction, aborts and retries, sessions and the pool, and DML versus mutations."
+---
+
 # Spanner for SQLAlchemy users
 
 Spanner speaks SQL, but a few of its rules differ from PostgreSQL and MySQL, and aiospanner shows them instead of hiding them. This page explains the ones that change how you write code. Each section is short and links to the page that covers it in depth.

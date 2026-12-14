@@ -1,3 +1,7 @@
+---
+description: "Which Python, SQLAlchemy, Spanner client and emulator versions aiospanner supports, what it implements and what Cloud Spanner requires."
+---
+
 # Versions and compatibility
 
 Which versions of Python, SQLAlchemy, the Spanner client and the emulator aiospanner supports, and what it implements. Check this page before you upgrade a dependency.

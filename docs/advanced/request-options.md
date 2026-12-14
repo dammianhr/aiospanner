@@ -1,3 +1,7 @@
+---
+description: "Set Cloud Spanner request priority and tags from SQLAlchemy and the data API, limit how long a call takes and find the tags in Spanner statistics."
+---
+
 # Request priority and tags
 
 Spanner lets each request carry a priority, and lets you label requests and transactions with tags that show up in its built-in statistics. This page shows how to set both from SQLAlchemy and from the data API, and where to find the tags afterwards.

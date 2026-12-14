@@ -1,3 +1,8 @@
+---
+title: "Cloud Spanner and aiospanner glossary"
+description: "Terms used in the aiospanner docs, such as abort and backend, each defined in one sentence with a link to the page that explains it."
+---
+
 # Glossary
 
 The terms the documentation uses, with one sentence each and a link to the page that explains them.

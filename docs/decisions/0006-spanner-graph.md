@@ -1,3 +1,7 @@
+---
+description: "ADR-0006: how aiospanner supports Spanner Graph through GQL text, SQLAlchemy schema objects and Alembic operations."
+---
+
 # ADR-0006: Spanner Graph through GQL text, SQLAlchemy schema objects and Alembic operations
 
 ## Status

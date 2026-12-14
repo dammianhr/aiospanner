@@ -1,3 +1,7 @@
+---
+description: "Choose a path through the aiospanner docs: an asyncio ORM app, SQLAlchemy or Spanner basics, moving from another library, the data API and vector search."
+---
+
 # Choose your path
 
 The documentation is organized by what you want to do. Find the description that fits you, and read its pages in order. Every path starts with the [quickstart](../index.md#example), which runs on the Spanner emulator in a minute.

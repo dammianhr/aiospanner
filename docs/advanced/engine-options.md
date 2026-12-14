@@ -1,3 +1,7 @@
+---
+description: "Configure a spanner+aiospanner engine: the URL, credentials and client options, the connection pool, execution options and bound parameter names."
+---
+
 # Engine and pool options
 
 This page lists everything you can configure on a `spanner+aiospanner` engine: the URL and its options, `connect_args`, the pool, and the execution options that change how a connection or a statement runs.
