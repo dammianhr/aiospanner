@@ -1,3 +1,7 @@
+---
+description: "The spanner_* options for SQLAlchemy tables, columns, foreign keys and indexes: interleaved tables, row deletion policies and vector indexes."
+---
+
 # Schema options
 
 The `spanner_*` keyword arguments that `Table`, `Column`, `ForeignKeyConstraint` and `Index` accept. They set what only Spanner has: interleaved tables, row deletion policies, commit timestamps, stored index columns and vector indexes. Each option works on both GoogleSQL and [PostgreSQL-dialect databases](../advanced/postgresql.md), and the tables below show what each one renders.

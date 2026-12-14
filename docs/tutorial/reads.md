@@ -1,3 +1,7 @@
+---
+description: "Run read-only, stale and single reads on Cloud Spanner with aiospanner: read without locks and read the table as it was before a write."
+---
+
 # Read-only and stale reads
 
 This page reads singers without taking locks, reads the table as it was before a write, and runs single reads that accept slightly old data:

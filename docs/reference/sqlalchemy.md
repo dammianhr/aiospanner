@@ -1,3 +1,7 @@
+---
+description: "Reference for the spanner+aiospanner SQLAlchemy dialect: URL and execution options, dialect classes, retries, query hints and reflection."
+---
+
 # SQLAlchemy dialect
 
 The `spanner+aiospanner` dialect, its types, retries and query hints. Learn it in the [Tutorial](../tutorial/index.md), starting with [First steps](../tutorial/first-steps.md), and in [Engine and pool options](../advanced/engine-options.md). [Configuration and execution options](configuration.md) lists every setting.

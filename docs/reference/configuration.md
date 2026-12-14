@@ -1,3 +1,7 @@
+---
+description: "Every aiospanner connection setting, pool option and execution option with its name, values and default, in one place to look up."
+---
+
 # Configuration and execution options
 
 Every setting of a connection and every execution option, in one place. Use it to look up a name, a value or a default. To learn how to write a URL, size the pool or pass credentials, read [Engine and pool options](../advanced/engine-options.md).

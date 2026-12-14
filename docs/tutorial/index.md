@@ -1,3 +1,7 @@
+---
+description: "Step-by-step aiospanner tutorial: build a music catalog on the Cloud Spanner emulator with SQLAlchemy, transactions, vector search, the data API and FastAPI."
+---
+
 # Tutorial - User Guide
 
 This tutorial takes you from an empty Spanner emulator to a small music catalog: singers and albums with SQLAlchemy models, transactions that survive aborts, read-only and stale reads, vector search over song moods, bulk loads with the data API, a FastAPI app and tests that run against the emulator.

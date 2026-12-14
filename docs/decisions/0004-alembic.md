@@ -1,3 +1,7 @@
+---
+description: "ADR-0004: how aiospanner runs Alembic migrations through one implementation for both GoogleSQL and PostgreSQL-dialect Cloud Spanner databases."
+---
+
 # ADR-0004: Alembic migrations through one implementation for both dialects
 
 ## Status

@@ -1,3 +1,7 @@
+---
+description: "ADR-0002: why aiospanner retries name the transaction they replace, so Spanner can raise the lock priority of a retried aborted transaction."
+---
+
 # ADR-0002: Retries name the transaction they replace
 
 ## Status

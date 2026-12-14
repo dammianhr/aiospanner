@@ -1,3 +1,7 @@
+---
+description: "Declare SQLAlchemy models for Cloud Spanner with aiospanner, choose the primary key and see the DDL generated for each Python type and relation."
+---
+
 # Models and tables
 
 This page declares two SQLAlchemy models, singers and their albums, and creates their tables in Spanner. It shows the DDL that aiospanner generates, so you can see how each Python type and key becomes a Spanner column.

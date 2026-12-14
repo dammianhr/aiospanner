@@ -1,3 +1,8 @@
+---
+title: "API and settings reference"
+description: "Reference for aiospanner: the public classes and functions from the docstrings, the type mapping, schema options and connection settings."
+---
+
 # Reference
 
 The reference lists every public class and function, generated from the docstrings in the source, and the tables you look up while you write a model: the type mapping, the schema options and the connection settings. It tells you exact signatures, arguments and values. To learn how to use them, start with the [Tutorial](../tutorial/index.md); each page here links back to the chapter that explains it.

@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- Every page of the documentation site has its own meta description, and the pages that shared a title or had a one-word title (the DB-API and errors pages in Advanced and Reference, and several Reference pages, Features and Security) now have distinct titles that name their topic. The Vector search tutorial description fits in 160 characters.
 - The titles of the home page and ten other pages of the documentation site are shorter, so a search result does not cut them: each fits in 60 characters.
 - The documentation site names itself after the latest release tag instead of the `version` in `pyproject.toml`, so a manual deploy of the site from `main` after a release no longer shows the next development version.
 

@@ -1,3 +1,7 @@
+---
+description: "Why async helps with Cloud Spanner, how the native and threaded backends differ, and the rules that follow, such as one client per event loop."
+---
+
 # Async and Spanner
 
 This page explains what async code changes when you talk to Spanner, and the few rules that follow from it. You do not need it to run the tutorial, but it answers most "why does it work this way" questions.

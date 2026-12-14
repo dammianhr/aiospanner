@@ -1,3 +1,8 @@
+---
+title: "Async DB-API for Cloud Spanner"
+description: "Use the async DB-API under aiospanner's SQLAlchemy dialect: PEP 249 connections and cursors with coroutine methods, parameters and transaction retries."
+---
+
 # Async DB-API
 
 `aiospanner.dbapi` is the driver under the SQLAlchemy dialect: a [PEP 249](https://peps.python.org/pep-0249/) connection and cursor whose methods are coroutines. Use it when another library wants a DB-API connection, or when you build your own layer on Spanner. For application code, the SQLAlchemy dialect, which the [tutorial](../tutorial/index.md) teaches, or the [data API](data-api.md) give you more with less code: the DB-API has no retry helper, no mutations and no streaming.

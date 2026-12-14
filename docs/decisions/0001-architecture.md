@@ -1,3 +1,7 @@
+---
+description: "ADR-0001: why aiospanner wraps the experimental async Spanner client behind one backend module, and the emulator findings the design rests on."
+---
+
 # ADR-0001: Architecture of aiospanner
 
 ## Status

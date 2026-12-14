@@ -1,3 +1,7 @@
+---
+description: "Choose a serializable, repeatable-read or AUTOCOMMIT isolation level for aiospanner connections, and update or delete a whole table with partitioned DML."
+---
+
 # Isolation, autocommit and partitioned DML
 
 The `isolation_level` execution option decides how a connection runs its statements: in a serializable read-write transaction (the default), in a repeatable-read one, or in `AUTOCOMMIT` mode, where every statement stands alone. This page explains each mode and how to update or delete a whole table with partitioned DML.
