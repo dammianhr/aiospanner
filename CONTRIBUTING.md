@@ -12,7 +12,7 @@ Search the open and closed issues first. Use the bug report form for something t
 
 - One change per pull request, small enough to review. Open an issue first for anything that adds public API or changes behavior.
 - Fill in the pull request template. It repeats the [change checklist](#change-checklist): a test, a `CHANGELOG.md` entry and the docs page.
-- The CI checks must pass: lint, types, the tests on Python 3.11 to 3.14 and the docs build.
+- The CI checks must pass: lint, types, the tests on Python 3.11 and 3.14 and the docs build. The pushes to `develop` and `main`, and the pull requests into `main`, also test 3.12 and 3.13, so a failure that only one of those versions shows can appear after the merge.
 - Expect review comments. Push follow-up commits to the same branch.
 
 ## Set up
@@ -38,7 +38,7 @@ That creates `.venv` with every extra and the development tools. `uv.lock` is re
 | Build the docs | `uv run zensical build --strict` |
 | Preview the docs | `uv run zensical serve` |
 
-CI runs the same checks, with the tests on Python 3.11 to 3.14 and a coverage floor of 90%:
+CI runs the same checks, with the tests on Python 3.11 and 3.14 in a pull request into `develop` and on 3.11 to 3.14 everywhere else, and a coverage floor of 90% on each version:
 
 ```bash
 SPANNER_EMULATOR_HOST=localhost:9010 uv run pytest --cov --cov-report=term --cov-fail-under=90

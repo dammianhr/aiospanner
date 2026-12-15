@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- CI tests pull requests into `develop` on Python 3.11 and 3.14 only; the pushes to `develop` and `main` and the pull requests into `main` still test 3.11 to 3.14. The uv cache of CI is saved only by the pushes to `develop` and `main`, and pull requests restore it. A new `All tests` check passes when every test job of the matrix does. No change to the library code.
+
 ## [0.3.2] - 2026-12-15
 
 Documentation and test infrastructure only: the project status is called alpha everywhere, the documentation pages get their own descriptions and shorter titles, and the tests run on emulator 1.5.61. No change to the library code.

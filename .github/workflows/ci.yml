@@ -16,6 +16,10 @@ concurrency:
 env:
   UV_LOCKED: "1" # fail when uv.lock does not match pyproject.toml
 
+# setup-uv restores its cache everywhere but saves it only on pushes to develop
+# and main (publish.yml calls this workflow there): pull requests restore the
+# entries of their base branch instead of each adding its own.
+
 jobs:
   branch-flow:
     name: Branch flow
@@ -45,6 +49,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          save-cache: ${{ github.event_name == 'push' }}
       - run: uv sync --all-extras
       - run: uv run ruff check
       - run: uv run ruff format --check
@@ -57,7 +63,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.12", "3.13", "3.14"]
+        # Pull requests into develop test the oldest and the newest supported
+        # Python; every push (publish.yml) and the pull requests into main, which
+        # the rulesets of develop and main gate on all four, test all four.
+        python: ${{ fromJSON(github.event_name == 'pull_request' && github.base_ref != 'main' && '["3.11", "3.14"]' || '["3.11", "3.12", "3.13", "3.14"]') }}
     services:
       spanner:
         image: gcr.io/cloud-spanner-emulator/emulator:1.5.61@sha256:70ec012f4c286ba2e7d5f38b81d1e2ddc6aef215553cbbad9239c194068a1b55
@@ -73,9 +82,28 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python }}
+          save-cache: ${{ github.event_name == 'push' }}
       - run: uv sync --all-extras
       - name: Unit and integration tests
         run: uv run pytest --cov --cov-report=term --cov-fail-under=90
+
+  tests-passed:
+    name: All tests
+    # One check that stands for every Python version of the test matrix, so a
+    # ruleset can require it whatever versions the matrix holds.
+    if: always()
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every test job passed
+        env:
+          RESULT: ${{ needs.test.result }}
+        run: |
+          if [ "${RESULT}" != "success" ]; then
+            echo "The test matrix ended with result: ${RESULT}" >&2
+            exit 1
+          fi
 
   docs:
     name: Docs build
@@ -86,6 +114,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          save-cache: ${{ github.event_name == 'push' }}
       - run: uv sync --all-extras
       - run: uv run zensical build --strict
 
@@ -98,6 +128,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          save-cache: ${{ github.event_name == 'push' }}
       - run: uv build
       - run: uvx twine@7.0.0 check --strict dist/*
       - name: Import the wheel in a clean environment
