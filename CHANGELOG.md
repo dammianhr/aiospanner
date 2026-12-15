@@ -4,9 +4,15 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-15
+
+Documentation and test infrastructure only: the project status is called alpha everywhere, the documentation pages get their own descriptions and shorter titles, and the tests run on emulator 1.5.61. No change to the library code.
+
 ### Changed
 
 - The README links to SQLAlchemy's list of external dialects, which now includes aiospanner.
+- The README, the documentation and `SECURITY.md` call the project's status alpha, as its PyPI classifier does, instead of experimental. Only the asyncio client of `google-cloud-spanner` is still described as experimental, as Google marks it.
+- The tests, CI and `docker/compose.yml` use Spanner emulator 1.5.61, and the Versions and compatibility page says so. The whole suite passes on it, on both backends and both dialects.
 - Every page of the documentation site has its own meta description, and the pages that shared a title or had a one-word title (the DB-API and errors pages in Advanced and Reference, and several Reference pages, Features and Security) now have distinct titles that name their topic. The Vector search tutorial description fits in 160 characters.
 - The titles of the home page and ten other pages of the documentation site are shorter, so a search result does not cut them: each fits in 60 characters.
 - The documentation site names itself after the latest release tag instead of the `version` in `pyproject.toml`, so a manual deploy of the site from `main` after a release no longer shows the next development version.
@@ -326,7 +332,8 @@ No change to the library: the package has the same code as 0.2.2.
 - Opening a database now raises `ConfigurationError` when `SPANNER_EMULATOR_HOST` would override the configuration: when the variable is set, even to an empty value, and the configuration has no emulator host, or when it is non-empty and differs from the configured `emulator_host`. google-cloud-spanner reads the variable itself and ignores any other host, so `emulator_host=None` still reached the emulator, a different `emulator_host` was silently ignored, and an empty value failed with "Failed to create channel to ''". `DatabaseConfig` treats an empty variable as unset.
 - Change stream queries raise `NotSupportedError`, with the original `OverflowError` as `__cause__`, instead of an `OverflowError` outside the PEP 249 hierarchy: google-cloud-spanner cannot decode their result metadata ([googleapis/google-cloud-python#19127](https://github.com/googleapis/google-cloud-python/issues/19127)).
 
-[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/dammianhr/aiospanner/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/dammianhr/aiospanner/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/dammianhr/aiospanner/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/dammianhr/aiospanner/compare/v0.2.7...v0.3.0
 [0.2.7]: https://github.com/dammianhr/aiospanner/compare/v0.2.6...v0.2.7
