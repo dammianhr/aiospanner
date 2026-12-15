@@ -6,7 +6,7 @@ description: "Which Python, SQLAlchemy, Spanner client and emulator versions aio
 
 Which versions of Python, SQLAlchemy, the Spanner client and the emulator aiospanner supports, and what it implements. Check this page before you upgrade a dependency.
 
-aiospanner is experimental. Releases are published on [PyPI](https://pypi.org/project/aiospanner/). While the version is `0.x`, the API can change between minor releases.
+aiospanner is in alpha. Releases are published on [PyPI](https://pypi.org/project/aiospanner/). While the version is `0.x`, the API can change between minor releases.
 
 ## Supported versions { #supported-versions }
 

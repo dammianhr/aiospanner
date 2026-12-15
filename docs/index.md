@@ -18,7 +18,7 @@ aiospanner is an independent, unofficial project. It is not affiliated with, end
 
 aiospanner lets you use [Cloud Spanner](https://cloud.google.com/spanner) from asyncio code the same way you use PostgreSQL or MySQL with SQLAlchemy: `create_async_engine`, `AsyncSession`, the ORM, Core and reflection. Next to the dialect, it gives you what SQL is a poor fit for in Spanner: mutations split under the commit limits, `BatchWrite`, partitioned DML and schema changes. It also adds the parts Spanner apps need and other libraries leave to you: vector search, transaction retries and emulator fixtures for pytest.
 
-!!! warning "Status: experimental"
+!!! warning "Status: Alpha"
     Releases are published on [PyPI](https://pypi.org/project/aiospanner/). While the version is `0.x`, the API can change between minor releases. [Alembic migrations](advanced/alembic.md) work on both dialects, and [`aiospanner.fastapi`](advanced/fastapi.md) gives a FastAPI app its lifespan, sessions and error handlers.
 
 ## Requirements
