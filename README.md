@@ -14,7 +14,7 @@
 
 Unofficial async Python toolkit for [Cloud Spanner](https://cloud.google.com/spanner). It gives you a SQLAlchemy 2.1 asyncio dialect (`spanner+aiospanner`) for GoogleSQL and PostgreSQL-dialect databases, **vector search** (a `Vector` column type, KNN and ANN queries, vector indexes), **Spanner Graph** queries with GQL, and a data API for the bulk work that SQL is a poor fit for: mutations, `BatchWrite`, partitioned DML and schema changes.
 
-It runs on the official `google-cloud-spanner` client and depends only on that package and `sqlalchemy[asyncio]`.
+It runs on the official `google-cloud-spanner` client and depends only on that package and `sqlalchemy[asyncio]`. SQLAlchemy lists it among its [external dialects](https://docs.sqlalchemy.org/en/21/dialects/index.html#external-dialects).
 
 > aiospanner is an independent, unofficial project. It is not affiliated with, endorsed by or sponsored by Google. Cloud Spanner and Google Cloud are trademarks of Google LLC.
 
