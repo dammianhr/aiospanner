@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-aiospanner is experimental: its version is `0.x`. Security fixes go into the next release only; older releases are not patched.
+aiospanner is in alpha: its version is `0.x`. Security fixes go into the next release only; older releases are not patched.
 
 | Version | Supported |
 |---|---|

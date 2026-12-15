@@ -30,7 +30,7 @@ It runs on the official `google-cloud-spanner` client and depends only on that p
 
 ## Status
 
-Experimental. Releases are published on [PyPI](https://pypi.org/project/aiospanner/). While the version is `0.x`, the API can change between minor releases.
+Alpha. Releases are published on [PyPI](https://pypi.org/project/aiospanner/). While the version is `0.x`, the API can change between minor releases.
 
 <!-- --8<-- [start:status] -->
 
