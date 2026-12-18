@@ -1,0 +1,5 @@
+# Who reviews what changes the rules of the game: CI, the Claude Code configuration and the verification script.
+# It only binds if the protected branch requires code owner review (a GitHub setting, not changed from here).
+/.github/ @dammianhr
+/.claude/ @dammianhr
+/scripts/check.sh @dammianhr
