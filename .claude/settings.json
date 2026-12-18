@@ -1,0 +1,39 @@
+{
+  "permissions": {
+    "ask": [
+      "Bash(git * --hard*)",
+      "Bash(git checkout -- *)",
+      "Bash(git stash drop *)",
+      "Bash(git clean *)",
+      "Bash(git restore *)",
+      "Bash(gh pr merge *)",
+      "Bash(gh api *merge*)",
+      "Bash(git push --force*)",
+      "Bash(*--no-verify*)",
+      "Bash(*SKIP_HOOKS=*)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./**/.env*)",
+      "Read(./**/*service-account*.json)",
+      "Read(./**/*credentials*.json)",
+      "Edit(./.claude/hooks/**)",
+      "Edit(./.claude/settings*.json)",
+      "Edit(./scripts/check.sh)",
+      "Edit(./.github/workflows/**)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/on-stop.sh\"",
+            "timeout": 300
+          }
+        ]
+      }
+    ]
+  }
+}
