@@ -23,6 +23,8 @@ SPANNER_EMULATOR_HOST=localhost:9010 uv run pytest
 uv run zensical build --strict
 ```
 
+`scripts/check.sh` runs the lint, format, mypy, unit test and docs build commands above (it is what the Stop hook runs). It leaves out the emulator and `cloud` tests.
+
 Integration tests (`tests/integration`, and the runs in `tests/docs`) are skipped when `SPANNER_EMULATOR_HOST` is unset. Tests marked `cloud` run only with `--run-cloud` and need a real instance: never run them without explicit confirmation from a maintainer.
 
 ## Rules

@@ -7,6 +7,8 @@
     description and an image. The description is the page's own front matter
     `description`, or the site's.
   - The home page declares the package to search engines as schema.org data.
+  - The page served for a missing URL (404.html) asks search engines not to index
+    it: GitHub Pages also serves that file at /404.html with status 200.
 -#}
 {% extends "base.html" %}
 
@@ -14,6 +16,7 @@
 {% set seo_description = (page.meta and page.meta.description) or config.site_description %}
 {% set seo_image = config.site_url ~ "assets/brand/social-card.png" %}
 {% set is_home = page.canonical_url == config.site_url %}
+{% set is_not_found = not (page and page.title) %}
 
 {% block htmltitle %}
   {% if is_home %}
@@ -24,6 +27,9 @@
 {% endblock %}
 
 {% block extrahead %}
+  {% if is_not_found %}
+    <meta name="robots" content="noindex">
+  {% endif %}
   <meta property="og:type" content="{{ 'website' if is_home else 'article' }}">
   <meta property="og:site_name" content="aiospanner">
   <meta property="og:title" content="{{ ('aiospanner: async Cloud Spanner for Python' if is_home else seo_title) | e }}">
